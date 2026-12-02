@@ -246,8 +246,37 @@ eq('e traz as fotos todas', soFotos.equipamentos[0].fotos.length, 2);
 eq('equipamento novo com foto continua sendo entrada nova',
    ler({equipamentos:[{codigo:'NOVA1', marca:'x', fotos:[FOTO]}]}).equipamentos[0].acao, 'novo');
 
-eq('já cadastrado e sem foto nenhuma não dá trabalho a ninguém',
-   ler({equipamentos:[{codigo:'0069', marca:'x'}]}, ['0069']).equipamentos[0].acao, 'jatem');
+eq('já cadastrado e com campos vira atualização da ficha',
+   ler({equipamentos:[{codigo:'0069', marca:'x'}]}, ['0069']).equipamentos[0].acao, 'atualizar');
+
+/* ── o que uma atualização mexe, e o que não mexe ─────────────
+   Acrescentar, nunca substituir. Quem digitou "Banco de gelo" à mão não
+   o perde porque um documento trouxe outra coisa — o documento não sabe
+   mais do que quem esteve com a máquina na frente. */
+const linhaUp = ler({equipamentos:[{codigo:'0069', marca:'Gel Chopp', modelo:'3L',
+  tipo:'Direta', compressorGas:'R22', observacoes:'ficha nova',
+  componentes:[{tipo:'Compressor', modelo:'NE6211E'}]}]}, ['0069']).equipamentos[0];
+
+const atual = {marca:'Gel Chopp', modelo:'', tipo:'Banco de gelo', compressorGas:'',
+  observacoes:'o que eu já tinha escrito',
+  componentes:[{tipo:'Compressor', modelo:'NE6211E', serie:''}]};
+const mudanca = IMP.oQueMuda(linhaUp, atual);
+
+eq('só preenche o que está em branco',
+   Object.keys(mudanca.campos).sort(), ['compressorGas', 'modelo']);
+eq('campo com valor diferente é mantido, e a tela avisa qual',
+   mudanca.mantidos, ['tipo']);
+certo('observações são emendadas, não trocadas',
+      mudanca.observacoes.indexOf('o que eu já tinha escrito') === 0
+      && mudanca.observacoes.indexOf('ficha nova') > 0);
+eq('componente que já está na ficha não entra duas vezes',
+   mudanca.componentes.length, 0);
+
+/* Importar a mesma lista duas vezes não pode emendar o mesmo texto de
+   novo — senão a ficha cresce a cada toque no botão. */
+const outraVez = IMP.oQueMuda(linhaUp,
+  Object.assign({}, atual, {observacoes: mudanca.observacoes}));
+eq('reimportar não emenda as mesmas observações outra vez', outraVez.observacoes, null);
 
 /* Um endereço http aqui gravaria um link que um dia deixa de responder,
    e a ficha ficaria com um quadrado vazio sem ninguém saber porquê. */

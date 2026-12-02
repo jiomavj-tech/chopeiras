@@ -141,6 +141,19 @@ Uma linha que traz **só o número e as fotos** é entendida como "junta estas f
 cadastrado": acrescenta à galeria, sem tocar em nada do que você já preencheu, e sem apagar foto
 que já lá estivesse. É o caso de quem cadastrou à mão e tem as fotos noutro lugar.
 
+**Ficha nova para quem já existe.** Uma linha com o número de um equipamento já cadastrado e com
+campos preenchidos é entendida como ficha nova: é o caso de um segundo levantamento da mesma
+máquina. Aí vale a mesma regra de sempre — **acrescentar, nunca substituir**:
+
+- campo em branco no cadastro: é preenchido;
+- campo que já tem valor: **fica como está**, e a conferência diz qual e porquê. O documento não
+  sabe mais do que quem esteve com a máquina na frente;
+- observações: emendadas ao que já estava escrito, nunca trocadas, e sem repetir se a mesma ficha
+  for importada duas vezes;
+- componentes: só entram os que faltavam, comparando tipo, modelo e série.
+
+Se não houver nada a mudar, a tela diz isso em vez de prometer uma gravação que não muda nada.
+
 Se o número dessa linha não bater com equipamento nenhum, as fotos **não entram** e a tela nomeia
 os números que não achou. Cadastrar na mesma faria nascer uma chopeira em branco, com fotos
 penduradas e mais nada — que é pior do que não fazer.
@@ -343,7 +356,7 @@ node testes/unidade.js
 
 Confere as regras do `nucleo.js`, a lista do service worker, o catálogo de peças e o que as
 regras do Firestore dizem — documento válido, prazo que vira o mês, orçamento que vence, soma de
-orçamento, o texto que o cliente lê, fluxo de status. **107 verificações em ~90 ms.**
+orçamento, o texto que o cliente lê, fluxo de status. **112 verificações em ~90 ms.**
 
 **Antes de publicar** (uns dois minutos):
 
@@ -353,7 +366,7 @@ node testes/rodar.js
 
 Confere a sintaxe de tudo, corre os testes de unidade, e só depois abre o aplicativo num Chromium
 de verdade, com um Firestore de mentira no lugar do Google, percorrendo os fluxos inteiros —
-**97 verificações**, incluindo importar uma lista de equipamentos e juntar fotos a quem já está cadastrado, trazer o catálogo do
+**105 verificações**, incluindo importar uma lista de equipamentos, juntar fotos e atualizar a ficha de quem já está cadastrado, trazer o catálogo do
 Compressores inteiro e achar um relé pelo
 modelo do compressor, e gerar o PDF e conferir que o arquivo é mesmo um PDF, com a foto embutida. Detalhe do que cobre e do que **não** cobre
 em [`testes/LEIAME.md`](testes/LEIAME.md).

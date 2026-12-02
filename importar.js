@@ -120,11 +120,55 @@ function lerListaEquipamentos(texto, codigosExistentes){
        grava. */
     limpo.acao = soTrazFotos
       ? (limpo.jaExiste ? "sofotos" : "naoachei")
-      : (limpo.jaExiste ? "jatem" : "novo");
+      : (limpo.jaExiste ? "atualizar" : "novo");
     return limpo;
   }).filter(Boolean);
 
   return {equipamentos: equipamentos, problemas: problemas};
+}
+
+
+/* ── O que uma linha mudaria num equipamento que já existe ─────────
+   Acrescentar, nunca substituir. Um campo que já tem valor no cadastro
+   fica como está: quem digitou "Banco de gelo" à mão não o perde porque
+   um documento trouxe o campo vazio — nem o contrário, porque o
+   documento não sabe mais do que quem esteve com a máquina na frente.
+   Só entra o que está em branco.
+
+   As observações são a exceção, e por isso vão emendadas: a ficha nova é
+   informação que se acrescenta ao histórico, não correção do que estava
+   lá. Os componentes, idem — o que não estiver na ficha é juntado.
+
+   Devolve {campos, observacoes, componentes, mantidos} para a tela poder
+   dizer, campo a campo, o que muda e o que fica. */
+function oQueMuda(linha, atual){
+  const campos = {}, mantidos = [];
+  CAMPOS_IMPORTAVEIS.forEach(k => {
+    if(["codigo","fotos","thumb","componentes","provisorio","observacoes"].indexOf(k) >= 0) return;
+    const novo = linha[k], velho = String(atual[k] == null ? "" : atual[k]).trim();
+    if(!novo) return;
+    if(velho){ if(velho !== novo) mantidos.push(k); return; }
+    campos[k] = novo;
+  });
+
+  const jaEscrito = String(atual.observacoes || "");
+  const observacoes = (linha.observacoes && jaEscrito.indexOf(linha.observacoes) < 0)
+    ? (jaEscrito ? jaEscrito + "\n\n" + linha.observacoes : linha.observacoes)
+    : null;
+
+  const tinha = (atual.componentes || []).map(c =>
+    (String(c.tipo||"") + "|" + String(c.modelo||"") + "|" + String(c.serie||"")).toLowerCase());
+  const componentes = (linha.componentes || []).filter(c =>
+    tinha.indexOf((String(c.tipo||"") + "|" + String(c.modelo||"") + "|" +
+                   String(c.serie||"")).toLowerCase()) < 0);
+
+  return {campos: campos, observacoes: observacoes, componentes: componentes, mantidos: mantidos};
+}
+
+/* Procura o equipamento cadastrado com este número. */
+function equipamentoPeloCodigo(codigo){
+  return CHOPEIRAS.find(c =>
+    String(c.codigo || "").toLowerCase() === String(codigo || "").toLowerCase());
 }
 
 
@@ -143,7 +187,19 @@ function formImportarEquipamentos(){
   const novos = lido ? lido.equipamentos.filter(e => e.acao === "novo") : [];
   const naoAchei = lido ? lido.equipamentos.filter(e => e.acao === "naoachei") : [];
   const comFotos = lido ? lido.equipamentos.filter(e => e.acao === "sofotos") : [];
-  const repetidos = lido ? lido.equipamentos.filter(e => e.acao === "jatem") : [];
+
+  /* Uma linha de atualização só conta como tal se houver mesmo alguma
+     coisa a mudar. Se o cadastro já tem tudo o que ela traz, não há
+     trabalho nenhum — e a tela diz isso em vez de prometer uma gravação
+     que não muda nada. */
+  const paraAtualizar = [], repetidos = [];
+  (lido ? lido.equipamentos.filter(e => e.acao === "atualizar") : []).forEach(e => {
+    const atual = equipamentoPeloCodigo(e.codigo);
+    e.muda = atual ? oQueMuda(e, atual) : null;
+    const temTrabalho = e.muda && (Object.keys(e.muda.campos).length ||
+      e.muda.observacoes || e.muda.componentes.length || e.fotos.length);
+    (temTrabalho ? paraAtualizar : repetidos).push(e);
+  });
   const empresa = CLIENTES.find(c => c.id === d.clienteId);
 
   $("tela").innerHTML =
@@ -153,7 +209,7 @@ function formImportarEquipamentos(){
         'tela de cada vez. Nada é gravado antes de você conferir.</div>' +
 
       '<label>De qual empresa são</label>' +
-      '<select id="imp_cliente" onchange="editando.dados.clienteId=this.value">' +
+      '<select id="imp_cliente" onchange="escolherEmpresaDaLista(this.value)">' +
         '<option value="">— escolha —</option>' +
         CLIENTES.map(c => '<option value="' + c.id + '"' +
           (c.id === d.clienteId ? " selected" : "") + '>' +
@@ -173,10 +229,10 @@ function formImportarEquipamentos(){
       '</div>' +
     '</div>' +
 
-    (lido ? resultadoDaConferencia(lido, novos, comFotos, repetidos, naoAchei, empresa) : "");
+    (lido ? resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei, empresa) : "");
 }
 
-function resultadoDaConferencia(lido, novos, comFotos, repetidos, naoAchei, empresa){
+function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei, empresa){
   if(lido.problemas.length){
     return '<div class="card"><h3>A lista tem problemas</h3>' +
       '<div class="alert red" style="text-align:left"><ul style="margin:0;padding-left:18px">' +
@@ -188,8 +244,8 @@ function resultadoDaConferencia(lido, novos, comFotos, repetidos, naoAchei, empr
   }
 
   const semEmpresa = !empresa;
-  const nFotos = comFotos.reduce((t, e) => t + e.fotos.length, 0) +
-                 novos.reduce((t, e) => t + e.fotos.length, 0);
+  const nFotos = [].concat(comFotos, novos, paraAtualizar)
+                    .reduce((t, e) => t + e.fotos.length, 0);
   const plural = (n, um, muitos) => n === 1 ? um : muitos;
 
   return '<div class="card">' +
@@ -205,6 +261,11 @@ function resultadoDaConferencia(lido, novos, comFotos, repetidos, naoAchei, empr
           plural(comFotos.length, 'recebe', 'recebem') + ' foto. Só as fotos entram — ' +
           'nada do que você já preencheu é mexido.<br>'
         : '') +
+      (paraAtualizar.length
+        ? '<b>' + paraAtualizar.length + ' já cadastrado' + plural(paraAtualizar.length, '', 's') +
+          '</b> ' + plural(paraAtualizar.length, 'recebe', 'recebem') + ' ficha nova. Só entra o ' +
+          'que está em branco; o que você já preencheu fica como está.<br>'
+        : '') +
       (nFotos ? '<b>' + nFotos + ' foto' + plural(nFotos, '', 's') + '</b> no total.<br>' : '') +
       (repetidos.length
         ? repetidos.length + ' já ' + plural(repetidos.length, 'está', 'estão') +
@@ -212,13 +273,16 @@ function resultadoDaConferencia(lido, novos, comFotos, repetidos, naoAchei, empr
           plural(repetidos.length, 'fica', 'ficam') + ' como ' +
           plural(repetidos.length, 'está', 'estão') + '.'
         : '') +
-      (!novos.length && !comFotos.length ? '<b>Não há nada a fazer com esta lista.</b>' : '') +
+      (!novos.length && !comFotos.length && !paraAtualizar.length
+        ? '<b>Não há nada a fazer com esta lista.</b>' : '') +
     '</div>' +
 
     (novos.length ? '<h3>Entram novos</h3><div class="tabelinha">' +
       novos.map(linhaConferencia).join("") + '</div>' : '') +
     (comFotos.length ? '<h3>Recebem fotos</h3><div class="tabelinha">' +
       comFotos.map(linhaConferencia).join("") + '</div>' : '') +
+    (paraAtualizar.length ? '<h3>Recebem ficha nova</h3><div class="tabelinha">' +
+      paraAtualizar.map(linhaAtualizacao).join("") + '</div>' : '') +
     (repetidos.length
       ? '<h3>Já cadastrados, não mexo</h3><div class="esc">' +
         repetidos.map(e => esc(e.codigo)).join(" · ") + '</div>'
@@ -234,13 +298,16 @@ function resultadoDaConferencia(lido, novos, comFotos, repetidos, naoAchei, empr
       : '') +
 
     '<div class="btns" style="margin-top:14px">' +
-      ((novos.length || comFotos.length) && !(semEmpresa && novos.length)
+      ((novos.length || comFotos.length || paraAtualizar.length) && !(semEmpresa && novos.length)
         ? '<button class="btn pri" id="btImportarEq" onclick="gravarLista()">' +
-          (novos.length && comFotos.length
-            ? 'Cadastrar ' + novos.length + ' e acrescentar fotos a ' + comFotos.length
-            : novos.length
-              ? 'Cadastrar ' + novos.length + ' equipamento' + plural(novos.length, '', 's')
-              : 'Acrescentar ' + nFotos + ' foto' + plural(nFotos, '', 's')) +
+          (() => {
+            const partes = [];
+            if(novos.length) partes.push('cadastrar ' + novos.length);
+            if(paraAtualizar.length) partes.push('atualizar ' + paraAtualizar.length);
+            if(comFotos.length) partes.push('juntar fotos a ' + comFotos.length);
+            const t = partes.join(' e ');
+            return t.charAt(0).toUpperCase() + t.slice(1);
+          })() +
           '</button>'
         : '') +
       '<button class="btn" onclick="editando=null;telaChopeiras()">Sair sem gravar</button>' +
@@ -249,6 +316,37 @@ function resultadoDaConferencia(lido, novos, comFotos, repetidos, naoAchei, empr
       ? '<div class="alert red" style="margin-top:10px">Escolha a empresa antes de cadastrar ' +
         'equipamento novo. Para só acrescentar fotos, a empresa não é precisa.</div>' : '') +
   '</div>';
+}
+
+/* O nome de cada campo como ele aparece no formulário, para a
+   conferência falar a mesma língua da tela de cadastro. */
+const NOME_CAMPO = {
+  local:"local", marca:"marca", modelo:"modelo", tipo:"tipo", torneiras:"torneiras",
+  compressorMarca:"marca do compressor", compressorModelo:"modelo do compressor",
+  compressorHp:"potência do compressor", compressorGas:"gás",
+  compressorAplicacao:"aplicação do compressor"
+};
+
+function linhaAtualizacao(e){
+  const m = e.muda, preenche = Object.keys(m.campos);
+  const diz = [];
+  if(preenche.length)
+    diz.push('preenche ' + preenche.map(k => (NOME_CAMPO[k] || k) + ' = ' +
+      esc(m.campos[k])).join(', '));
+  if(m.componentes.length) diz.push('junta ' + m.componentes.length +
+    ' à ficha técnica');
+  if(m.observacoes) diz.push('acrescenta às observações');
+  if(e.fotos.length) diz.push(e.fotos.length + ' foto' + (e.fotos.length === 1 ? '' : 's'));
+
+  return '<div class="reg"><div class="top"><div style="min-width:0">' +
+    '<div class="nm">' + esc(e.codigo) + '</div>' +
+    '<div class="dt">' + diz.join(' · ') + '</div>' +
+    (m.mantidos.length
+      ? '<div class="dt">não mexo em: ' +
+        m.mantidos.map(k => esc(NOME_CAMPO[k] || k)).join(', ') +
+        ' — já tem valor no cadastro</div>'
+      : '') +
+    '</div></div></div>';
 }
 
 function linhaConferencia(e){
@@ -300,6 +398,16 @@ function arquivoDaLista(input){
   leitor.readAsText(f);
 }
 
+/* Escolher a empresa tem de redesenhar: o botão de gravar só aparece
+   depois de haver empresa, e sem redesenhar ele ficava escondido para
+   sempre. Só não dava para ver com uma empresa só cadastrada, que é
+   escolhida sozinha — com duas, carregava-se o arquivo, escolhia-se a
+   empresa e não havia botão nenhum em que tocar. */
+function escolherEmpresaDaLista(id){
+  editando.dados.clienteId = id;
+  telaChopeiras();
+}
+
 function conferirLista(){
   const campo = $("imp_texto");
   if(campo) editando.dados.texto = campo.value;
@@ -334,8 +442,11 @@ async function gravarLista(){
 
   const novos = d.lido.equipamentos.filter(e => e.acao === "novo");
   const comFotos = d.lido.equipamentos.filter(e => e.acao === "sofotos");
+  /* "muda" é calculado na conferência; sem ele não há o que atualizar. */
+  const paraAtualizar = d.lido.equipamentos.filter(e => e.acao === "atualizar" && e.muda);
   if(novos.length && !d.clienteId) return toast("Escolha a empresa.", "err");
-  if(!novos.length && !comFotos.length) return toast("Não há nada a fazer.", "ok");
+  if(!novos.length && !comFotos.length && !paraAtualizar.length)
+    return toast("Não há nada a fazer.", "ok");
 
   const bt = $("btImportarEq");
   if(bt){ bt.disabled = true; bt.textContent = "Gravando…"; }
@@ -386,6 +497,29 @@ async function gravarLista(){
       feitos++;
     }
 
+    /* Atualizar o que já está cadastrado: só o que está em branco, mais
+       as observações emendadas e os componentes que faltavam. */
+    for(const e of paraAtualizar){
+      const alvo = equipamentoPeloCodigo(e.codigo);
+      if(!alvo || !e.muda) continue;
+      const mudanca = Object.assign({}, e.muda.campos);
+      if(e.muda.observacoes) mudanca.observacoes = e.muda.observacoes;
+      if(e.muda.componentes.length)
+        mudanca.componentes = (alvo.componentes || []).concat(e.muda.componentes);
+      if(e.fotos.length){
+        const ids = await guardarFotos(e.fotos, alvo.clienteId || d.clienteId);
+        fotosFeitas += ids.length;
+        const antigas = (Array.isArray(alvo.fotos) && alvo.fotos.length)
+          ? alvo.fotos : (alvo.fotoId ? [alvo.fotoId] : []);
+        const todas = antigas.concat(ids);
+        mudanca.fotos = todas;
+        mudanca.fotoId = todas[0] || null;
+        if(!alvo.thumb && e.thumb) mudanca.thumb = e.thumb;
+      }
+      await db.collection("chopeiras").doc(alvo.id).update(mudanca);
+      feitos++;
+    }
+
     editando = null;
     await recarregar();
     irPara("chopeiras");
@@ -401,5 +535,6 @@ async function gravarLista(){
 
 if(typeof module !== "undefined" && module.exports){
   module.exports = {lerListaEquipamentos: lerListaEquipamentos,
+                    oQueMuda: oQueMuda,
                     CAMPOS_IMPORTAVEIS: CAMPOS_IMPORTAVEIS};
 }

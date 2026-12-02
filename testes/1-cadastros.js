@@ -173,7 +173,25 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
     : falha('conferência: ' + tela.slice(0, 300));
 
   const antes = await pg.evaluate(() => Object.keys(window.__LOJA.chopeiras).length);
+
+  /* Com mais de uma empresa cadastrada nenhuma vem escolhida, e o botão
+     de gravar só existe depois de haver empresa. Escolher tem de
+     redesenhar a tela — sem isso não aparecia botão nenhum, e quem tem
+     duas empresas ficava sem saída. */
+  await pg.evaluate(() => { CLIENTES.push({id:'c2', razaoSocial:'Outra Empresa',
+    nomeFantasia:'Outra Empresa', cnpj:'11444777000161'}); });
+  await pg.evaluate(() => { editando.dados.clienteId = ''; telaChopeiras(); });
+  (await pg.locator('#btImportarEq').count()) === 0
+    ? ok('sem empresa escolhida não há botão de gravar')
+    : falha('botão apareceu sem empresa');
+  await pg.selectOption('#imp_cliente', { label: 'Outra Empresa' });
+  await pg.waitForTimeout(250);
+  (await pg.locator('#btImportarEq').count()) === 1
+    ? ok('escolher a empresa faz o botão de gravar aparecer')
+    : falha('escolhi a empresa e continuou sem botão');
+
   await pg.selectOption('#imp_cliente', { index: 1 });
+  await pg.waitForTimeout(250);
   await pg.click('#btImportarEq');
   await pg.waitForTimeout(900);
   const depoisImp = await pg.evaluate(() => Object.values(window.__LOJA.chopeiras));
@@ -252,6 +270,64 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
   acumulou === 4
     ? ok('foto nova acrescenta à galeria, não apaga as que já lá estavam')
     : falha('depois de acrescentar: ' + acumulou + ' fotos');
+
+  // ── 7d. atualizar a ficha de quem já está cadastrado
+  /* O caso real: a máquina já existe no cadastro e chega uma ficha nova,
+     de outro levantamento. Só o que está em branco entra; o que já foi
+     preenchido fica. */
+  await pg.click('button:has-text("Importar lista")');
+  await pg.waitForSelector('#imp_texto');
+  await pg.fill('#imp_texto', JSON.stringify({equipamentos: [
+    {codigo:'CH-014', marca:'OUTRA MARCA', modelo:'BT-2T', local:'depósito',
+     compressorModelo:'NE6211E', observacoes:'Levantamento de dezembro.',
+     componentes:[{tipo:'Pressostato de baixa (KP1)', marca:'Danfoss'}]}
+  ]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForTimeout(400);
+  tela = await pg.textContent('#tela');
+  (tela.includes('recebem ficha nova') || tela.includes('recebe ficha nova'))
+    ? ok('conferência entende que é ficha nova para equipamento já cadastrado')
+    : falha('conferência de atualização: ' + tela.slice(0, 280));
+  (tela.includes('não mexo em') && tela.includes('marca'))
+    ? ok('e avisa que não vai mexer na marca que já estava preenchida')
+    : falha('não avisou do campo mantido: ' + tela.slice(0, 320));
+
+  const antesUp = await pg.evaluate(() =>
+    Object.values(window.__LOJA.chopeiras).find(c => c.codigo === 'CH-014'));
+  await pg.click('#btImportarEq');
+  await pg.waitForTimeout(900);
+  const depoisUp = await pg.evaluate(() =>
+    Object.values(window.__LOJA.chopeiras).find(c => c.codigo === 'CH-014'));
+
+  (depoisUp.marca === 'Beertec' && depoisUp.local === 'balcão da frente')
+    ? ok('o que já estava preenchido não foi trocado pela ficha nova')
+    : falha('sobrescreveu: marca=' + depoisUp.marca + ' local=' + depoisUp.local);
+
+  (depoisUp.compressorModelo === 'NE6211E' && antesUp.compressorModelo !== 'NE6211E')
+    ? ok('o campo que estava em branco foi preenchido')
+    : falha('não preencheu o compressor: ' + depoisUp.compressorModelo);
+
+  (depoisUp.observacoes && depoisUp.observacoes.includes('Levantamento de dezembro')
+    && (depoisUp.componentes || []).some(c => c.marca === 'Danfoss'))
+    ? ok('observações emendadas e componente novo juntado à ficha')
+    : falha('ficha depois: ' + JSON.stringify(depoisUp.componentes));
+
+  // de novo: não há nada a fazer, e a tela diz isso
+  await pg.click('button:has-text("Importar lista")');
+  await pg.waitForSelector('#imp_texto');
+  await pg.fill('#imp_texto', JSON.stringify({equipamentos: [
+    {codigo:'CH-014', marca:'OUTRA MARCA', modelo:'BT-2T', local:'depósito',
+     compressorModelo:'NE6211E', observacoes:'Levantamento de dezembro.',
+     componentes:[{tipo:'Pressostato de baixa (KP1)', marca:'Danfoss'}]}
+  ]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForTimeout(400);
+  tela = await pg.textContent('#tela');
+  tela.includes('Não há nada a fazer')
+    ? ok('importar a mesma ficha de novo não promete gravação que não muda nada')
+    : falha('segunda vez: ' + tela.slice(0, 220));
+  await pg.click('button:has-text("Sair sem gravar")');
+  await pg.waitForTimeout(250);
 
   // ── 9. abrir a ficha da chopeira
   /* Pelo número, e não pelo primeiro da lista: a importação acima pôs
