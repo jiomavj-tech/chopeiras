@@ -634,11 +634,12 @@ async function gravarLista(){
   if(bt){ bt.disabled = true; bt.textContent = "Gravando…"; }
 
   let feitos = 0, fotosFeitas = 0, chamadosFeitos = 0;
+  const criadasAgora = [], chamadosSemDono = [];
   try{
     for(const e of novos){
       const ids = await guardarFotos(e.fotos, d.clienteId);
       fotosFeitas += ids.length;
-      await db.collection("chopeiras").add({
+      const refNova = await db.collection("chopeiras").add({
         codigo: e.codigo,
         clienteId: d.clienteId,
         local: e.local,
@@ -659,6 +660,11 @@ async function gravarLista(){
         fotos: ids,
         criadoEm: firebase.firestore.FieldValue.serverTimestamp()
       });
+      /* Guardada aqui porque CHOPEIRAS só é recarregado no fim: sem isto,
+         um chamado para a máquina criada agora mesmo não a encontrava e
+         era descartado em silêncio. */
+      criadasAgora.push({id: refNova.id, codigo: e.codigo, clienteId: d.clienteId,
+                         thumb: e.thumb || null, componentes: e.componentes});
       feitos++;
     }
 
@@ -705,8 +711,12 @@ async function gravarLista(){
     /* Os chamados por último: a máquina já existe nesta altura, mesmo a
        que acabou de ser criada acima. */
     for(const c of chamadosNovos){
-      const maq = equipamentoPeloCodigo(c.chopeiraCodigo);
-      if(!maq) continue;
+      const maq = equipamentoPeloCodigo(c.chopeiraCodigo) ||
+        criadasAgora.find(x =>
+          String(x.codigo).toLowerCase() === String(c.chopeiraCodigo).toLowerCase());
+      /* Sem máquina não há chamado — mas isto nunca passa calado: a
+         conferência já teria avisado, e se chegou aqui é defeito meu. */
+      if(!maq){ chamadosSemDono.push(c.chopeiraCodigo); continue; }
 
       const historico = [{status:"aberto", quando:c.quando,
         quem: EU.nome || EU.email || "Giba",
@@ -765,6 +775,9 @@ async function gravarLista(){
           fotosFeitas + " foto" + (fotosFeitas === 1 ? "" : "s") +
           (chamadosFeitos ? " e " + chamadosFeitos + " chamado" +
             (chamadosFeitos === 1 ? "" : "s") : "") + " no cadastro.", "ok");
+    if(chamadosSemDono.length)
+      toast("Não achei a máquina de " + chamadosSemDono.length + " chamado(s): " +
+            chamadosSemDono.join(", ") + ". Esses não foram abertos.", "err");
   }catch(err){
     toast("Parou no " + (feitos + 1) + "º: " + (err.message || err) +
           (feitos ? " (" + feitos + " já entraram)" : ""), "err");

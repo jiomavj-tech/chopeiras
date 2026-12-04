@@ -393,7 +393,7 @@ node testes/rodar.js
 
 Confere a sintaxe de tudo, corre os testes de unidade, e só depois abre o aplicativo num Chromium
 de verdade, com um Firestore de mentira no lugar do Google, percorrendo os fluxos inteiros —
-**112 verificações**, incluindo importar equipamentos, juntar fotos, atualizar ficha e abrir chamado com o serviço já feito, trazer o catálogo do
+**113 verificações**, incluindo importar equipamentos, juntar fotos, atualizar ficha e abrir chamado com o serviço já feito, trazer o catálogo do
 Compressores inteiro e achar um relé pelo
 modelo do compressor, e gerar o PDF e conferir que o arquivo é mesmo um PDF, com a foto embutida. Detalhe do que cobre e do que **não** cobre
 em [`testes/LEIAME.md`](testes/LEIAME.md).

@@ -382,6 +382,27 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
     ? ok('a peça trocada entra também na ficha da máquina')
     : falha('ficha sem a peça: ' + JSON.stringify(maqTroca.componentes));
 
+  /* Máquina e chamado na mesma importação: a máquina ainda não está na
+     lista em memória quando o chamado é gravado. Era descartado em
+     silêncio — a conferência prometia o chamado e ele não aparecia. */
+  await pg.click('button:has-text("Importar lista")');
+  await pg.waitForSelector('#imp_texto');
+  await pg.fill('#imp_texto', JSON.stringify({
+    equipamentos:[{codigo:'JUNTO-1', marca:'Beertec'}],
+    chamados:[{ref:'junto-1', chopeiraCodigo:'JUNTO-1', status:'entregue',
+               quando:'2026-12-04', servicos:[{tipo:'Limpeza', detalhe:'Higienizada.'}]}]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForTimeout(400);
+  await pg.selectOption('#imp_cliente', { index: 1 });
+  await pg.waitForTimeout(250);
+  await pg.click('#btImportarEq');
+  await pg.waitForTimeout(1000);
+  const osJunto = await pg.evaluate(() => Object.values(window.__LOJA.ordens || {})
+    .find(o => o.refImportacao === 'junto-1'));
+  (osJunto && osJunto.chopeiraId && osJunto.clienteId && osJunto.status === 'entregue')
+    ? ok('chamado da máquina criada na mesma importação é aberto, e fica ligado a ela')
+    : falha('chamado junto: ' + JSON.stringify(osJunto || null));
+
   // reimportar não abre a mesma OS de novo
   await pg.click('button:has-text("Importar lista")');
   await pg.waitForSelector('#imp_texto');
