@@ -293,6 +293,61 @@ certo('miniatura inválida também é recusada',
       /miniatura/.test(
         ler({equipamentos:[{codigo:'1', thumb:'nada disto'}]}).problemas.join(' ')));
 
+/* ── chamados na lista de importação ──────────────────────────
+   Serviço feito em campo, sem chamado aberto antes. É a porta pela qual
+   entra uma ordem de serviço inteira — e uma ordem errada vira laudo
+   errado na mão do cliente, por isso a peneira aqui é apertada. */
+global.STATUS = N.STATUS;
+const cham = (c, cods, refs) => IMP.lerListaEquipamentos(
+  JSON.stringify({chamados: Array.isArray(c) ? c : [c]}), cods || [], refs || []);
+
+const bom = {ref:'at-01', chopeiraCodigo:'0069', status:'entregue', quando:'2026-12-04',
+  problemaRelatado:'Pressostato travado.',
+  servicos:[{tipo:'Outro', detalhe:'Pressostato destravado.'}]};
+
+eq('chamado bom passa', cham(bom, ['0069']).problemas, []);
+eq('e vem pronto para abrir', cham(bom, ['0069']).chamados[0].acao, 'novo');
+eq('com o serviço junto', cham(bom, ['0069']).chamados[0].servicos.length, 1);
+
+/* Reimportar o mesmo arquivo não pode abrir a mesma ordem outra vez —
+   duas OS do mesmo atendimento, e nenhuma errada o bastante para
+   alguém reparar. */
+eq('ref já usada não abre chamado de novo',
+   cham(bom, ['0069'], ['at-01']).chamados[0].acao, 'jatem');
+certo('chamado sem ref é recusado',
+      /sem "ref"/.test(cham({chopeiraCodigo:'0069', status:'aberto'}, ['0069']).problemas.join(' ')));
+
+eq('chamado para máquina que não existe não é aberto',
+   cham(bom, []).chamados[0].acao, 'naoachei');
+
+certo('status inventado é recusado pelo nome',
+      /não existe/.test(cham(Object.assign({}, bom, {status:'pronto'}), ['0069']).problemas.join(' ')));
+
+/* Data no futuro é engano de digitação, e desarruma agenda e laudo. */
+certo('data no futuro é recusada',
+      /futuro/.test(cham(Object.assign({}, bom, {quando:'2099-01-01'}), ['0069']).problemas.join(' ')));
+certo('data que não é data é recusada',
+      /não é uma data/.test(cham(Object.assign({}, bom, {quando:'ontem'}), ['0069']).problemas.join(' ')));
+
+/* Mesma exigência da tela de serviços: ou diz o que fez, ou qual peça entrou. */
+certo('serviço sem detalhe e sem peça é recusado',
+      /o que foi feito/.test(cham(Object.assign({}, bom,
+        {servicos:[{tipo:'Outro'}]}), ['0069']).problemas.join(' ')));
+eq('serviço de troca passa só com a peça',
+   cham(Object.assign({}, bom, {servicos:[{tipo:'Troca de peça',
+     componente:{tipo:'Compressor', modelo:'NE6211E'}}]}), ['0069']).problemas, []);
+
+certo('campo desconhecido no chamado é recusado pelo nome',
+      /xpto/.test(cham(Object.assign({}, bom, {xpto:1}), ['0069']).problemas.join(' ')));
+
+/* O chamado pode apontar para uma máquina criada na mesma importação. */
+const juntos = IMP.lerListaEquipamentos(JSON.stringify({
+  equipamentos:[{codigo:'NOVA-1', marca:'x'}],
+  chamados:[{ref:'r1', chopeiraCodigo:'NOVA-1', status:'concluido',
+             servicos:[{tipo:'Limpeza', detalhe:'Higienizada.'}]}]}), [], []);
+eq('chamado acha a máquina que entra na mesma importação',
+   [juntos.problemas.length, juntos.chamados[0].acao], [0, 'novo']);
+
 /* ── o catálogo do Giba Compressores ──────────────────────────
    É um arquivo de dados, e arquivo de dados estraga calado: basta uma
    vírgula a mais, ou o gerador rodar com a tabela errada, para o botão

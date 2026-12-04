@@ -95,6 +95,10 @@
   });
   /* serverTimestamp devolve um carimbo com toDate(), como o de verdade,
      para o app conseguir mostrar a data logo depois de gravar. */
+  /* O SDK verdadeiro tem Timestamp.fromDate; o de mentira não tinha, e
+     sem ele o chamado importado não conseguia levar a data do
+     atendimento. */
+  firestore.Timestamp = { fromDate: d => ({__ts: d.getTime()}) };
   firestore.FieldValue = {
     serverTimestamp: () => ({__ts: Date.now()}),
     arrayUnion: (...itens) => ({__arrayUnion: itens})

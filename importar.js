@@ -33,25 +33,45 @@ const FOTO_VALIDA = /^data:image\/(jpeg|png|webp);base64,/;
 
 const CAMPOS_COMPONENTE_IMP = ["tipo", "marca", "modelo", "serie", "spec", "obs"];
 
+/* ── Chamados ─────────────────────────────────────────────────────
+   Serviço executado mora no chamado, não na ficha da máquina — é de lá
+   que ele sai no laudo. Mas havia um buraco: o trabalho feito em campo,
+   sem chamado aberto antes, não tinha como entrar. Ficava escrito nas
+   observações da chopeira, onde não vira laudo nem conta como histórico.
+
+   Aqui o chamado entra já no estado em que o serviço realmente está:
+   avaliado, concluído, entregue. Não se inventa a escadinha de status
+   pela qual ele não passou — o histórico leva a abertura e o estado
+   atual, ambos na data do atendimento, e diz que veio de registo de
+   campo. Um laudo que afirma uma recolha que não houve é pior do que
+   um histórico curto.                                              */
+const CAMPOS_CHAMADO = [
+  "ref", "chopeiraCodigo", "status", "quando", "problemaRelatado", "servicos"
+];
+const CAMPOS_SERVICO_IMP = ["tipo", "detalhe", "componente"];
+
 
 /* ── Ler e conferir, sem gravar nada ──────────────────────────────── */
 /* Devolve {equipamentos, problemas}. Enquanto houver problema, o botão
    de importar não aparece. */
-function lerListaEquipamentos(texto, codigosExistentes){
+function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
   const problemas = [];
   let dados;
   try{
     dados = JSON.parse(texto);
   }catch(e){
-    return {equipamentos: [], problemas: ["O texto não é um JSON válido: " + e.message]};
+    return {equipamentos: [], chamados: [], problemas: ["O texto não é um JSON válido: " + e.message]};
   }
 
+  const brutosChamados = (dados && Array.isArray(dados.chamados)) ? dados.chamados : [];
   const lista = Array.isArray(dados) ? dados
               : (dados && Array.isArray(dados.equipamentos)) ? dados.equipamentos
+              : brutosChamados.length ? []
               : null;
-  if(!lista) return {equipamentos: [], problemas: [
-    'Não achei a lista. Esperava uma lista de equipamentos, ou um objeto com "equipamentos": [ ... ].']};
-  if(!lista.length) return {equipamentos: [], problemas: ["A lista está vazia."]};
+  if(!lista) return {equipamentos: [], chamados: [], problemas: [
+    'Não achei a lista. Esperava equipamentos, chamados, ou os dois.']};
+  if(!lista.length && !brutosChamados.length)
+    return {equipamentos: [], chamados: [], problemas: ["A lista está vazia."]};
 
   const jaNoTexto = {};
   const equipamentos = lista.map((bruto, i) => {
@@ -124,7 +144,114 @@ function lerListaEquipamentos(texto, codigosExistentes){
     return limpo;
   }).filter(Boolean);
 
-  return {equipamentos: equipamentos, problemas: problemas};
+  const chamados = lerChamados(brutosChamados, equipamentos, codigosExistentes,
+                               refsUsadas || [], problemas);
+  return {equipamentos: equipamentos, chamados: chamados, problemas: problemas};
+}
+
+
+/* ── Ler e conferir os chamados ───────────────────────────────────
+   O chamado liga-se à máquina pelo número da etiqueta, e a máquina tem
+   de existir — ou estar a ser criada nesta mesma importação.
+
+   O "ref" é o que impede o estrago maior desta tela: sem ele, importar
+   o mesmo arquivo duas vezes criaria duas ordens de serviço do mesmo
+   atendimento, e nenhuma das duas estaria errada o bastante para alguém
+   reparar. Com ele, a segunda importação não faz nada.             */
+function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, problemas){
+  if(!brutos.length) return [];
+
+  const hoje = new Date(); hoje.setHours(23, 59, 59, 999);
+  const porCriar = equipamentos.map(e => String(e.codigo || "").toLowerCase());
+  const refsNoTexto = {};
+
+  return brutos.map((bruto, i) => {
+    const onde = "chamado " + (i + 1);
+    if(!bruto || typeof bruto !== "object"){
+      problemas.push(onde + ": não é um registro.");
+      return null;
+    }
+    Object.keys(bruto).forEach(k => {
+      if(CAMPOS_CHAMADO.indexOf(k) < 0)
+        problemas.push(onde + ': campo desconhecido "' + k + '".');
+    });
+
+    const ref = String(bruto.ref || "").trim();
+    if(!ref){
+      problemas.push(onde + ': sem "ref". É o que impede o mesmo atendimento de entrar duas vezes.');
+      return null;
+    }
+    if(refsNoTexto[ref.toLowerCase()])
+      problemas.push('A ref "' + ref + '" aparece duas vezes na lista.');
+    refsNoTexto[ref.toLowerCase()] = true;
+
+    const codigo = String(bruto.chopeiraCodigo || "").trim();
+    if(!codigo){ problemas.push(onde + ": sem o número da chopeira."); return null; }
+
+    const status = String(bruto.status || "").trim();
+    if(!STATUS.some(x => x.id === status)){
+      problemas.push(onde + ': status "' + status + '" não existe. Os que valem: ' +
+                     STATUS.map(x => x.id).join(", ") + ".");
+      return null;
+    }
+
+    /* Sem data, é hoje. Com data no futuro, é engano de digitação — e um
+       serviço datado para a frente desarruma a agenda e o laudo. */
+    let quando = String(bruto.quando || "").trim();
+    if(quando){
+      const d = new Date(quando + (quando.length === 10 ? "T12:00:00" : ""));
+      if(isNaN(d.getTime())){
+        problemas.push(onde + ': data "' + quando + '" não é uma data.');
+        return null;
+      }
+      if(d > hoje){
+        problemas.push(onde + ": a data " + quando + " está no futuro.");
+        return null;
+      }
+      quando = d.toISOString();
+    } else {
+      quando = new Date().toISOString();
+    }
+
+    const servicos = (Array.isArray(bruto.servicos) ? bruto.servicos : []).map((sv, n) => {
+      const ondeS = onde + ", serviço " + (n + 1);
+      Object.keys(sv || {}).forEach(k => {
+        if(CAMPOS_SERVICO_IMP.indexOf(k) < 0)
+          problemas.push(ondeS + ': campo desconhecido "' + k + '".');
+      });
+      const tipo = String((sv && sv.tipo) || "").trim();
+      const detalhe = String((sv && sv.detalhe) || "").trim();
+      if(!tipo){ problemas.push(ondeS + ": falta dizer o que foi feito."); return null; }
+
+      let comp = null;
+      if(sv && sv.componente){
+        comp = componenteVazio();
+        CAMPOS_COMPONENTE_IMP.forEach(k => { comp[k] = String(sv.componente[k] || "").trim(); });
+        if(!componentePreenchido(comp)) comp = null;
+      }
+      /* Mesma exigência da tela: ou diz o que foi feito, ou diz qual peça
+         entrou. Um serviço sem nenhum dos dois não serve de laudo. */
+      if(!detalhe && !comp){
+        problemas.push(ondeS + ": escreva o que foi feito, ou qual peça entrou.");
+        return null;
+      }
+      return {quando: quando, tipo: tipo, detalhe: detalhe, componente: comp};
+    }).filter(Boolean);
+
+    const chave = codigo.toLowerCase();
+    const achouMaquina = codigosExistentes.indexOf(chave) >= 0 || porCriar.indexOf(chave) >= 0;
+
+    return {
+      ref: ref,
+      chopeiraCodigo: codigo,
+      status: status,
+      quando: quando,
+      problemaRelatado: String(bruto.problemaRelatado || "").trim(),
+      servicos: servicos,
+      acao: refsUsadas.indexOf(ref) >= 0 ? "jatem"
+          : !achouMaquina ? "naoachei" : "novo"
+    };
+  }).filter(Boolean);
 }
 
 
@@ -186,6 +313,10 @@ function formImportarEquipamentos(){
   const lido = d.lido;
   const novos = lido ? lido.equipamentos.filter(e => e.acao === "novo") : [];
   const naoAchei = lido ? lido.equipamentos.filter(e => e.acao === "naoachei") : [];
+  const chamados = (lido && lido.chamados) || [];
+  const chamadosNovos = chamados.filter(c => c.acao === "novo");
+  const chamadosSemMaquina = chamados.filter(c => c.acao === "naoachei");
+  const chamadosJaFeitos = chamados.filter(c => c.acao === "jatem");
   const comFotos = lido ? lido.equipamentos.filter(e => e.acao === "sofotos") : [];
 
   /* Uma linha de atualização só conta como tal se houver mesmo alguma
@@ -229,10 +360,12 @@ function formImportarEquipamentos(){
       '</div>' +
     '</div>' +
 
-    (lido ? resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei, empresa) : "");
+    (lido ? resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei,
+                                   chamadosNovos, chamadosSemMaquina, chamadosJaFeitos, empresa) : "");
 }
 
-function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei, empresa){
+function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei,
+                                chamadosNovos, chamadosSemMaquina, chamadosJaFeitos, empresa){
   if(lido.problemas.length){
     return '<div class="card"><h3>A lista tem problemas</h3>' +
       '<div class="alert red" style="text-align:left"><ul style="margin:0;padding-left:18px">' +
@@ -273,7 +406,18 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
           plural(repetidos.length, 'fica', 'ficam') + ' como ' +
           plural(repetidos.length, 'está', 'estão') + '.'
         : '') +
-      (!novos.length && !comFotos.length && !paraAtualizar.length
+      (chamadosNovos.length
+        ? '<b>' + chamadosNovos.length + ' chamado' + plural(chamadosNovos.length, '', 's') +
+          '</b> ' + plural(chamadosNovos.length, 'é aberto', 'são abertos') +
+          ', já no estado em que o serviço está.<br>'
+        : '') +
+      (chamadosJaFeitos.length
+        ? chamadosJaFeitos.length + ' chamado' + plural(chamadosJaFeitos.length, '', 's') +
+          ' desta lista já ' + plural(chamadosJaFeitos.length, 'foi lançado', 'foram lançados') +
+          ' antes e ' + plural(chamadosJaFeitos.length, 'fica', 'ficam') + ' como ' +
+          plural(chamadosJaFeitos.length, 'está', 'estão') + '.<br>'
+        : '') +
+      (!novos.length && !comFotos.length && !paraAtualizar.length && !chamadosNovos.length
         ? '<b>Não há nada a fazer com esta lista.</b>' : '') +
     '</div>' +
 
@@ -287,6 +431,16 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
       ? '<h3>Já cadastrados, não mexo</h3><div class="esc">' +
         repetidos.map(e => esc(e.codigo)).join(" · ") + '</div>'
       : '') +
+    (chamadosNovos.length ? '<h3>Chamados que vão ser abertos</h3><div class="tabelinha">' +
+      chamadosNovos.map(linhaChamado).join("") + '</div>' : '') +
+    (chamadosSemMaquina.length
+      ? '<h3>Chamados sem máquina</h3>' +
+        '<div class="alert red" style="text-align:left">' +
+          'Estes chamados apontam para um número de chopeira que não está cadastrado: <b>' +
+          chamadosSemMaquina.map(c => esc(c.chopeiraCodigo)).join(" · ") + '</b>.<br>' +
+          'Não são abertos. Cadastre a máquina primeiro, ou corrija o número.' +
+        '</div>'
+      : '') +
     (naoAchei.length
       ? '<h3>Não achei estes números</h3>' +
         '<div class="alert red" style="text-align:left">' +
@@ -298,13 +452,16 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
       : '') +
 
     '<div class="btns" style="margin-top:14px">' +
-      ((novos.length || comFotos.length || paraAtualizar.length) && !(semEmpresa && novos.length)
+      ((novos.length || comFotos.length || paraAtualizar.length || chamadosNovos.length)
+        && !(semEmpresa && novos.length)
         ? '<button class="btn pri" id="btImportarEq" onclick="gravarLista()">' +
           (() => {
             const partes = [];
             if(novos.length) partes.push('cadastrar ' + novos.length);
             if(paraAtualizar.length) partes.push('atualizar ' + paraAtualizar.length);
             if(comFotos.length) partes.push('juntar fotos a ' + comFotos.length);
+            if(chamadosNovos.length) partes.push('abrir ' + chamadosNovos.length + ' chamado' +
+              (chamadosNovos.length === 1 ? '' : 's'));
             const t = partes.join(' e ');
             return t.charAt(0).toUpperCase() + t.slice(1);
           })() +
@@ -326,6 +483,21 @@ const NOME_CAMPO = {
   compressorHp:"potência do compressor", compressorGas:"gás",
   compressorAplicacao:"aplicação do compressor"
 };
+
+function linhaChamado(c){
+  const rot = (STATUS.find(x => x.id === c.status) || {}).rot || c.status;
+  const quando = c.quando ? dataCurta(c.quando.slice(0, 10)) : "";
+  return '<div class="reg"><div class="top"><div style="min-width:0">' +
+    '<div class="nm">' + esc(c.chopeiraCodigo) + '</div>' +
+    '<div class="dt">' + esc(rot) + (quando ? ' · ' + esc(quando) : '') + '</div>' +
+    (c.problemaRelatado
+      ? '<div class="dt">' + esc(c.problemaRelatado.slice(0, 90)) + '</div>' : '') +
+    (c.servicos.length
+      ? '<div class="dt">' + c.servicos.map(sv =>
+          esc(sv.tipo + (sv.detalhe ? ': ' + sv.detalhe.slice(0, 60) : ''))).join('<br>') + '</div>'
+      : '<div class="dt">sem serviço registado</div>') +
+    '</div></div></div>';
+}
 
 function linhaAtualizacao(e){
   const m = e.muda, preenche = Object.keys(m.campos);
@@ -415,13 +587,22 @@ function conferirLista(){
   if(!texto){ editando.dados.lido = null; return toast("Cole a lista, ou escolha o arquivo.", "err"); }
 
   const existentes = CHOPEIRAS.map(c => String(c.codigo || "").toLowerCase());
-  editando.dados.lido = lerListaEquipamentos(texto, existentes);
+  const refs = ORDENS.map(o => o.refImportacao).filter(Boolean);
+  editando.dados.lido = lerListaEquipamentos(texto, existentes, refs);
   telaChopeiras();
 }
 
 /* Guarda as fotos de um equipamento e devolve os ids. Cada foto é um
    documento à parte, como já era a foto única: assim a lista de
    chopeiras abre sem carregar imagem nenhuma. */
+/* O chamado é de quando o serviço foi feito, não de quando se importou.
+   Com a data certa ele cai na semana certa e o laudo não mente. */
+function carimbo(iso){
+  const T = firebase.firestore.Timestamp;
+  if(T && T.fromDate) return T.fromDate(new Date(iso));
+  return firebase.firestore.FieldValue.serverTimestamp();
+}
+
 async function guardarFotos(fotos, clienteId){
   const ids = [];
   for(const dataUrl of fotos){
@@ -442,16 +623,17 @@ async function gravarLista(){
 
   const novos = d.lido.equipamentos.filter(e => e.acao === "novo");
   const comFotos = d.lido.equipamentos.filter(e => e.acao === "sofotos");
+  const chamadosNovos = ((d.lido.chamados) || []).filter(c => c.acao === "novo");
   /* "muda" é calculado na conferência; sem ele não há o que atualizar. */
   const paraAtualizar = d.lido.equipamentos.filter(e => e.acao === "atualizar" && e.muda);
   if(novos.length && !d.clienteId) return toast("Escolha a empresa.", "err");
-  if(!novos.length && !comFotos.length && !paraAtualizar.length)
+  if(!novos.length && !comFotos.length && !paraAtualizar.length && !chamadosNovos.length)
     return toast("Não há nada a fazer.", "ok");
 
   const bt = $("btImportarEq");
   if(bt){ bt.disabled = true; bt.textContent = "Gravando…"; }
 
-  let feitos = 0, fotosFeitas = 0;
+  let feitos = 0, fotosFeitas = 0, chamadosFeitos = 0;
   try{
     for(const e of novos){
       const ids = await guardarFotos(e.fotos, d.clienteId);
@@ -520,11 +702,69 @@ async function gravarLista(){
       feitos++;
     }
 
+    /* Os chamados por último: a máquina já existe nesta altura, mesmo a
+       que acabou de ser criada acima. */
+    for(const c of chamadosNovos){
+      const maq = equipamentoPeloCodigo(c.chopeiraCodigo);
+      if(!maq) continue;
+
+      const historico = [{status:"aberto", quando:c.quando,
+        quem: EU.nome || EU.email || "Giba",
+        nota:"Registo lançado a partir do atendimento, não houve chamado aberto antes."}];
+      if(c.status !== "aberto")
+        historico.push({status:c.status, quando:c.quando,
+          quem: EU.nome || EU.email || "Giba", nota:""});
+
+      const servicos = c.servicos.map(sv => ({
+        quando: sv.quando, quem: EU.nome || EU.email || "Giba",
+        tipo: sv.tipo, detalhe: sv.detalhe, componente: sv.componente
+      }));
+
+      await db.collection("ordens").add({
+        numero: numeroOS(),
+        clienteId: maq.clienteId,
+        chopeiraId: maq.id,
+        chopeiraCodigo: maq.codigo,
+        status: c.status,
+        problemaRelatado: c.problemaRelatado,
+        fotos: [],
+        thumb: maq.thumb || null,
+        historico: historico,
+        agenda: {recolhaPrevista:"", entregaPrevista:""},
+        abertoPor: {uid: EU.uid, nome: EU.nome || "", email: EU.email},
+        /* Registo do que já aconteceu: não acende aviso de não lido para
+           ninguém, nem para o cliente nem para o administrador. */
+        naoLidoAdmin: false,
+        naoLidoCliente: false,
+        servicos: servicos,
+        refImportacao: c.ref,
+        abertoEm: carimbo(c.quando),
+        atualizadoEm: carimbo(c.quando)
+      });
+
+      /* Peça trocada entra também na ficha da máquina, senão ficam duas
+         listas a dizer coisas diferentes sobre o mesmo equipamento. */
+      const trocas = c.servicos.map(sv => sv.componente).filter(Boolean);
+      if(trocas.length){
+        const tinha = (maq.componentes || []).map(x =>
+          (String(x.tipo||"") + "|" + String(x.modelo||"") + "|" + String(x.serie||"")).toLowerCase());
+        const faltam = trocas.filter(x =>
+          tinha.indexOf((String(x.tipo||"") + "|" + String(x.modelo||"") + "|" +
+                         String(x.serie||"")).toLowerCase()) < 0);
+        if(faltam.length)
+          await db.collection("chopeiras").doc(maq.id)
+            .update({componentes: (maq.componentes || []).concat(faltam)});
+      }
+      chamadosFeitos++;
+    }
+
     editando = null;
     await recarregar();
     irPara("chopeiras");
-    toast(feitos + " equipamento" + (feitos === 1 ? "" : "s") + " e " +
-          fotosFeitas + " foto" + (fotosFeitas === 1 ? "" : "s") + " no cadastro.", "ok");
+    toast(feitos + " equipamento" + (feitos === 1 ? "" : "s") + ", " +
+          fotosFeitas + " foto" + (fotosFeitas === 1 ? "" : "s") +
+          (chamadosFeitos ? " e " + chamadosFeitos + " chamado" +
+            (chamadosFeitos === 1 ? "" : "s") : "") + " no cadastro.", "ok");
   }catch(err){
     toast("Parou no " + (feitos + 1) + "º: " + (err.message || err) +
           (feitos ? " (" + feitos + " já entraram)" : ""), "err");

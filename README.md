@@ -158,6 +158,33 @@ Se o número dessa linha não bater com equipamento nenhum, as fotos **não entr
 os números que não achou. Cadastrar na mesma faria nascer uma chopeira em branco, com fotos
 penduradas e mais nada — que é pior do que não fazer.
 
+**Chamado com o serviço já feito.** A lista pode trazer `chamados`, e isso tapa um buraco: o
+trabalho feito em campo, sem chamado aberto antes, não tinha como entrar. Ficava escrito nas
+observações da chopeira — onde não vira laudo e não conta como histórico.
+
+```json
+{"chamados": [{
+  "ref": "pressostato-04dez",          // obrigatório: impede abrir a mesma OS duas vezes
+  "chopeiraCodigo": "230811-00015698",
+  "status": "concluido",
+  "quando": "2026-12-04",
+  "problemaRelatado": "Pressostato travado.",
+  "servicos": [{"tipo": "Outro", "detalhe": "Pressostato destravado."}]
+}]}
+```
+
+O chamado nasce **no estado em que o serviço realmente está**, e a escadinha de status pela qual
+ele não passou **não é inventada**: o histórico leva a abertura e o estado atual, ambos na data do
+atendimento, e diz que veio de registo de campo. Um laudo que afirma uma recolha que não houve é
+pior do que um histórico curto.
+
+A data é a do atendimento, não a da importação, para o chamado cair na semana certa. Como é
+registo do que já passou, não acende aviso de não lido para ninguém. Peça trocada entra também na
+ficha da máquina, para não ficarem duas listas a dizer coisas diferentes.
+
+Recusa, nomeando o problema: status que não existe, data no futuro, serviço sem dizer o que foi
+feito nem qual peça entrou, chamado apontando para máquina não cadastrada, e `ref` repetida.
+
 A lista **não mora neste repositório**, e não deve morar. A página é pública: a relação de
 equipamentos de um cliente, com patrimônio e número de série, não pode ficar numa URL que qualquer
 pessoa abre. Por isso a tela recebe o arquivo do seu aparelho, e não um arquivo publicado ao lado
@@ -356,7 +383,7 @@ node testes/unidade.js
 
 Confere as regras do `nucleo.js`, a lista do service worker, o catálogo de peças e o que as
 regras do Firestore dizem — documento válido, prazo que vira o mês, orçamento que vence, soma de
-orçamento, o texto que o cliente lê, fluxo de status. **112 verificações em ~90 ms.**
+orçamento, o texto que o cliente lê, fluxo de status. **125 verificações em ~90 ms.**
 
 **Antes de publicar** (uns dois minutos):
 
@@ -366,7 +393,7 @@ node testes/rodar.js
 
 Confere a sintaxe de tudo, corre os testes de unidade, e só depois abre o aplicativo num Chromium
 de verdade, com um Firestore de mentira no lugar do Google, percorrendo os fluxos inteiros —
-**105 verificações**, incluindo importar uma lista de equipamentos, juntar fotos e atualizar a ficha de quem já está cadastrado, trazer o catálogo do
+**112 verificações**, incluindo importar equipamentos, juntar fotos, atualizar ficha e abrir chamado com o serviço já feito, trazer o catálogo do
 Compressores inteiro e achar um relé pelo
 modelo do compressor, e gerar o PDF e conferir que o arquivo é mesmo um PDF, com a foto embutida. Detalhe do que cobre e do que **não** cobre
 em [`testes/LEIAME.md`](testes/LEIAME.md).

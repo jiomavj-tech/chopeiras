@@ -329,6 +329,77 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
   await pg.click('button:has-text("Sair sem gravar")');
   await pg.waitForTimeout(250);
 
+  // ── 7e. abrir chamado já com o serviço feito
+  /* Trabalho feito em campo, sem chamado aberto antes. Entra no estado
+     em que o serviço realmente está, e o serviço vai junto — é dele que
+     sai o laudo. */
+  await pg.click('button:has-text("Importar lista")');
+  await pg.waitForSelector('#imp_texto');
+  await pg.fill('#imp_texto', JSON.stringify({chamados: [
+    {ref:'teste-pressostato', chopeiraCodigo:'CH-014', status:'concluido',
+     quando:'2026-12-04', problemaRelatado:'Pressostato travado.',
+     servicos:[{tipo:'Outro', detalhe:'Pressostato destravado.'},
+               {tipo:'Troca de peça',
+                componente:{tipo:'Filtro secador', marca:'Danfoss', modelo:'DML 053'}}]}
+  ]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForTimeout(400);
+  tela = await pg.textContent('#tela');
+  (tela.includes('1 chamado') && tela.includes('Manutenção concluída')
+    && tela.includes('Pressostato destravado'))
+    ? ok('conferência mostra o chamado, o estado e o serviço antes de gravar')
+    : falha('conferência do chamado: ' + tela.slice(0, 320));
+
+  await pg.click('#btImportarEq');
+  await pg.waitForTimeout(1000);
+  const os = await pg.evaluate(() => Object.values(window.__LOJA.ordens || {})
+    .find(o => o.refImportacao === 'teste-pressostato'));
+  (os && os.status === 'concluido' && os.chopeiraCodigo === 'CH-014'
+    && os.servicos.length === 2 && os.clienteId
+    && os.numero && /^OS-/.test(os.numero))
+    ? ok('chamado aberto com número, empresa, estado e os 2 serviços')
+    : falha('ordem criada: ' + JSON.stringify(os && {s:os.status, n:os.numero,
+        sv:(os.servicos||[]).length}));
+
+  (os.historico.length === 2 && os.historico[0].status === 'aberto'
+    && os.historico[1].status === 'concluido'
+    && os.historico[0].nota.includes('não houve chamado aberto antes'))
+    ? ok('o histórico diz que veio de registo de campo, sem inventar etapas')
+    : falha('histórico: ' + JSON.stringify(os.historico));
+
+  (os.abertoEm && os.abertoEm.__ts
+    && new Date(os.abertoEm.__ts).toISOString().slice(0,10) === '2026-12-04')
+    ? ok('a data do chamado é a do atendimento, não a da importação')
+    : falha('data: ' + JSON.stringify(os.abertoEm));
+
+  (os.naoLidoAdmin === false && os.naoLidoCliente === false)
+    ? ok('registo do que já passou não acende aviso de não lido')
+    : falha('avisos: ' + os.naoLidoAdmin + '/' + os.naoLidoCliente);
+
+  const maqTroca = await pg.evaluate(() =>
+    Object.values(window.__LOJA.chopeiras).find(c => c.codigo === 'CH-014'));
+  (maqTroca.componentes || []).some(c => c.modelo === 'DML 053')
+    ? ok('a peça trocada entra também na ficha da máquina')
+    : falha('ficha sem a peça: ' + JSON.stringify(maqTroca.componentes));
+
+  // reimportar não abre a mesma OS de novo
+  await pg.click('button:has-text("Importar lista")');
+  await pg.waitForSelector('#imp_texto');
+  await pg.fill('#imp_texto', JSON.stringify({chamados: [
+    {ref:'teste-pressostato', chopeiraCodigo:'CH-014', status:'concluido',
+     quando:'2026-12-04', servicos:[{tipo:'Outro', detalhe:'Pressostato destravado.'}]}
+  ]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForTimeout(400);
+  tela = await pg.textContent('#tela');
+  const quantasOS = await pg.evaluate(() => Object.values(window.__LOJA.ordens || {})
+    .filter(o => o.refImportacao === 'teste-pressostato').length);
+  (tela.includes('Não há nada a fazer') && quantasOS === 1)
+    ? ok('reimportar o mesmo atendimento não abre uma segunda ordem')
+    : falha('reimportou: ' + quantasOS + ' ordens · ' + tela.slice(0, 180));
+  await pg.click('button:has-text("Sair sem gravar")');
+  await pg.waitForTimeout(250);
+
   // ── 9. abrir a ficha da chopeira
   /* Pelo número, e não pelo primeiro da lista: a importação acima pôs
      mais equipamentos na frente deste. */
