@@ -185,6 +185,16 @@ ficha da máquina, para não ficarem duas listas a dizer coisas diferentes.
 Recusa, nomeando o problema: status que não existe, data no futuro, serviço sem dizer o que foi
 feito nem qual peça entrou, chamado apontando para máquina não cadastrada, e `ref` repetida.
 
+**Tabela de preços.** A lista pode trazer `pecas`, que entram no cadastro de peças e serviços —
+e é de lá que o orçamento é montado, escolhendo da lista em vez de digitar. Enquanto a tabela
+vive só numa planilha, cada orçamento é digitado à mão, e é aí que o preço sai diferente do
+combinado.
+
+Reimportar uma tabela revista **muda o preço** do que já existe, que é o objetivo; mas a tela diz
+item a item de quanto para quanto, antes de gravar. O resto do item — o que você tiver escrito à
+mão nele — fica. Preço tem de vir como número: um `"R$ 150,00"` entre aspas é recusado, porque
+viraria texto e o orçamento somaria zero sem avisar.
+
 A lista **não mora neste repositório**, e não deve morar. A página é pública: a relação de
 equipamentos de um cliente, com patrimônio e número de série, não pode ficar numa URL que qualquer
 pessoa abre. Por isso a tela recebe o arquivo do seu aparelho, e não um arquivo publicado ao lado
@@ -393,7 +403,7 @@ node testes/rodar.js
 
 Confere a sintaxe de tudo, corre os testes de unidade, e só depois abre o aplicativo num Chromium
 de verdade, com um Firestore de mentira no lugar do Google, percorrendo os fluxos inteiros —
-**113 verificações**, incluindo importar equipamentos, juntar fotos, atualizar ficha e abrir chamado com o serviço já feito, trazer o catálogo do
+**118 verificações**, incluindo importar equipamentos, juntar fotos, atualizar ficha e abrir chamado com o serviço já feito, trazer o catálogo do
 Compressores inteiro e achar um relé pelo
 modelo do compressor, e gerar o PDF e conferir que o arquivo é mesmo um PDF, com a foto embutida. Detalhe do que cobre e do que **não** cobre
 em [`testes/LEIAME.md`](testes/LEIAME.md).

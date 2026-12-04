@@ -50,6 +50,19 @@ const CAMPOS_CHAMADO = [
 ];
 const CAMPOS_SERVICO_IMP = ["tipo", "detalhe", "componente"];
 
+/* ── Tabela de preços ─────────────────────────────────────────────
+   O orçamento é montado escolhendo do cadastro de peças. Enquanto a
+   tabela de preços viver só numa planilha, cada orçamento é digitado à
+   mão — e é aí que o preço sai diferente do combinado. Trazida para
+   dentro, montar orçamento passa a ser escolher da lista.
+
+   Reimportar uma tabela revista muda o preço do que já existe, e é esse
+   o objetivo; mas a tela diz item a item o que muda, de quanto para
+   quanto, antes de gravar. Preço que muda sozinho é como se perde a
+   conta do que foi combinado com o cliente.                        */
+const CAMPOS_PECA_IMP = ["codigo", "descricao", "unidade", "precoVenda",
+                         "aplicacao", "observacoes"];
+
 
 /* ── Ler e conferir, sem gravar nada ──────────────────────────────── */
 /* Devolve {equipamentos, problemas}. Enquanto houver problema, o botão
@@ -60,18 +73,19 @@ function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
   try{
     dados = JSON.parse(texto);
   }catch(e){
-    return {equipamentos: [], chamados: [], problemas: ["O texto não é um JSON válido: " + e.message]};
+    return {equipamentos: [], chamados: [], pecas: [], problemas: ["O texto não é um JSON válido: " + e.message]};
   }
 
   const brutosChamados = (dados && Array.isArray(dados.chamados)) ? dados.chamados : [];
+  const brutasPecas = (dados && Array.isArray(dados.pecas)) ? dados.pecas : [];
   const lista = Array.isArray(dados) ? dados
               : (dados && Array.isArray(dados.equipamentos)) ? dados.equipamentos
-              : brutosChamados.length ? []
+              : (brutosChamados.length || brutasPecas.length) ? []
               : null;
-  if(!lista) return {equipamentos: [], chamados: [], problemas: [
-    'Não achei a lista. Esperava equipamentos, chamados, ou os dois.']};
-  if(!lista.length && !brutosChamados.length)
-    return {equipamentos: [], chamados: [], problemas: ["A lista está vazia."]};
+  if(!lista) return {equipamentos: [], chamados: [], pecas: [], problemas: [
+    'Não achei a lista. Esperava equipamentos, chamados, peças, ou uma mistura.']};
+  if(!lista.length && !brutosChamados.length && !brutasPecas.length)
+    return {equipamentos: [], chamados: [], pecas: [], problemas: ["A lista está vazia."]};
 
   const jaNoTexto = {};
   const equipamentos = lista.map((bruto, i) => {
@@ -146,7 +160,8 @@ function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
 
   const chamados = lerChamados(brutosChamados, equipamentos, codigosExistentes,
                                refsUsadas || [], problemas);
-  return {equipamentos: equipamentos, chamados: chamados, problemas: problemas};
+  const pecas = lerPecas((dados && Array.isArray(dados.pecas)) ? dados.pecas : [], problemas);
+  return {equipamentos: equipamentos, chamados: chamados, pecas: pecas, problemas: problemas};
 }
 
 
@@ -255,6 +270,56 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
 }
 
 
+/* ── Ler e conferir a tabela de preços ────────────────────────────
+   Casa pela descrição, que é o que aparece na lista do orçamento. */
+function lerPecas(brutas, problemas){
+  if(!brutas.length) return [];
+  const jaNoTexto = {};
+
+  return brutas.map((bruto, i) => {
+    const onde = "peça " + (i + 1);
+    if(!bruto || typeof bruto !== "object"){
+      problemas.push(onde + ": não é um registro.");
+      return null;
+    }
+    Object.keys(bruto).forEach(k => {
+      if(CAMPOS_PECA_IMP.indexOf(k) < 0)
+        problemas.push(onde + ': campo desconhecido "' + k + '".');
+    });
+
+    const descricao = String(bruto.descricao || "").trim();
+    if(!descricao){ problemas.push(onde + ": sem descrição."); return null; }
+    const chave = descricao.toLowerCase();
+    if(jaNoTexto[chave]) problemas.push('"' + descricao + '" aparece duas vezes na lista.');
+    jaNoTexto[chave] = true;
+
+    /* Preço tem de ser número e não pode ser negativo: um "R$ 150,00"
+       colado aqui viraria texto, e o orçamento somaria zero sem avisar. */
+    const preco = bruto.precoVenda;
+    if(typeof preco !== "number" || !isFinite(preco) || preco < 0){
+      problemas.push(onde + ' ("' + descricao + '"): preço tem de ser número. Veio ' +
+                     JSON.stringify(preco) + ".");
+      return null;
+    }
+
+    const atual = PECAS.find(x => String(x.descricao || "").toLowerCase() === chave);
+    const limpo = {
+      codigo: String(bruto.codigo || "").trim(),
+      descricao: descricao,
+      unidade: String(bruto.unidade || "un").trim(),
+      precoVenda: preco,
+      aplicacao: String(bruto.aplicacao || "").trim(),
+      observacoes: String(bruto.observacoes || "").trim()
+    };
+    limpo.id = atual ? atual.id : null;
+    limpo.precoAntigo = atual ? Number(atual.precoVenda) || 0 : null;
+    limpo.acao = !atual ? "nova"
+               : (limpo.precoAntigo !== preco ? "preco" : "jatem");
+    return limpo;
+  }).filter(Boolean);
+}
+
+
 /* ── O que uma linha mudaria num equipamento que já existe ─────────
    Acrescentar, nunca substituir. Um campo que já tem valor no cadastro
    fica como está: quem digitou "Banco de gelo" à mão não o perde porque
@@ -317,6 +382,9 @@ function formImportarEquipamentos(){
   const chamadosNovos = chamados.filter(c => c.acao === "novo");
   const chamadosSemMaquina = chamados.filter(c => c.acao === "naoachei");
   const chamadosJaFeitos = chamados.filter(c => c.acao === "jatem");
+  const pecas = (lido && lido.pecas) || [];
+  const pecasNovas = pecas.filter(p => p.acao === "nova");
+  const pecasPreco = pecas.filter(p => p.acao === "preco");
   const comFotos = lido ? lido.equipamentos.filter(e => e.acao === "sofotos") : [];
 
   /* Uma linha de atualização só conta como tal se houver mesmo alguma
@@ -361,11 +429,13 @@ function formImportarEquipamentos(){
     '</div>' +
 
     (lido ? resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei,
-                                   chamadosNovos, chamadosSemMaquina, chamadosJaFeitos, empresa) : "");
+                                   chamadosNovos, chamadosSemMaquina, chamadosJaFeitos,
+                                   pecasNovas, pecasPreco, empresa) : "");
 }
 
 function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei,
-                                chamadosNovos, chamadosSemMaquina, chamadosJaFeitos, empresa){
+                                chamadosNovos, chamadosSemMaquina, chamadosJaFeitos,
+                                pecasNovas, pecasPreco, empresa){
   if(lido.problemas.length){
     return '<div class="card"><h3>A lista tem problemas</h3>' +
       '<div class="alert red" style="text-align:left"><ul style="margin:0;padding-left:18px">' +
@@ -417,7 +487,17 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
           ' antes e ' + plural(chamadosJaFeitos.length, 'fica', 'ficam') + ' como ' +
           plural(chamadosJaFeitos.length, 'está', 'estão') + '.<br>'
         : '') +
+      (pecasNovas.length
+        ? '<b>' + pecasNovas.length + plural(pecasNovas.length, ' item', ' itens') +
+          '</b> ' + plural(pecasNovas.length, 'entra', 'entram') +
+          ' no cadastro de peças e serviços.<br>'
+        : '') +
+      (pecasPreco.length
+        ? '<b>' + pecasPreco.length + ' preço' + plural(pecasPreco.length, '', 's') +
+          '</b> ' + plural(pecasPreco.length, 'muda', 'mudam') + '.<br>'
+        : '') +
       (!novos.length && !comFotos.length && !paraAtualizar.length && !chamadosNovos.length
+        && !pecasNovas.length && !pecasPreco.length
         ? '<b>Não há nada a fazer com esta lista.</b>' : '') +
     '</div>' +
 
@@ -430,6 +510,23 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
     (repetidos.length
       ? '<h3>Já cadastrados, não mexo</h3><div class="esc">' +
         repetidos.map(e => esc(e.codigo)).join(" · ") + '</div>'
+      : '') +
+    (pecasPreco.length
+      ? '<h3>Preços que mudam</h3><div class="tabelinha">' +
+        pecasPreco.map(p => '<div class="reg"><div class="top"><div style="min-width:0">' +
+          '<div class="nm">' + esc(p.descricao) + '</div></div>' +
+          '<div class="dt" style="text-align:right;flex:0 0 auto">' +
+            esc(reais(p.precoAntigo)) + ' → <b>' + esc(reais(p.precoVenda)) + '</b></div>' +
+        '</div></div>').join("") + '</div>'
+      : '') +
+    (pecasNovas.length
+      ? '<h3>Entram no cadastro de peças</h3><div class="tabelinha">' +
+        pecasNovas.map(p => '<div class="reg"><div class="top"><div style="min-width:0">' +
+          '<div class="nm">' + esc(p.descricao) + '</div>' +
+          (p.aplicacao ? '<div class="dt">' + esc(p.aplicacao) + '</div>' : '') + '</div>' +
+          '<div class="dt" style="text-align:right;flex:0 0 auto">' +
+            esc(reais(p.precoVenda)) + '</div>' +
+        '</div></div>').join("") + '</div>'
       : '') +
     (chamadosNovos.length ? '<h3>Chamados que vão ser abertos</h3><div class="tabelinha">' +
       chamadosNovos.map(linhaChamado).join("") + '</div>' : '') +
@@ -452,8 +549,8 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
       : '') +
 
     '<div class="btns" style="margin-top:14px">' +
-      ((novos.length || comFotos.length || paraAtualizar.length || chamadosNovos.length)
-        && !(semEmpresa && novos.length)
+      ((novos.length || comFotos.length || paraAtualizar.length || chamadosNovos.length
+        || pecasNovas.length || pecasPreco.length) && !(semEmpresa && novos.length)
         ? '<button class="btn pri" id="btImportarEq" onclick="gravarLista()">' +
           (() => {
             const partes = [];
@@ -462,6 +559,10 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
             if(comFotos.length) partes.push('juntar fotos a ' + comFotos.length);
             if(chamadosNovos.length) partes.push('abrir ' + chamadosNovos.length + ' chamado' +
               (chamadosNovos.length === 1 ? '' : 's'));
+            if(pecasNovas.length) partes.push('cadastrar ' + pecasNovas.length +
+              (pecasNovas.length === 1 ? ' item' : ' itens'));
+            if(pecasPreco.length) partes.push('mudar ' + pecasPreco.length + ' preço' +
+              (pecasPreco.length === 1 ? '' : 's'));
             const t = partes.join(' e ');
             return t.charAt(0).toUpperCase() + t.slice(1);
           })() +
@@ -624,10 +725,13 @@ async function gravarLista(){
   const novos = d.lido.equipamentos.filter(e => e.acao === "novo");
   const comFotos = d.lido.equipamentos.filter(e => e.acao === "sofotos");
   const chamadosNovos = ((d.lido.chamados) || []).filter(c => c.acao === "novo");
+  const pecasNovas = ((d.lido.pecas) || []).filter(p => p.acao === "nova");
+  const pecasPreco = ((d.lido.pecas) || []).filter(p => p.acao === "preco");
   /* "muda" é calculado na conferência; sem ele não há o que atualizar. */
   const paraAtualizar = d.lido.equipamentos.filter(e => e.acao === "atualizar" && e.muda);
   if(novos.length && !d.clienteId) return toast("Escolha a empresa.", "err");
-  if(!novos.length && !comFotos.length && !paraAtualizar.length && !chamadosNovos.length)
+  if(!novos.length && !comFotos.length && !paraAtualizar.length && !chamadosNovos.length
+     && !pecasNovas.length && !pecasPreco.length)
     return toast("Não há nada a fazer.", "ok");
 
   const bt = $("btImportarEq");
@@ -635,6 +739,7 @@ async function gravarLista(){
 
   let feitos = 0, fotosFeitas = 0, chamadosFeitos = 0;
   const criadasAgora = [], chamadosSemDono = [];
+  let pecasFeitas = 0;
   try{
     for(const e of novos){
       const ids = await guardarFotos(e.fotos, d.clienteId);
@@ -768,13 +873,34 @@ async function gravarLista(){
       chamadosFeitos++;
     }
 
+    for(const p of pecasNovas){
+      await db.collection("pecas").add({
+        codigo: p.codigo, descricao: p.descricao, unidade: p.unidade,
+        precoVenda: p.precoVenda, aplicacao: p.aplicacao, observacoes: p.observacoes,
+        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      pecasFeitas++;
+    }
+    /* Só o preço, e as observações se estiverem vazias: o resto do que
+       ele tiver escrito à mão naquele item fica. */
+    for(const p of pecasPreco){
+      const mudanca = {precoVenda: p.precoVenda};
+      const atual = PECAS.find(x => x.id === p.id);
+      if(atual && !String(atual.observacoes || "").trim() && p.observacoes)
+        mudanca.observacoes = p.observacoes;
+      await db.collection("pecas").doc(p.id).update(mudanca);
+      pecasFeitas++;
+    }
+
     editando = null;
     await recarregar();
     irPara("chopeiras");
     toast(feitos + " equipamento" + (feitos === 1 ? "" : "s") + ", " +
           fotosFeitas + " foto" + (fotosFeitas === 1 ? "" : "s") +
           (chamadosFeitos ? " e " + chamadosFeitos + " chamado" +
-            (chamadosFeitos === 1 ? "" : "s") : "") + " no cadastro.", "ok");
+            (chamadosFeitos === 1 ? "" : "s") : "") +
+          (pecasFeitas ? " e " + pecasFeitas + (pecasFeitas === 1 ? " item" : " itens") +
+            " de preço" : "") + " no cadastro.", "ok");
     if(chamadosSemDono.length)
       toast("Não achei a máquina de " + chamadosSemDono.length + " chamado(s): " +
             chamadosSemDono.join(", ") + ". Esses não foram abertos.", "err");

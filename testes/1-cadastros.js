@@ -421,6 +421,65 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
   await pg.click('button:has-text("Sair sem gravar")');
   await pg.waitForTimeout(250);
 
+  // ── 7f. trazer a tabela de preços
+  /* Enquanto a tabela viver numa planilha, cada orçamento é digitado à
+     mão, e é aí que o preço sai diferente do combinado. */
+  await pg.click('button:has-text("Importar lista")');
+  await pg.waitForSelector('#imp_texto');
+  await pg.fill('#imp_texto', JSON.stringify({pecas: [
+    {descricao:'Regulagem de pressostato', unidade:'un', precoVenda:150,
+     aplicacao:'Serviço — Elétrica', observacoes:'urgente: R$ 230'},
+    {descricao:'Troca de compressor', unidade:'un', precoVenda:350, aplicacao:'Serviço — Refrigeração'}
+  ]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForTimeout(400);
+  tela = await pg.textContent('#tela');
+  /* Sem o "R$ " junto: reais() separa o símbolo do número com espaço
+     não separável, e um includes com espaço comum nunca casa. */
+  tela.includes('2 itens') && tela.includes('150,00')
+    ? ok('conferência mostra os itens de preço antes de gravar')
+    : falha('conferência de preços: ' + tela.slice(0, 260));
+  await pg.click('#btImportarEq');
+  await pg.waitForTimeout(800);
+  const precos = await pg.evaluate(() => Object.values(window.__LOJA.pecas)
+    .filter(p => /Serviço/.test(p.aplicacao || '')));
+  (precos.length === 2 && precos.some(p => p.descricao === 'Troca de compressor' && p.precoVenda === 350))
+    ? ok('tabela de preços entra no cadastro de peças')
+    : falha('preços gravados: ' + JSON.stringify(precos.map(p => [p.descricao, p.precoVenda])));
+
+  // reimportar com preço novo: muda, e a tela diz de quanto para quanto
+  await pg.click('button:has-text("Importar lista")');
+  await pg.waitForSelector('#imp_texto');
+  await pg.fill('#imp_texto', JSON.stringify({pecas: [
+    {descricao:'Troca de compressor', unidade:'un', precoVenda:450, aplicacao:'Serviço — Refrigeração'}
+  ]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForTimeout(400);
+  tela = await pg.textContent('#tela');
+  (tela.includes('1 preço') && tela.includes('350,00') && tela.includes('450,00'))
+    ? ok('preço revisto aparece de quanto para quanto, antes de gravar')
+    : falha('mudança de preço: ' + tela.slice(0, 300));
+  await pg.click('#btImportarEq');
+  await pg.waitForTimeout(800);
+  const novoPreco = await pg.evaluate(() => Object.values(window.__LOJA.pecas)
+    .find(p => p.descricao === 'Troca de compressor').precoVenda);
+  novoPreco === 450 ? ok('o preço foi atualizado') : falha('preço ficou ' + novoPreco);
+
+  /* "R$ 150,00" colado aqui viraria texto e o orçamento somaria zero. */
+  await pg.click('button:has-text("Importar lista")');
+  await pg.waitForSelector('#imp_texto');
+  await pg.fill('#imp_texto', JSON.stringify({pecas:[{descricao:'X', precoVenda:'R$ 150,00'}]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForTimeout(400);
+  tela = await pg.textContent('#tela');
+  tela.includes('tem de ser número')
+    ? ok('preço em texto é recusado, em vez de somar zero no orçamento')
+    : falha('aceitou preço em texto: ' + tela.slice(0, 200));
+  /* A tela de problemas não traz "Sair sem gravar" — a saída é o
+     Cancelar do próprio formulário. */
+  await pg.click('button:has-text("Cancelar")');
+  await pg.waitForTimeout(250);
+
   // ── 9. abrir a ficha da chopeira
   /* Pelo número, e não pelo primeiro da lista: a importação acima pôs
      mais equipamentos na frente deste. */
