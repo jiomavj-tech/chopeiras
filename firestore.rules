@@ -15,6 +15,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    /* Id do jeito que o .add() do app gera: 20 letras e números. Revisão de segurança de
+       22/12/2026: o id vai para dentro de botões na tela do administrador, e um cliente podia
+       escolher um id com aspas e tags que virava código rodando como administrador. */
+    function idAutomatico(id) { return id.matches('[A-Za-z0-9]{20}'); }
+
     function autenticado(){
       return request.auth != null;
     }
@@ -145,6 +150,8 @@ service cloud.firestore {
 
       allow create: if ehAdmin() || (
         liberado()
+        && idAutomatico(id)
+        && !('id' in request.resource.data)
         && request.resource.data.clienteId == minhaEmpresa()
         && request.resource.data.provisorio == true
         && textoCurto(request.resource.data.codigo, 60)
@@ -170,6 +177,7 @@ service cloud.firestore {
          chamado, um orçamento que o administrador nunca fez. */
       allow create: if ehAdmin() || (
         liberado()
+        && idAutomatico(id)
         && request.resource.data.clienteId == minhaEmpresa()
         && request.resource.data.status == 'aberto'
         && request.resource.data.abertoPor.uid == request.auth.uid
@@ -229,7 +237,7 @@ service cloud.firestore {
        ao abrir chamado com foto), mas só marcada com a empresa dele. */
     match /fotos/{id} {
       allow read:   if ehAdmin() || (liberado() && resource.data.clienteId == minhaEmpresa());
-      allow create: if (ehAdmin() || (liberado() && request.resource.data.clienteId == minhaEmpresa()))
+      allow create: if (ehAdmin() || (liberado() && idAutomatico(id) && request.resource.data.clienteId == minhaEmpresa()))
         && request.resource.data.dataUrl is string
         && request.resource.data.dataUrl.size() <= 800000;
       allow update, delete: if ehAdmin();

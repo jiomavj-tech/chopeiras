@@ -136,6 +136,18 @@ function irPara(v){
   window.scrollTo(0,0);
 }
 
+
+/* Segurança (revisão de 22/12/2026): o id do documento vai para dentro de onclick="…('ID')" em
+   várias telas, e o Firestore aceita aspas, < e > no id. Um cliente liberado podia criar uma ordem
+   com um id que rodava código quando o administrador abria a lista. Duas travas aqui:
+   1) o id verdadeiro vem POR ÚLTIMO, para um campo "id" gravado dentro do documento não o trocar;
+   2) documento com id fora do formato que o app gera (letras, números, - e _) nem entra na tela. */
+const ID_SEGURO = /^[A-Za-z0-9_-]{1,128}$/;
+function docParaObjeto(d){ return {...d.data(), id: d.id}; }
+function docsSeguros(snap){
+  return snap.docs.filter(d => ID_SEGURO.test(d.id)).map(docParaObjeto);
+}
+
 async function recarregar(){
   try{
     if(EU.admin){
@@ -145,10 +157,10 @@ async function recarregar(){
         db.collection("ordens").get(),
         db.collection("pecas").orderBy("descricao").get()
       ]);
-      CLIENTES  = c.docs.map(d=>({id:d.id, ...d.data()}));
-      CHOPEIRAS = ch.docs.map(d=>({id:d.id, ...d.data()}));
-      ORDENS    = ordenar(os.docs.map(d=>({id:d.id, ...d.data()})));
-      PECAS     = pc.docs.map(d=>({id:d.id, ...d.data()}));
+      CLIENTES  = docsSeguros(c);
+      CHOPEIRAS = docsSeguros(ch);
+      ORDENS    = ordenar(docsSeguros(os));
+      PECAS     = docsSeguros(pc);
     } else {
       CLIENTES = [];
       if(EU.clienteId){
@@ -157,10 +169,10 @@ async function recarregar(){
           db.collection("chopeiras").where("clienteId","==",EU.clienteId).get(),
           db.collection("ordens").where("clienteId","==",EU.clienteId).get()
         ]);
-        if(c.exists) CLIENTES = [{id:c.id, ...c.data()}];
-        CHOPEIRAS = ch.docs.map(d=>({id:d.id, ...d.data()}))
+        if(c.exists && ID_SEGURO.test(c.id)) CLIENTES = [docParaObjeto(c)];
+        CHOPEIRAS = docsSeguros(ch)
                       .sort((a,b)=> String(a.codigo||"").localeCompare(String(b.codigo||""), "pt-BR"));
-        ORDENS = ordenar(os.docs.map(d=>({id:d.id, ...d.data()})));
+        ORDENS = ordenar(docsSeguros(os));
       } else {
         CHOPEIRAS = []; ORDENS = [];
       }
