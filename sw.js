@@ -17,7 +17,7 @@
    Ao mudar a aplicação, incrementar VERSAO — as caches antigas são
    apagadas no activate — e atualizar o número em #versaoApp no index.html.
 */
-const VERSAO = 'chopeiras-v15';
+const VERSAO = 'chopeiras-v16';
 const ESSENCIAIS = [
   './',
   './index.html',
@@ -57,7 +57,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k !== VERSAO).map(k => caches.delete(k))))
+      .then(ks => Promise.all(ks.filter(k => k !== VERSAO && k.startsWith('chopeiras-')).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
