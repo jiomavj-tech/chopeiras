@@ -267,7 +267,7 @@ function formPeca(){
       '<div class="muted">O preço aqui é o de venda: é ele que entra no orçamento, e dá para ' +
         'mudar em cada orçamento sem mexer no cadastro.</div>' +
 
-      '<label>Descrição</label>' +
+      '<label for="p_desc">Descrição</label>' +
       '<input id="p_desc" list="sugestoesPeca" value="' + esc(d.descricao) + '">' +
       '<datalist id="sugestoesPeca">' +
         PECAS_SUGERIDAS.map(s => '<option value="' + esc(s) + '"></option>').join("") +
@@ -276,16 +276,16 @@ function formPeca(){
         'Pode escrever qualquer outra.</div>' +
 
       '<div class="lin">' +
-        '<div><label>Código</label><input id="p_cod" value="' + esc(d.codigo) + '"></div>' +
-        '<div style="flex:0 0 100px"><label>Unidade</label><input id="p_un" list="unidadesPeca" value="' +
+        '<div><label for="p_cod">Código</label><input id="p_cod" value="' + esc(d.codigo) + '"></div>' +
+        '<div style="flex:0 0 100px"><label for="p_un">Unidade</label><input id="p_un" list="unidadesPeca" value="' +
           esc(d.unidade || "un") + '"><datalist id="unidadesPeca"><option value="un"><option value="m"><option value="kg"><option value="l"><option value="par"><option value="kit"></datalist></div>' +
       '</div>' +
-      '<label>Preço de venda</label>' +
+      '<label for="p_preco">Preço de venda</label>' +
       '<input id="p_preco" inputmode="decimal" value="' +
         esc(d.precoVenda==null?"":String(d.precoVenda).replace(".", ",")) + '" placeholder="0,00">' +
-      '<label>Serve em</label>' +
+      '<label for="p_aplic">Serve em</label>' +
       '<input id="p_aplic" placeholder="Embraco 1/5 HP, chopeira Beertec" value="' + esc(d.aplicacao) + '">' +
-      '<label>Observações</label><textarea id="p_obs">' + esc(d.observacoes || "") + '</textarea>' +
+      '<label for="p_obs">Observações</label><textarea id="p_obs">' + esc(d.observacoes || "") + '</textarea>' +
 
       '<div class="btns">' +
         '<button class="btn pri" id="btPeca" onclick="salvarPeca()">Salvar</button>' +
@@ -529,17 +529,17 @@ function editorOrcamento(){
   const linha = (i, idx) =>
     '<div class="itemOrc">' +
       '<div class="lin" style="gap:8px">' +
-        '<div style="flex:1 1 100%"><input value="' + esc(i.descricao) + '" placeholder="descrição" ' +
+        '<div style="flex:1 1 100%"><input aria-label="Descrição do item '+(idx+1)+'" value="' + esc(i.descricao) + '" placeholder="descrição" ' +
           'oninput="mudarItem(' + idx + ',\'descricao\',this.value)"></div>' +
       '</div>' +
       '<div class="lin" style="gap:8px;margin-top:8px;align-items:flex-end">' +
         '<div style="flex:0 0 66px"><label style="margin:0 0 4px">Qtd</label>' +
-          '<input inputmode="decimal" value="' + esc(i.qtd) + '" ' +
+          '<input aria-label="Quantidade do item '+(idx+1)+'" inputmode="decimal" value="' + esc(i.qtd) + '" ' +
           'oninput="mudarItem(' + idx + ',\'qtd\',this.value)"></div>' +
         '<div><label style="margin:0 0 4px">Valor unitário</label>' +
-          '<input inputmode="decimal" value="' + esc(i.valorUnit==null?"":typeof i.valorUnit==="number"?String(i.valorUnit).replace(".", ","):i.valorUnit) + '" ' +
+          '<input aria-label="Valor unitário do item '+(idx+1)+'" inputmode="decimal" value="' + esc(i.valorUnit==null?"":typeof i.valorUnit==="number"?String(i.valorUnit).replace(".", ","):i.valorUnit) + '" ' +
           'oninput="mudarItem(' + idx + ',\'valorUnit\',this.value)"></div>' +
-        '<div style="flex:0 0 auto"><button class="btn dg sm" onclick="tirarItem(' + idx + ')">×</button></div>' +
+        '<div style="flex:0 0 auto"><button class="btn dg sm" aria-label="Tirar item '+(idx+1)+'" onclick="tirarItem(' + idx + ')">×</button></div>' +
       '</div>' +
       '<div id="subtotalOrc'+idx+'" class="esc" style="text-align:right">' +
         esc(centavosLinha(i)===null?"Conferir quantidade/valor":reais(centavosLinha(i)/100)) + '</div>' +
@@ -553,7 +553,7 @@ function editorOrcamento(){
       '<div class="btns" style="margin-top:8px">' +
         '<button class="btn sm" onclick="novoItem(\'' + tipo + '\')">+ Acrescentar</button>' +
         (tipo === "peca" && PECAS.length
-          ? '<select style="width:auto;flex:1 1 160px" onchange="itemDoCatalogo(this)">' +
+          ? '<select aria-label="Acrescentar peça do catálogo" style="width:auto;flex:1 1 160px;min-width:0;max-width:100%" onchange="itemDoCatalogo(this)">' +
               '<option value="">— do cadastro de peças —</option>' +
               PECAS.map(p => '<option value="' + esc(p.id) + '">' + esc(p.descricao) +
                 ' · ' + esc(precoCatalogoTexto(p.precoVenda,p.precoDefinido)) + '</option>').join("") +
@@ -575,10 +575,10 @@ function editorOrcamento(){
     '</table>' +
     '<div class="esc" id="avisoOrc" role="status">'+esc(soma.erros[0]||"")+'</div>' +
     '<div class="lin">' +
-      '<div><label>Validade (dias)</label>' +
+      '<div><label for="orc_validade">Validade (dias)</label>' +
         '<input id="orc_validade" inputmode="numeric" value="' + esc(e.validadeDias) + '" ' +
           'oninput="editando.orc.validadeDias=this.value"></div>' +
-      '<div><label>Fica pronto em (dias)</label>' +
+      '<div><label for="orc_prazo">Fica pronto em (dias)</label>' +
         '<input id="orc_prazo" inputmode="numeric" placeholder="5" value="' + esc(e.prazoDias) + '" ' +
           'oninput="editando.orc.prazoDias=this.value"></div>' +
     '</div>' +

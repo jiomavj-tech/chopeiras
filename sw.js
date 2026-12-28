@@ -1,24 +1,24 @@
 /* Shell público de uma única versão. Nunca cachear Firebase/Auth/API,
    credenciais, registros, ou recursos de outros aplicativos. */
-const VERSAO = 'chopeiras-v70';
+const VERSAO = 'chopeiras-v71';
 const MANIFESTO = {
-  "version": "chopeiras-v70",
+  "version": "chopeiras-v71",
   "assets": {
-    "index.html": "1062bf0dba8ce845b5661ac95155f6d136a19180c25e9d12b7e6a8e7ca7f1401",
-    "style.css": "bcd624bec8b8b1d06d0ec273f79f58d906cb22cd0eb5a80ddde9d1bb7daa0dbc",
+    "index.html": "c9295f22587d31a3c4d8b745d320ae4bae7264fea45340137b9aa03d645a36e1",
+    "style.css": "564378cbce7f46cfd0bf0d11c23c872a84bfa95201c864cebd358b6e60e308e6",
     "nucleo.js": "6d512a40a4d4c7618be86f6b184cc3a45cea57159db6ea702321d58a5e4bacdd",
-    "arranque.js": "e541451c5eb6fe1137e032c3c467d3f988289d92facd41eabf65ca8b2c2fcfcc",
-    "base.js": "f18daf4f444dfaf8d8eff68f22c916331ceeb8c40d2b41508d724146877f6e1a",
-    "clientes.js": "818cb98a7da9553c18a8bf50775013eb1fd51665794bd59fc7df110eb8fc77f4",
-    "chopeiras.js": "55ee67a10a8573e8e638d7b6903f4b7e8f21b239120ab5503e8216c4fc77f3e0",
-    "importar.js": "1fef82d1a241ebb08f73524ca711fde1c28b9463d1bc7879f6d30ded3d5a95f1",
-    "acessos.js": "17a0486b37d7e7f3576c8e69fd90e1b521fc6f6aa2cfd525943938d7c8c98edc",
-    "chamados.js": "8daad5fba1e777007dff7853eb641e1d1fa7b4d93c9779679c756d587cb81372",
-    "integracoes.js": "6d86be9c0df2b1a09b187d5dfc4a26ee492d373b7bb522fdce815fb2b7ff2803",
-    "servicos.js": "4b83cb9baea0fb692a1d6d5c954a7d8a835a78efbf8189c349d0470ded1f1574",
-    "orcamento.js": "a49568e477d557e385258bc67857919dfb61f682857b005ba833d13291f0751f",
-    "documentos.js": "8874e1fe614aa3d341e8a0d61dfa67c953857d699d169efff1615d6dac22d4b5",
-    "demo.js": "b42c57839fe6d4b52fe9f92535708b7eaa47a93ceb9bd36bd39dacbbaf4ababf",
+    "arranque.js": "854ef16ad4aa79a1466ac8d51e3402f6e321dae7cc36d4aed0e8cc0964c8e1b5",
+    "base.js": "09806de5bb71b43ccff0963f6a87c19511fc5d3f29e6d3f40871c84ee44f3ff2",
+    "clientes.js": "0d99cceb59af48ecc43e660c7aaaeaf0c613dbcd65168c6dee676eb9766069c8",
+    "chopeiras.js": "a42c5dd33bb42ca388fe8a3b9264405cae9c6f1f1e7e0a51829e0a107ee1d896",
+    "importar.js": "741d883366e75c2db96584aaaf6117fcf90baf603f7cc4c38e33f4c05a4ea774",
+    "acessos.js": "79b22635e9c63901aaf02a4bb43bec99f70f8d19cfff02137031a9c440473658",
+    "chamados.js": "658fd69a854f0a94f71c4a7d3318ea3962a20901e6f8a6dbe2484d4c45c2224a",
+    "integracoes.js": "a235fcf8890c78e9e308e255d850e7dd94ad8a18799c7e38a25f8c6a729d630c",
+    "servicos.js": "ac23d18199572a82b327d8b638946f464f4674cde746fc0a3b07be3d0629a327",
+    "orcamento.js": "e5a7497c3f99e47a8a84eb69dec0cb6caa3d06adb5a89abda13a9d6ece3db0c6",
+    "documentos.js": "45ddf3a44ef7f185dc792c676cb55638ca2fd775c1e6d73d06734abb89a003e1",
+    "demo.js": "d2e70cb869dc966d2235629ee5985664786d77bd09e0f77d0f272e8fdcc2e8e8",
     "manifest.webmanifest": "17ca43468c0d56b6bec884b5e41b6dedfbcc2209fa3aaa2abc4e9b7fbb0d13a0",
     "pecas-compressores.json": "1f55b4bcdedfad403b30a73317c79fa441f0c875a4996f2b51d01d113aebc221",
     "icone-192.png": "3052dae0c6a3821636234c275afa2829c96333711ad936b11e02e122b7437b79",
@@ -30,7 +30,7 @@ const MANIFESTO = {
     "vendor/firebase-10.14.1/LICENSE.txt": "065e45b5674f9bf76670496e5472611b3fbd87fbeaf99336725430a9909cb687"
   }
 };
-const MANIFESTO_SHA256 = 'c1551558a8d7ab4fe696e728298cf88b44c84cd4fb490312d8fc1b2aeeff0a93';
+const MANIFESTO_SHA256 = '8c522a4daabdf355194dfeb403e0110267d89b2d638e69bfedd599533e3804e9';
 const CACHE=VERSAO+"-"+MANIFESTO_SHA256.slice(0,12);
 const TEMP=CACHE+"-instalando",REPARO=CACHE+"-reparando";
 const NUMERO=VERSAO.slice("chopeiras-v".length);

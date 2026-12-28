@@ -88,10 +88,16 @@ let db = null;
 let EU = { uid:null, email:"", nome:"", foto:"", papel:"cliente", clienteId:null, admin:false };
 
 function agMostrar(id){
+  const gate=document.getElementById("authGate");
+  if(gate){
+    if(!gate.contains(document.activeElement))FOCO_ANTES_PORTAO=document.activeElement;
+    gate.style.display="flex";bloquearFundoAcesso(true);
+  }
   ["agLoading","agLogin","agPendente","agFalha","agSetup","agSDK","agRevalidar"].forEach(k=>{
     const e = document.getElementById(k);
     if(e) e.style.display = (k === id ? "" : "none");
   });
+  if(gate&&!gate.contains(document.activeElement))gate.focus({preventScroll:true});
 }
 
 function agEntrar(){
@@ -325,13 +331,31 @@ async function procurarAtualizacao(){
 
 let PORTAO_SEQ=0;
 let SESSAO_PORTAO=null;
+let FOCO_ANTES_PORTAO=null;
 let REVALIDACAO_SEQ=0;
 function bloquearFundoAcesso(valor){
-  for(const el of document.querySelectorAll("header,#tela,.foot,#faixaRede,#faixaCarga,#faixaRascunho,#faixaAcesso,#toast")){
+  for(const el of document.querySelectorAll("header,#tela,.foot,#faixaDemo,#faixaRede,#faixaCarga,#faixaRascunho,#faixaAcesso,#toast,#avisoToast")){
     el.inert=valor;
     if(valor)el.setAttribute("aria-hidden","true");else el.removeAttribute("aria-hidden");
   }
 }
+function fecharPortao(){
+  document.getElementById("authGate").style.display="none";bloquearFundoAcesso(false);
+  const foco=FOCO_ANTES_PORTAO;FOCO_ANTES_PORTAO=null;
+  if(foco?.isConnected&&foco!==document.body&&!document.getElementById("authGate").contains(foco))foco.focus({preventScroll:true});
+  else document.getElementById("tela")?.focus({preventScroll:true});
+}
+document.addEventListener("keydown",ev=>{
+  if(ev.key!=="Tab")return;
+  const g=document.getElementById("authGate");
+  if(!g||getComputedStyle(g).display==="none")return;
+  const alvos=[...g.querySelectorAll("button,input,select,textarea,a[href],[tabindex]")].filter(e=>!e.disabled&&e.tabIndex>=0&&e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden");
+  if(!alvos.length){ev.preventDefault();g.focus();return;}
+  const i=alvos.indexOf(document.activeElement);
+  if(i<0||ev.shiftKey&&i===0||!ev.shiftKey&&i===alvos.length-1){
+    ev.preventDefault();alvos[ev.shiftKey?alvos.length-1:0].focus();
+  }
+});
 function avisoAcessoLocal(sessao){
   const f=document.getElementById("faixaAcesso");if(!f)return;
   f.hidden=!(sessao&&sessao.estado==="local");
@@ -343,7 +367,7 @@ function avisoAcessoLocal(sessao){
 }
 function telaRevalidacao(texto,aguardando){
   document.getElementById("authGate").style.display="flex";
-  bloquearFundoAcesso(true);agMostrar("agRevalidar");
+  agMostrar("agRevalidar");
   const msg=document.getElementById("agRevalidarMsg"),bt=document.getElementById("agRevalidarBt");
   msg.textContent=texto;bt.disabled=!!aguardando;
   if(aguardando)msg.focus();else bt.focus();
@@ -353,7 +377,7 @@ function perfilDaSessao(user,d,admin){
     foto:d.foto||user.photoURL||"",papel:admin?"admin":(d.papel||"cliente"),clienteId:d.clienteId||null,admin};
 }
 function voltarAoApp(sessao){
-  avisoAcessoLocal(sessao);document.getElementById("authGate").style.display="none";bloquearFundoAcesso(false);
+  avisoAcessoLocal(sessao);fecharPortao();
 }
 function marcaRecusaAcesso(uid,recusado){
   if(!uid)return;
@@ -367,7 +391,7 @@ function recusaAcessoNestaAba(uid){
 function invalidarDadosSessao(sessao){
   sessao.estado="revogado";marcaRecusaAcesso(sessao.user.uid,true);
   EU={uid:null,email:"",nome:"",foto:"",papel:"",clienteId:null,admin:false};
-  limparCarga();avisoAcessoLocal(sessao);document.getElementById("toast").replaceChildren();
+  limparCarga();avisoAcessoLocal(sessao);document.getElementById("toast").replaceChildren();document.getElementById("avisoToast")?.replaceChildren();
 }
 /* Reconexão consulta SOMENTE o perfil da própria sessão. Não passa pelo
    portão de primeiro acesso, não relê convites, não escreve nem readmite.
@@ -421,6 +445,7 @@ async function revalidarSessao(){
 window.addEventListener("online",()=>{if(SESSAO_PORTAO)revalidarSessao();});
 const QUER_DEMO = /[?&]demo\b/.test(location.search);
 
+bloquearFundoAcesso(true);
 if(!CONFIGURADO || QUER_DEMO){
   /* Sem Firebase o aplicativo não teria o que mostrar. Em vez de uma
      página de instruções e mais nada, ele abre em demonstração — e as

@@ -27,6 +27,7 @@ function trocarLista(id, html){
 function toast(msg, tipo){
   const t = $("toast");
   t.textContent = msg;
+  const aviso=$("avisoToast");if(aviso)aviso.textContent=msg;
   t.className = tipo || "";
   t.style.display = "block";
   clearTimeout(toastTimer);
@@ -56,9 +57,11 @@ function verConfiguracao(){
   if(s && !$("btFecharSetup")){
     s.insertAdjacentHTML("beforeend",
       '<div class="btns"><button class="btn" id="btFecharSetup" ' +
-      'onclick="document.getElementById(\'authGate\').style.display=\'none\'">Voltar ao app</button></div>');
+      'onclick="fecharConfiguracao()">Voltar ao app</button></div>');
   }
 }
+
+function fecharConfiguracao(){if(EU.uid||window.__demoLoja)fecharPortao();}
 
 /* ── CNPJ: máscara e conferência dos dois dígitos ── */
 
@@ -158,10 +161,14 @@ async function iniciar(){
 }
 
 
+function marcarNav(v){
+  for(const a of (EU.admin?ABAS_ADMIN:ABAS_CLIENTE)){const b=$("nav_"+a.id);if(!b)continue;
+    b.className=a.id===v?"on":"";if(a.id===v)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}
+}
 function desenharNav(){
   const abas = EU.admin ? ABAS_ADMIN : ABAS_CLIENTE;
   $("nav").innerHTML = abas.map(a =>
-    '<button id="nav_'+a.id+'" onclick="irPara(\''+a.id+'\')">'+esc(a.rot)+'</button>').join("");
+    '<button id="nav_'+a.id+'" onclick="irPara(\''+a.id+'\')">'+esc(a.rot)+'</button>').join("");marcarNav(VISTA);
 }
 
 /* Rascunho apenas em memória. Não grava dados, documentos ou fotos em
@@ -242,10 +249,7 @@ function irPara(v){
   limparRascunhoTela();
   if(typeof pararDitado === "function") pararDitado();
   VISTA = v; editando = null;
-  (EU.admin ? ABAS_ADMIN : ABAS_CLIENTE).forEach(a=>{
-    const b = $("nav_"+a.id);
-    if(b) b.className = (a.id === v ? "on" : "");
-  });
+  marcarNav(v);
   desenhar();
   window.scrollTo(0,0);
 }

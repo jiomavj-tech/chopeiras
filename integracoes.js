@@ -324,7 +324,7 @@ function cartaoAgenda(){
     '<div class="card">' +
       '<div class="muted">Com a agenda ligada, confirme a mudança do chamado e clique em Sincronizar agenda Google. ' +
         'O aplicativo usa as datas registradas e mantém o mesmo compromisso ao remarcar, sem duplicar.</div>' +
-      '<label>Client ID do Google</label>' +
+      '<label for="cfgClientId">Client ID do Google</label>' +
       '<input id="cfgClientId" placeholder="000000-xxxx.apps.googleusercontent.com" value="' +
         esc(cid) + '">' +
       '<div class="btns">' +

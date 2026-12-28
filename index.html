@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chopeiras — Giba Soluções</title>
-<meta name="giba-release" content="70">
+<meta name="giba-release" content="71">
 <meta name="description" content="Gestão de manutenção de chopeiras: clientes, equipamentos, ordens de serviço e laudo.">
 <meta name="theme-color" content="#101820">
-<link rel="manifest" href="./manifest.webmanifest?v=70">
-<link rel="icon" href="./icone-192.png?v=70">
-<link rel="apple-touch-icon" href="./icone-192.png?v=70">
-<link rel="stylesheet" href="./style.css?v=70">
+<link rel="manifest" href="./manifest.webmanifest?v=71">
+<link rel="icon" href="./icone-192.png?v=71">
+<link rel="apple-touch-icon" href="./icone-192.png?v=71">
+<link rel="stylesheet" href="./style.css?v=71">
 </head>
 <body>
 <div id="faixaRede"></div>
@@ -19,18 +19,18 @@
 <div id="faixaRascunho" role="status" hidden></div>
 
 <!-- ══════════════ PORTÃO DE ACESSO ══════════════ -->
-<script src="./vendor/firebase-10.14.1/firebase-app-compat.js?v=70"></script>
-<script src="./vendor/firebase-10.14.1/firebase-auth-compat.js?v=70"></script>
-<script src="./vendor/firebase-10.14.1/firebase-firestore-compat.js?v=70"></script>
+<script src="./vendor/firebase-10.14.1/firebase-app-compat.js?v=71"></script>
+<script src="./vendor/firebase-10.14.1/firebase-auth-compat.js?v=71"></script>
+<script src="./vendor/firebase-10.14.1/firebase-firestore-compat.js?v=71"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 
 
-<div id="authGate" style="position:fixed;inset:0;z-index:99999;background:var(--bg);display:flex;
+<div id="authGate" role="dialog" aria-modal="true" aria-labelledby="authTitulo" tabindex="-1" style="position:fixed;inset:0;z-index:99999;background:var(--bg);display:flex;
      align-items:center;justify-content:center;padding:20px;overflow:auto">
   <div style="max-width:400px;width:100%;text-align:center">
-    <img src="./icone-192.png?v=70" alt="" width="72" height="72" style="border-radius:16px;margin-bottom:14px">
+    <img src="./icone-192.png?v=71" alt="" width="72" height="72" style="border-radius:16px;margin-bottom:14px">
     <div class="brand">Giba Soluções</div>
-    <h1 style="margin-bottom:18px">Chopeiras</h1>
+    <h1 id="authTitulo" style="margin-bottom:18px">Chopeiras</h1>
 
     <div id="agLoading"><p class="muted">Verificando acesso…</p></div>
 
@@ -38,7 +38,7 @@
       <p class="muted" style="margin-bottom:16px">Acesso restrito aos clientes cadastrados.
         Entre com a sua conta Google para continuar.</p>
       <button class="btn pri" style="width:100%;padding:13px" onclick="agEntrar()">Entrar com Google</button>
-      <p id="agErro" class="alert red" style="display:none;text-align:left"></p>
+      <p id="agErro" role="alert" class="alert red" style="display:none;text-align:left"></p>
     </div>
 
     <div id="agPendente" style="display:none">
@@ -87,9 +87,9 @@
         cole o bloco <span class="mono">firebaseConfig</span> do passo 4. Ele fica guardado
         <b>só neste aparelho</b> — os seus clientes só passam a ver quando os valores forem para
         o <span class="mono">index.html</span>.</p>
-      <textarea id="agColar" style="min-height:110px;font-family:ui-monospace,monospace;font-size:12px"
+      <textarea id="agColar" aria-label="Configuração Firebase para este aparelho" style="min-height:110px;font-family:ui-monospace,monospace;font-size:12px"
         placeholder="const firebaseConfig = {&#10;  apiKey: &quot;...&quot;,&#10;  authDomain: &quot;...&quot;,&#10;  projectId: &quot;...&quot;,&#10;  ...&#10;};"></textarea>
-      <p id="agColarErro" class="alert red" style="display:none"></p>
+      <p id="agColarErro" role="alert" class="alert red" style="display:none"></p>
       <div class="btns">
         <button class="btn pri" onclick="ligarConfigColada()">Ligar com esta configuração</button>
       </div>
@@ -107,22 +107,23 @@
     <h1>Chopeiras</h1>
     <div class="sub" id="quemSou"></div>
     <div id="sino"></div>
-    <nav id="nav"></nav>
+    <nav id="nav" aria-label="Seções do aplicativo"></nav>
   </div>
 </header>
 
-<main class="wrap" id="tela"></main>
+<main class="wrap" id="tela" tabindex="-1"></main>
 
 <div class="foot">
-  <span id="versaoApp">versão 70</span> ·
+  <span id="versaoApp">versão 71</span> ·
   <a href="#" onclick="procurarAtualizacao();return false;">procurar atualização</a> ·
   <a href="#" onclick="sair();return false;">sair</a> ·
-  <a href="#" onclick="verConfiguracao();return false;">como ligar ao Firebase</a>
-  <a href="./vendor/firebase-10.14.1/LICENSE.txt?v=70" target="_blank" rel="noopener">Licenças do SDK</a>
+  <a id="abrirConfiguracao" href="#" onclick="verConfiguracao();return false;">como ligar ao Firebase</a>
+  <a href="./vendor/firebase-10.14.1/LICENSE.txt?v=71" target="_blank" rel="noopener">Licenças do SDK</a>
   <span id="avisoColada"></span>
 </div>
 
 <div id="toast"></div>
+<div id="avisoToast" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <!-- ═══════════════════════════════════════════════════════════════
      A ORDEM IMPORTA, e é esta.
@@ -136,19 +137,19 @@
      base      atalhos, estado em memória, navegação
      depois    uma área por ficheiro, em qualquer ordem entre si
      ═══════════════════════════════════════════════════════════════ -->
-<script src="./nucleo.js?v=70"></script>
-<script src="./arranque.js?v=70"></script>
-<script src="./base.js?v=70"></script>
-<script src="./clientes.js?v=70"></script>
-<script src="./chopeiras.js?v=70"></script>
-<script src="./importar.js?v=70"></script>
-<script src="./acessos.js?v=70"></script>
-<script src="./chamados.js?v=70"></script>
-<script src="./integracoes.js?v=70"></script>
-<script src="./servicos.js?v=70"></script>
-<script src="./orcamento.js?v=70"></script>
-<script src="./documentos.js?v=70"></script>
-<script src="./demo.js?v=70"></script>
+<script src="./nucleo.js?v=71"></script>
+<script src="./arranque.js?v=71"></script>
+<script src="./base.js?v=71"></script>
+<script src="./clientes.js?v=71"></script>
+<script src="./chopeiras.js?v=71"></script>
+<script src="./importar.js?v=71"></script>
+<script src="./acessos.js?v=71"></script>
+<script src="./chamados.js?v=71"></script>
+<script src="./integracoes.js?v=71"></script>
+<script src="./servicos.js?v=71"></script>
+<script src="./orcamento.js?v=71"></script>
+<script src="./documentos.js?v=71"></script>
+<script src="./demo.js?v=71"></script>
 
 
 <script>

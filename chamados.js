@@ -286,8 +286,8 @@ function formChamado(){
 
       (EU.admin ?
         '<h3>De quem é</h3>' +
-        '<label>Empresa</label>' +
-        '<select onchange="trocarEmpresaChamado(this.value)">' +
+        '<label for="ch_empresa">Empresa</label>' +
+        '<select id="ch_empresa" onchange="trocarEmpresaChamado(this.value)">' +
           '<option value="">— escolha —</option>' +
           CLIENTES.map(c => '<option value="' + esc(c.id) + '"' +
             (e.clienteId === c.id ? " selected" : "") + '>' +
@@ -301,24 +301,24 @@ function formChamado(){
          o chamado costuma estar à frente da máquina, não do cadastro. */
       listaChopeirasDoChamado() +
 
-      '<label>' + (listaChopeirasDoChamado() ? "Ou digite o número da etiqueta"
+      '<label for="ch_busca">' + (listaChopeirasDoChamado() ? "Ou digite o número da etiqueta"
                                              : "Número da etiqueta") + '</label>' +
       '<input id="ch_busca" placeholder="CH-014" value="' + esc(e.chopeira ? e.chopeira.codigo : (e.codigoLivre||"")) +
         '" oninput="acharChopeira(this.value)">' +
       '<div id="ch_achou"></div>' +
 
       '<h3>Foto</h3>' +
-      '<input type="file" accept="image/*" capture="environment" onchange="fotoChamado(this)">' +
+      '<input aria-label="Adicionar foto do chamado" type="file" accept="image/*" capture="environment" onchange="fotoChamado(this)">' +
       '<div id="ch_fotos" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div>' +
       '<div class="esc">Até 3 fotos. Ajuda a saber o que levar antes de sair da oficina.</div>' +
 
       '<h3>O que está acontecendo</h3>' +
-      '<textarea id="ch_problema" placeholder="O chope está saindo quente desde ontem de manhã." ' +
+      '<textarea id="ch_problema" aria-label="O que está acontecendo com a chopeira" placeholder="O chope está saindo quente desde ontem de manhã." ' +
         'style="min-height:110px">' + esc(e.problemaRascunho||"") + '</textarea>' +
       '<div class="btns" style="margin-top:8px">' +
         '<button class="btn" id="btDitar" aria-pressed="false" onclick="ditarProblema()">Ditar</button>' +
       '</div>' +
-      '<div id="ouvindo" class="alert blu" hidden></div>' +
+      '<div id="ouvindo" class="alert blu" role="status" hidden></div>' +
       '<div class="esc">O ditado usa o reconhecimento do navegador e precisa de internet no momento ' +
         'da fala. Sem sinal, escreva — ou use o microfone do próprio teclado.</div>' +
 
@@ -429,7 +429,7 @@ function desenharFotosChamado(){
     '<div style="position:relative">' +
       (miniaturaLocal(f.thumb)?'<img class="th" style="width:78px;height:78px" src="' + esc(f.thumb) + '" alt="">':'<span class="esc">Miniatura indisponível</span>') +
       '<button class="btn sm" style="position:absolute;top:-6px;right:-6px;padding:2px 8px;' +
-        'border-radius:20px" onclick="tirarFoto(' + i + ')">×</button>' +
+        'border-radius:20px" aria-label="Retirar foto '+(i+1)+'" onclick="tirarFoto(' + i + ')">×</button>' +
     '</div>').join("");
 }
 function tirarFoto(i){

@@ -140,7 +140,7 @@ function ligarDemo(){
     location.reload();
   };
 
-  document.getElementById("authGate").style.display = "none";
+  fecharPortao();
   document.body.insertAdjacentHTML("afterbegin",
     '<div id="faixaDemo">' +
       '<b>Modo demonstração</b> — dados de exemplo, guardados só neste aparelho. ' +
