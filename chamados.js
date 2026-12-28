@@ -38,14 +38,14 @@ function quando(v){
 
 /* ── o sino ───────────────────────────────────────────────────────── */
 function naoLidas(){
-  return ORDENS.filter(o => EU.admin ? o.naoLidoAdmin : o.naoLidoCliente).length;
+  return ordensDaConta().filter(o => EU.admin ? o.naoLidoAdmin : o.naoLidoCliente).length;
 }
 function desenharSino(){
   const n = naoLidas(), s = $("sino");
   if(!s) return;
   s.innerHTML = n
     ? '<button class="btn sm" style="border-color:var(--copper);color:var(--copperhi);margin-top:8px" ' +
-      'onclick="irPara(\'chamados\')">' + n + ' novidade' + (n===1?"":"s") + ' nos chamados</button>'
+      'onclick="verNovidadesChamados()">' + n + ' novidade' + (n===1?"":"s") + ' nos chamados</button>'
     : "";
 }
 
@@ -83,26 +83,50 @@ function telaChamados(){
     return;
   }
 
-  const soAbertos = window.__soAbertos !== false;
-  const lista = ORDENS.filter(o => soAbertos ? ehAberto(o) : true);
-  const fechados = ORDENS.length - ORDENS.filter(ehAberto).length;
-
+  const filtro=window.__filtroChamados || "abertos";
+  const todas=ordensDaConta();
+  const abertos=todas.filter(ehAberto).length, fechados=todas.length-abertos;
+  const botao=(valor,rot)=>'<button class="btn sm'+(filtro===valor?' pri':'')+'" aria-pressed="'+(filtro===valor)+'" onclick="modoChamados(\''+valor+'\')">'+esc(rot)+'</button>';
   $("tela").innerHTML =
     '<div class="btns" style="margin:0 0 12px">' +
       (EU.admin
         ? '<button class="btn pri" onclick="novoChamado()">+ Abrir chamado</button>'
         : '<button class="btn pri" onclick="novoChamado()">Preciso de manutenção</button>') +
       '<button class="btn" onclick="atualizar()">Atualizar</button>' +
-      (fechados ? '<button class="btn sm" onclick="window.__soAbertos=' + (soAbertos?'false':'true') +
-        ';telaChamados()">' + (soAbertos ? "Ver encerrados ("+fechados+")" : "Ver só os abertos") +
-        '</button>' : '') +
-    '</div>' +
+    '</div><div class="btns chamadosFiltros">' +
+      botao("abertos","Ver abertos ("+abertos+")") +
+      botao("encerrados","Ver encerrados ("+fechados+")") +
+      botao("todos","Ver todos ("+todas.length+")") +
+    '</div><label for="buscaChamados">Buscar chamados</label>' +
+    '<div class="busca"><input id="buscaChamados" type="search" value="'+esc(window.__buscaChamados||"")+'" placeholder="'+
+      (EU.admin ? "Etiqueta, cliente, OS, status ou problema" : "Etiqueta, status ou problema")+'" oninput="filtrarChamados(this.value)"></div>' +
+    '<div id="listaChamados">'+corpoChamados()+'</div>';
+}
+
+function ordensDaConta(){return ORDENS.filter(o=>EU.admin || (!!EU.clienteId && o.clienteId===EU.clienteId));}
+function verNovidadesChamados(){
+  window.__filtroChamados="todos";window.__buscaChamados="";
+  irPara("chamados");
+}
+function maquinaDoHistorico(o){return CHOPEIRAS.find(c=>c.id===o.chopeiraId && c.clienteId===o.clienteId) || null;}
+function modoChamados(v){
+  if(!["abertos","encerrados","todos"].includes(v)) return;
+  window.__filtroChamados=v;telaChamados();
+}
+function filtrarChamados(v){window.__buscaChamados=v;trocarLista("listaChamados",corpoChamados());}
+function corpoChamados(){
+  const filtro=window.__filtroChamados || "abertos",busca=window.__buscaChamados || "";
+  const todas=ordensDaConta(),grupo=todas.filter(o=>filtro==="todos" || (filtro==="abertos" ? ehAberto(o) : !ehAberto(o)));
+  const lista=grupo.filter(o=>{
+    const c=maquinaDoHistorico(o);
+    return combinaBusca(busca,[o.chopeiraCodigo,status(o.status).rot,o.problemaRelatado,
+      ...(EU.admin ? [o.numero,nomeCliente(o.clienteId)] : []),...(c ? camposBuscaChopeira(c) : [])]);
+  });
+  return (termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+grupo.length+' chamados nesta situação</div>' : '') +
     (lista.length ? lista.map(cartaoOrdem).join("") :
-      '<div class="vazio">' +
-        (soAbertos && ORDENS.length ? "Nenhum chamado aberto." :
-          (EU.admin ? "Nenhum chamado ainda." :
-            "Nenhum chamado ainda. Quando uma chopeira der problema, abra por aqui.")) +
-      '</div>');
+      '<div class="vazio">'+(termosBusca(busca).length ? "Nenhum chamado encontrado com esta busca." :
+      (filtro==="encerrados" ? "Nenhum chamado encerrado." : filtro==="abertos" && todas.length ? "Nenhum chamado aberto." :
+       EU.admin ? "Nenhum chamado ainda." : "Nenhum chamado ainda. Quando uma chopeira der problema, abra por aqui."))+'</div>');
 }
 
 function cartaoOrdem(o){
@@ -112,7 +136,8 @@ function cartaoOrdem(o){
     '<div style="display:flex;gap:11px;min-width:0">' +
       (o.thumb ? '<img class="th" src="' + esc(o.thumb) + '" alt="">' : '') +
       '<div style="min-width:0">' +
-        '<div class="nm mono">' + esc(o.chopeiraCodigo || "sem número") + '</div>' +
+        '<div class="dt">Etiqueta da ordem</div><div class="nm mono">' + esc(o.chopeiraCodigo || "sem número") + '</div>' +
+        (maquinaDoHistorico(o) ? seriesBuscaChopeira(maquinaDoHistorico(o),window.__buscaChamados||"") : "") +
         (EU.admin ? '<div class="dt">' + esc(o.numero) + '</div>' +
                     '<div class="dt">' + esc(nomeCliente(o.clienteId)) + '</div>' : '') +
         '<div class="dt">' + esc(quando(o.abertoEm)) + '</div>' +

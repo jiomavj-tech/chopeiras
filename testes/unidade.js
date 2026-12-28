@@ -165,6 +165,10 @@ eq('esc fecha as tags', N.esc('<b>&"'), '&lt;b&gt;&amp;&quot;');
 eq('esc aceita nulo', N.esc(null), '');
 eq('nome de arquivo sem acento nem espaço', N.limparNome('Bar do Zé & Cia'), 'bar-do-z-cia');
 
+certo('busca ignora acentos e combina termos', N.combinaBusca('ZE 0069',['Bar do Zé','0069']));
+errado('busca preserva zeros de etiqueta', N.combinaBusca('0069',['69']));
+errado('termo ausente impede falso resultado', N.combinaBusca('Zé faltando',['Bar do Zé']));
+
 /* ── ordenação ────────────────────────────────────────────── */
 const ts = ms => ({toDate: () => new Date(ms)});
 const ordenado = N.ordenar([

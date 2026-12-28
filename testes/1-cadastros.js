@@ -158,7 +158,7 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
     {codigo:'0069', marca:'Trink Bier', modelo:'Gel Chopp / Aquagel 3L',
      compressorMarca:'Embraco', compressorModelo:'NE6211E', compressorGas:'R22',
      observacoes:'Importado do orçamento REV32, item C02.',
-     componentes:[{tipo:'Compressor', marca:'Embraco', modelo:'NE6211E'},
+     componentes:[{tipo:'Compressor', marca:'Embraco', modelo:'NE6211E',serie:'000987'},
                   {tipo:'Gás refrigerante', modelo:'R22', spec:'3,700 kg'}]},
     {codigo:'ORC-C09', marca:'Chopeira preta Elgin', provisorio:true,
      observacoes:'SEM ETIQUETA. Número provisório.'},
@@ -244,6 +244,19 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
   await pg.waitForTimeout(200);
   let n = await pg.$$eval('.reg', r => r.length);
   n === 1 ? ok('busca encontra pelo número') : falha('busca achou ' + n);
+  await pg.setViewportSize({width:390,height:844});
+  await pg.fill('#buscaChopeiras','000987');
+  ((await pg.locator('#listaChopeiras .reg').count())===1 &&
+   (await pg.textContent('#listaChopeiras')).includes('Série do componente Compressor: 000987') &&
+   (await pg.textContent('#listaChopeiras')).includes('0069') &&
+   await pg.locator('#buscaChopeiras').evaluate(e=>document.activeElement===e))
+    ? ok('busca de série preserva etiqueta e foco em 390px') : falha('busca de componente');
+  await pg.fill('#buscaChopeiras','embraco 000987');
+  (await pg.locator('#listaChopeiras .reg').count()===1)
+    ? ok('busca combina marca e série') : falha('busca combinada de componente');
+  (await pg.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+    ? ok('Chopeiras sem rolagem horizontal em 390px') : falha('overflow Chopeiras');
+  await pg.setViewportSize({width:412,height:900});
   await pg.fill('.busca input', 'zzz');
   await pg.waitForTimeout(200);
   const vazio = await pg.textContent('.vazio');

@@ -1467,7 +1467,8 @@ function montarAvulso(d){
    Preservamos zeros à esquerda e não fundimos identidades. */
 let buscaSemana = "";
 let filtroSemana = "";
-const normalSemana = v => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+const normalSemana = normalBusca;
+function limparFiltrosSemana(){ buscaSemana="";filtroSemana=""; }
 
 function dadosSemana(o){
   const c = CHOPEIRAS.find(x => x.id === o.chopeiraId && x.clienteId === o.clienteId) || {};
@@ -1636,6 +1637,7 @@ function cartaoSemana(o, g){
 }
 
 function abrirDaSemana(id){
+  window.__filtroChamados="abertos";window.__buscaChamados="";
   VISTA = "chamados";
   (EU.admin ? ABAS_ADMIN : ABAS_CLIENTE).forEach(a => {
     const b = $("nav_" + a.id);

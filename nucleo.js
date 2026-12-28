@@ -364,6 +364,15 @@ function dataAgendaPendente(o){
   return "";
 }
 
+/* Busca textual conservativa: compara termos, mantém os zeros e não
+   confunde identificadores com associações de cadastro. */
+const normalBusca = v => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+const termosBusca = v => normalBusca(v).split(/\s+/).filter(Boolean);
+function combinaBusca(consulta,campos){
+  const alvos=campos.map(normalBusca);
+  return termosBusca(consulta).every(t=>alvos.some(x=>x.includes(t)));
+}
+
 /* CSV de consulta local, com delimitador habitual no Brasil.
    Texto começando por sinal de fórmula ou controle é neutralizado;
    o arquivo não inclui documento, telefone, endereço, fotos ou valores. */
@@ -429,6 +438,9 @@ if(typeof module !== "undefined" && module.exports){
     hojeISO,
     dataCivil,
     dataAgendaPendente,
+    normalBusca,
+    termosBusca,
+    combinaBusca,
     celulaCsv,
     csvSemana,
     diasAte

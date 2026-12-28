@@ -30,23 +30,40 @@ function telaChopeiras(){
       '<button class="btn pri" onclick="novaChopeira()">+ Nova chopeira</button>' +
       '<button class="btn" onclick="importarEquipamentos()">Importar lista</button>' +
       '<button class="btn" onclick="atualizar()">Atualizar</button></div>' : '') +
-    '<div class="busca"><input placeholder="Buscar pelo número, marca ou local" value="'+esc(window.__buscaCho||"")+
+    '<label for="buscaChopeiras">Buscar equipamento</label>' +
+    '<div class="busca"><input id="buscaChopeiras" type="search" placeholder="Etiqueta, marca, local, componente ou série" value="'+esc(window.__buscaCho||"")+
       '" oninput="filtrarChopeiras(this.value)"></div>' +
     '<div id="listaChopeiras">' + corpoChopeiras() + '</div>';
 }
 
-function corpoChopeiras(){
-  const busca = (window.__buscaCho || "").toLowerCase();
-  const lista = CHOPEIRAS.filter(c=>{
-    if(!busca) return true;
-    return [c.codigo, c.marca, c.modelo, c.local, EU.admin ? nomeCliente(c.clienteId) : ""]
-      .map(x => x || "").join(" ").toLowerCase().includes(busca);
-  });
+/* Componentes atuais da própria máquina. Não buscar por série de
+   outro equipamento nem converter o resultado em vínculo automático. */
+function componentesBusca(c){
+  return (Array.isArray(c.componentes) ? c.componentes : []).filter(Boolean);
+}
 
-  return lista.length ? lista.map(cartaoChopeira).join("") :
-    '<div class="vazio">' + (CHOPEIRAS.length ? "Nada encontrado." :
-      (EU.admin ? "Nenhuma chopeira cadastrada ainda." :
-        "Nenhuma chopeira cadastrada na sua empresa ainda.")) + '</div>';
+function camposBuscaChopeira(c){
+  return [c.codigo,c.marca,c.modelo,c.local,c.compressorMarca,c.compressorModelo,
+    ...componentesBusca(c).flatMap(x=>[x.tipo,x.marca,x.modelo,x.serie])];
+}
+
+function seriesBuscaChopeira(c,consulta){
+  const termos=termosBusca(consulta);
+  if(!termos.length) return "";
+  return componentesBusca(c)
+    .filter(x=>x.serie && termos.some(t=>normalBusca(x.serie).includes(t)))
+    .map(x=>'<div class="dt">Série do componente '+esc(x.tipo||"não identificado")+': '+esc(x.serie)+'</div>').join("");
+}
+
+function corpoChopeiras(){
+  const busca=window.__buscaCho || "";
+  const visiveis=CHOPEIRAS.filter(c=>EU.admin || c.clienteId===EU.clienteId);
+  const lista=visiveis.filter(c=>combinaBusca(busca,
+    [...camposBuscaChopeira(c),EU.admin ? nomeCliente(c.clienteId) : ""]));
+  return (termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+visiveis.length+' equipamentos</div>' : '') +
+    (lista.length ? lista.map(cartaoChopeira).join("") :
+      '<div class="vazio">'+(visiveis.length ? "Nada encontrado." :
+        (EU.admin ? "Nenhuma chopeira cadastrada ainda." : "Nenhuma chopeira cadastrada na sua empresa ainda."))+'</div>');
 }
 
 function filtrarChopeiras(v){
@@ -59,7 +76,8 @@ function cartaoChopeira(c){
     '<div style="display:flex;gap:11px;min-width:0">' +
       (c.thumb ? '<img class="th" src="'+esc(c.thumb)+'" alt="">' : '') +
       '<div style="min-width:0">' +
-        '<div class="nm mono">'+esc(c.codigo || "sem número")+'</div>' +
+        '<div class="dt">Etiqueta cadastrada</div><div class="nm mono">'+esc(c.codigo || "sem número")+'</div>' +
+        seriesBuscaChopeira(c,window.__buscaCho || "") +
         '<div class="dt">'+esc([c.marca, c.modelo].filter(Boolean).join(" ") || "sem marca")+'</div>' +
         (EU.admin ? '<div class="dt">'+esc(nomeCliente(c.clienteId))+'</div>' : '') +
         (c.local ? '<div class="dt">'+esc(c.local)+'</div>' : '') +
