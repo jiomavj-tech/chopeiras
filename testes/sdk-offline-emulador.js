@@ -78,6 +78,36 @@ const servidor=http.createServer((req,res)=>{
   const chaves=await pg.evaluate(async k=>(await(await caches.open(k)).keys()).map(r=>new URL(r.url).pathname.slice(1)).sort(),cache);
   assert.deepEqual(chaves,Object.keys(m.assets).sort(),'cache contém exclusivamente manifesto de assets');
   assert(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  // Reconecta a sessão fictícia e preserva o rascunho quando o perfil
+  // continua autorizado. Não relê convite nem grava admissão.
+  await pg.evaluate(()=>novoChamado());
+  await pg.fill('#ch_problema','RASCUNHO-OFFLINE-FICTICIO');
+  offline=false;await contexto.setOffline(false);
+  await pg.waitForFunction(()=>["confirmado","incerto"].includes(SESSAO_PORTAO?.estado),null,{timeout:45000});
+  if(await pg.evaluate(()=>SESSAO_PORTAO.estado)==="incerto"){
+    await pg.click('#agRevalidarBt');
+    await pg.waitForFunction(()=>SESSAO_PORTAO.estado==="confirmado",null,{timeout:45000});
+  }
+  assert.equal(await pg.locator('#ch_problema').inputValue(),'RASCUNHO-OFFLINE-FICTICIO');
+  const uid=await pg.evaluate(()=>firebase.auth().currentUser.uid);
+  // Revoga SOMENTE o perfil fictício no emulador enquanto o cliente
+  // está offline. Reconexão tem de ocultar os dados e encerrar o rascunho.
+  offline=true;await contexto.setOffline(true);
+  await env.withSecurityRulesDisabled(async c=>{
+    await setDoc(doc(c.firestore(),'usuarios',uid),{ativo:false,bloqueado:true},{merge:true});
+  });
+  offline=false;await contexto.setOffline(false);
+  await pg.waitForFunction(()=>["revogado","incerto"].includes(SESSAO_PORTAO?.estado),null,{timeout:45000});
+  if(await pg.evaluate(()=>SESSAO_PORTAO.estado)==="incerto"){
+    await pg.click('#agRevalidarBt');
+    await pg.waitForFunction(()=>SESSAO_PORTAO.estado==="revogado",null,{timeout:45000});
+  }
+  assert(await pg.locator('#agRevalidar').isVisible());
+  assert.equal(await pg.locator('#tela input').count(),0);
+  assert.equal(await pg.evaluate(()=>[EU.uid,ORDENS.length,CHOPEIRAS.length,recusaAcessoNestaAba(firebase.auth().currentUser.uid)].join('|')), '|0|0|true');
+  offline=true;await contexto.setOffline(true);await pg.reload({waitUntil:'domcontentloaded'});
+  await pg.waitForSelector('#agFalha:not([style*="display: none"])',{timeout:60000});
+  assert.equal(await pg.locator('#nav button').count(),0);
   await contexto.close();
   console.log('SDK real 10.14.1, emuladores auth/firestore: perfil limpo offline continua sem acesso, sessão fictícia previamente confirmada abre dados locais, cache apenas assets.');
  }finally{await b.close();servidor.close();await env.cleanup();}

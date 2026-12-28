@@ -88,7 +88,7 @@ let db = null;
 let EU = { uid:null, email:"", nome:"", foto:"", papel:"cliente", clienteId:null, admin:false };
 
 function agMostrar(id){
-  ["agLoading","agLogin","agPendente","agFalha","agSetup","agSDK"].forEach(k=>{
+  ["agLoading","agLogin","agPendente","agFalha","agSetup","agSDK","agRevalidar"].forEach(k=>{
     const e = document.getElementById(k);
     if(e) e.style.display = (k === id ? "" : "none");
   });
@@ -324,6 +324,101 @@ async function procurarAtualizacao(){
 }
 
 let PORTAO_SEQ=0;
+let SESSAO_PORTAO=null;
+let REVALIDACAO_SEQ=0;
+function bloquearFundoAcesso(valor){
+  for(const el of document.querySelectorAll("header,#tela,.foot,#faixaRede,#faixaCarga,#faixaRascunho,#faixaAcesso,#toast")){
+    el.inert=valor;
+    if(valor)el.setAttribute("aria-hidden","true");else el.removeAttribute("aria-hidden");
+  }
+}
+function avisoAcessoLocal(sessao){
+  const f=document.getElementById("faixaAcesso");if(!f)return;
+  f.hidden=!(sessao&&sessao.estado==="local");
+  f.textContent=f.hidden?"":"Acesso em cache: não foi possível consultar a autorização atual. Ao voltar à internet, a conta será conferida.";
+  if(!f.hidden){
+    const b=document.createElement("button");b.type="button";b.className="btn sm";b.textContent="Conferir acesso";
+    b.onclick=revalidarSessao;f.append(" ",b);
+  }
+}
+function telaRevalidacao(texto,aguardando){
+  document.getElementById("authGate").style.display="flex";
+  bloquearFundoAcesso(true);agMostrar("agRevalidar");
+  const msg=document.getElementById("agRevalidarMsg"),bt=document.getElementById("agRevalidarBt");
+  msg.textContent=texto;bt.disabled=!!aguardando;
+  if(aguardando)msg.focus();else bt.focus();
+}
+function perfilDaSessao(user,d,admin){
+  return {uid:user.uid,email:String(user.email||"").toLowerCase(),nome:d.nome||user.displayName||"",
+    foto:d.foto||user.photoURL||"",papel:admin?"admin":(d.papel||"cliente"),clienteId:d.clienteId||null,admin};
+}
+function voltarAoApp(sessao){
+  avisoAcessoLocal(sessao);document.getElementById("authGate").style.display="none";bloquearFundoAcesso(false);
+}
+function marcaRecusaAcesso(uid,recusado){
+  if(!uid)return;
+  try{const k="chopeiras.acessoRecusado."+encodeURIComponent(uid);
+    if(recusado)sessionStorage.setItem(k,"1");else sessionStorage.removeItem(k);
+  }catch(_){}
+}
+function recusaAcessoNestaAba(uid){
+  try{return sessionStorage.getItem("chopeiras.acessoRecusado."+encodeURIComponent(uid))==="1";}catch(_){return false;}
+}
+function invalidarDadosSessao(sessao){
+  sessao.estado="revogado";marcaRecusaAcesso(sessao.user.uid,true);
+  EU={uid:null,email:"",nome:"",foto:"",papel:"",clienteId:null,admin:false};
+  limparCarga();avisoAcessoLocal(sessao);document.getElementById("toast").replaceChildren();
+}
+/* Reconexão consulta SOMENTE o perfil da própria sessão. Não passa pelo
+   portão de primeiro acesso, não relê convites, não escreve nem readmite.
+   Resposta negada não deixa a edição anterior navegável. Resposta incerta
+   conserva rascunho em memória, bloqueado até confirmação do mesmo vínculo. */
+async function revalidarSessao(){
+  const sessao=SESSAO_PORTAO;
+  if(!sessao||sessao.seq!==PORTAO_SEQ||sessao.estado==="consultando")return;
+  const atual=firebase.auth().currentUser;
+  if(!atual||atual.uid!==sessao.user.uid)return;
+  const anterior=sessao.estado, tentativa=++REVALIDACAO_SEQ;
+  const vigente=()=>SESSAO_PORTAO===sessao&&sessao.seq===PORTAO_SEQ&&tentativa===REVALIDACAO_SEQ&&
+    firebase.auth().currentUser?.uid===sessao.user.uid;
+  sessao.estado="consultando";
+  telaRevalidacao("Conferindo o acesso no servidor. Seu formulário permanece nesta aba.",true);
+  let timer;
+  try{
+    const s=await Promise.race([db.collection("usuarios").doc(atual.uid).get({source:"server"}),
+      new Promise((_,rej)=>{timer=setTimeout(()=>rej(Object.assign(new Error("Consulta demorada"),{code:"deadline-exceeded"})),15000);})]);
+    if(!vigente())return;
+    if(!usuarioPortaoConfirmado(s)||!s.metadata||s.metadata.fromCache!==false)throw new Error("Acesso não confirmado.");
+    const d=s.exists?s.data():null;
+    if(!usuarioAtivoPortao(d,sessao.admin)){
+      invalidarDadosSessao(sessao);
+      telaRevalidacao(d?.bloqueado===true?"Acesso bloqueado no servidor. O formulário anterior foi encerrado para proteger os dados. Fale com o Giba.":"Acesso não liberado no servidor. Dados anteriores foram ocultados; fale com o Giba.",false);
+      return;
+    }
+    const novo=perfilDaSessao(atual,d,sessao.admin);
+    const mudou=EU.uid!==novo.uid||EU.clienteId!==novo.clienteId||EU.admin!==novo.admin||EU.papel!==novo.papel;
+    if(mudou){limparCarga();EU=novo;await iniciar();}
+    else {EU=novo;}
+    if(!vigente())return;
+    sessao.estado="confirmado";marcaRecusaAcesso(atual.uid,false);voltarAoApp(sessao);
+    if(mudou)toast("Vínculo confirmado. O cadastro anterior e seu rascunho foram encerrados.","ok");
+  }catch(e){
+    if(!vigente())return;
+    const codigo=String(e?.code||"").split("/").pop();
+    if(["permission-denied","unauthenticated"].includes(codigo)){
+      invalidarDadosSessao(sessao);
+      telaRevalidacao("Servidor não autorizou esta consulta. Dados anteriores foram ocultados. Confira o acesso com o Giba.",false);
+    }else if(!navigator.onLine&&falhaRedePortao(e)&&["local","confirmado"].includes(anterior)&&EU.uid===atual.uid){
+      // Voltou a ficar realmente offline sem resposta de recusa: continua
+      // só na sessão anteriormente aberta, com limitação explícita.
+      sessao.estado="local";voltarAoApp(sessao);
+    }else{
+      sessao.estado=anterior==="revogado"?"revogado":"incerto";
+      telaRevalidacao("Não foi possível confirmar o acesso no servidor. Seu formulário, se ainda existir, está preservado mas bloqueado nesta aba. Tente novamente.",false);
+    }
+  }finally{clearTimeout(timer);}
+}
+window.addEventListener("online",()=>{if(SESSAO_PORTAO)revalidarSessao();});
 const QUER_DEMO = /[?&]demo\b/.test(location.search);
 
 if(!CONFIGURADO || QUER_DEMO){
@@ -348,6 +443,7 @@ if(!CONFIGURADO || QUER_DEMO){
 
   firebase.auth().onAuthStateChanged(function(user){
     const seq=++PORTAO_SEQ;
+    SESSAO_PORTAO=null;REVALIDACAO_SEQ++;avisoAcessoLocal(null);bloquearFundoAcesso(false);
     document.getElementById("authGate").style.display="flex";
     if(typeof EU!=="undefined")EU={uid:null,email:"",nome:"",foto:"",papel:"",clienteId:null,admin:false};
     if(typeof limparCarga==="function") limparCarga();
@@ -418,12 +514,12 @@ async function portao(user,seq=PORTAO_SEQ){
       // cache quando a rede falha. Nunca criar/liberar usuário offline.
       if(!falhaRedePortao(e))throw e;
       snap=await ref.get({source:"cache"});
-      if(!snap.exists||snap.metadata?.hasPendingWrites||!usuarioAtivoPortao(snap.data(),admin))throw e;
+      if(recusaAcessoNestaAba(user.uid)||!snap.exists||snap.metadata?.hasPendingWrites||!usuarioAtivoPortao(snap.data(),admin))throw e;
       local=true;
     }
     if(!vigente())return;
     const d0=snap.exists?snap.data():null;
-    if(!local&&(!d0||(!admin&&d0.ativo!==true&&d0.bloqueado!==true))){
+    if(!local&&!recusaAcessoNestaAba(user.uid)&&(!d0||(!admin&&d0.ativo!==true&&d0.bloqueado!==true))){
       try{await admitirUsuarioPortao(user,email,admin,ref,vigente);}
       catch(e){
         // Resposta perdida não autoriza assumir liberação. Uma nova
@@ -442,10 +538,11 @@ async function portao(user,seq=PORTAO_SEQ){
     if(!vigente())return;
     const d=snap.data()||{};
     if(usuarioAtivoPortao(d,admin)){
-      EU={uid:user.uid,email,nome:d.nome||user.displayName||"",foto:d.foto||user.photoURL||"",
-        papel:admin?"admin":(d.papel||"cliente"),clienteId:d.clienteId||null,admin};
-      document.getElementById("authGate").style.display="none";
-      iniciar();
+      EU=perfilDaSessao(user,d,admin);
+      SESSAO_PORTAO={user,seq,admin,estado:local?"local":"confirmado"};
+      if(!local)marcaRecusaAcesso(user.uid,false);
+      voltarAoApp(SESSAO_PORTAO);
+      iniciar().then(()=>{if(local&&navigator.onLine&&vigente()&&SESSAO_PORTAO?.estado==="local")revalidarSessao();});
       // Último acesso é metadado, não permissão. Atualização online não
       // muda empresa, não libera conta e não usa fila otimista.
       if(!local&&d0&&usuarioAtivoPortao(d0,admin)&&typeof db.runTransaction==="function"){
