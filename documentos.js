@@ -518,7 +518,7 @@ function blocoHistoricoLaudo(o){
       (Array.isArray(l.componentes)?l.componentes.filter(Boolean).map(x=>'<div><b>'+esc(x.nome)+'</b><div style="white-space:pre-wrap">'+esc(x.ensaios)+'</div><div>'+esc(x.conclusao)+'</div></div>').join(""):'')+
       (l.servicoExecutado?'<div><b>Serviço executado</b><div style="white-space:pre-wrap">'+esc(l.servicoExecutado)+'</div></div>':'')+
       (l.recomendacoes?'<div><b>Recomendações</b><div style="white-space:pre-wrap">'+esc(l.recomendacoes)+'</div></div>':'')+
-      (Array.isArray(l.pecas)&&l.pecas.length?'<div><b>Peças registradas</b><div>'+l.pecas.filter(Boolean).map(p=>esc(p.qtd)+' × '+esc(p.descricao)+(l.contexto?.aprovado?' · '+esc(valorOrcTexto(p.valorUnit)):'')).join("<br>")+'</div></div>':'')+
+      (Array.isArray(l.pecas)&&l.pecas.length?'<div><b>'+(l.criterioPecas===2?'Peças declaradas substituídas nesta revisão':'Peças registradas')+'</b><div>'+l.pecas.filter(Boolean).map(p=>esc(p.qtd)+' × '+esc(p.descricao)+(l.criterioPecas!==2&&l.contexto?.aprovado?' · '+esc(valorOrcTexto(p.valorUnit)):'')).join("<br>")+'</div></div>':'')+
       (l.contexto?'<button class="btn sm" id="btPdfRev'+i+'" onclick="baixarLaudo('+i+')">Baixar PDF da revisão</button>':
         '<div class="esc">Registro legado preservado. O contexto documental original não foi armazenado; não será reconstruído como PDF antigo.</div>')+'</details>';
   }).join("");
