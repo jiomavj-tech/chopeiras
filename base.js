@@ -93,6 +93,31 @@ let CLIENTES = [], CHOPEIRAS = [], USUARIOS = [], ORDENS = [], PECAS = [];
 let VISTA = "chamados";
 let editando = null;   // rascunho do formulário aberto
 
+let CARGA={chave:null,estado:"inicial",temDados:false};
+let CARGA_SEQ=0;
+const chaveCarga = () => JSON.stringify([EU.uid,!!EU.admin,EU.clienteId || null]);
+
+function limparCarga(){
+  CARGA_SEQ++;
+  CARGA={chave:null,estado:"inicial",temDados:false};
+  CLIENTES=[];CHOPEIRAS=[];USUARIOS=[];ORDENS=[];PECAS=[];editando=null;
+  for(const id of ["tela","nav","sino","quemSou"]){const e=$(id);if(e)e.replaceChildren();}
+  pintarCarga();
+}
+
+function pintarCarga(){
+  const f=$("faixaCarga");
+  if(!f) return;
+  const e=CARGA.estado;
+  const texto=e==="local" ? "Dados disponíveis no aparelho; atualização do servidor não confirmada."
+    : e==="falha" ? (CARGA.temDados ? "Não foi possível atualizar. Você está vendo dados anteriores; confira de novo antes de alterar."
+                                  : "Não foi possível carregar os dados. Tente novamente.")
+    : e==="carregando" && CARGA.temDados ? "Consultando dados…" : "";
+  f.textContent=texto;
+  f.className=e==="falha" ? "falha" : "";
+  f.hidden=!texto;
+}
+
 const ABAS_ADMIN = [
   {id:"semana",    rot:"Semana"},
   {id:"chamados",  rot:"Chamados"},
@@ -109,12 +134,14 @@ const ABAS_CLIENTE = [
 ];
 
 async function iniciar(){
+  const chave=chaveCarga();
+  if(CARGA.chave!==chave) limparCarga();
   $("quemSou").innerHTML = EU.admin
     ? 'Painel do administrador · <b>' + esc(EU.email) + '</b>'
     : esc(EU.nome || EU.email);
   desenharNav();
   await recarregar();
-
+  if(CARGA.chave!==chave || chaveCarga()!==chave) return;
   irPara(EU.admin ? "semana" : "chamados");
 }
 
@@ -137,39 +164,57 @@ function irPara(v){
 }
 
 async function recarregar(){
+  const chave=chaveCarga();
+  if(CARGA.chave!==chave){
+    // Também cobre mudança de papel em demonstração, sem recarregar a página.
+    CARGA_SEQ++;
+    CLIENTES=[];CHOPEIRAS=[];USUARIOS=[];ORDENS=[];PECAS=[];
+    CARGA={chave,estado:"inicial",temDados:false};
+  }
+  const seq=++CARGA_SEQ;
+  const vigente=()=>seq===CARGA_SEQ && chave===chaveCarga() && CARGA.chave===chave;
+  const admin=EU.admin, clienteId=EU.clienteId;
+  CARGA.estado="carregando";pintarCarga();
   try{
-    if(EU.admin){
-      const [c, ch, os, pc] = await Promise.all([
+    let clientes=[],chopeiras=[],ordens=[],pecas=[],snapshots=[];
+    if(admin){
+      const [c,ch,os,pc]=await Promise.all([
         db.collection("clientes").orderBy("nomeFantasia").get(),
         db.collection("chopeiras").orderBy("codigo").get(),
         db.collection("ordens").get(),
         db.collection("pecas").orderBy("descricao").get()
       ]);
-      CLIENTES  = c.docs.map(d=>({id:d.id, ...d.data()}));
-      CHOPEIRAS = ch.docs.map(d=>({id:d.id, ...d.data()}));
-      ORDENS    = ordenar(os.docs.map(d=>({id:d.id, ...d.data()})));
-      PECAS     = pc.docs.map(d=>({id:d.id, ...d.data()}));
-    } else {
-      CLIENTES = [];
-      if(EU.clienteId){
-        const [c, ch, os] = await Promise.all([
-          db.collection("clientes").doc(EU.clienteId).get(),
-          db.collection("chopeiras").where("clienteId","==",EU.clienteId).get(),
-          db.collection("ordens").where("clienteId","==",EU.clienteId).get()
-        ]);
-        if(c.exists) CLIENTES = [{id:c.id, ...c.data()}];
-        CHOPEIRAS = ch.docs.map(d=>({id:d.id, ...d.data()}))
-                      .sort((a,b)=> String(a.codigo||"").localeCompare(String(b.codigo||""), "pt-BR"));
-        ORDENS = ordenar(os.docs.map(d=>({id:d.id, ...d.data()})));
-      } else {
-        CHOPEIRAS = []; ORDENS = [];
-      }
-      PECAS = [];   /* a tabela de preços não é do cliente */
+      snapshots=[c,ch,os,pc];
+      clientes=c.docs.map(d=>({id:d.id,...d.data()}));
+      chopeiras=ch.docs.map(d=>({id:d.id,...d.data()}));
+      ordens=ordenar(os.docs.map(d=>({id:d.id,...d.data()})));
+      pecas=pc.docs.map(d=>({id:d.id,...d.data()}));
+    }else if(clienteId){
+      const [c,ch,os]=await Promise.all([
+        db.collection("clientes").doc(clienteId).get(),
+        db.collection("chopeiras").where("clienteId","==",clienteId).get(),
+        db.collection("ordens").where("clienteId","==",clienteId).get()
+      ]);
+      snapshots=[c,ch,os];
+      if(c.exists) clientes=[{id:c.id,...c.data()}];
+      chopeiras=ch.docs.map(d=>({id:d.id,...d.data()}))
+        .sort((a,b)=>String(a.codigo||"").localeCompare(String(b.codigo||""),"pt-BR"));
+      ordens=ordenar(os.docs.map(d=>({id:d.id,...d.data()})));
     }
-  }catch(e){
-    toast("Não deu para carregar: " + (e.message || e), "err");
+    if(!vigente()) return false;
+    // Só troca o conjunto completo após todas as leituras/transformações.
+    CLIENTES=clientes;CHOPEIRAS=chopeiras;ORDENS=ordens;PECAS=pecas;
+    CARGA.temDados=true;
+    CARGA.estado=snapshots.some(x=>x.metadata && (x.metadata.fromCache || x.metadata.hasPendingWrites)) ? "local"
+      : snapshots.length && snapshots.every(x=>x.metadata && x.metadata.fromCache===false) ? "servidor" : "carregado";
+    pintarCarga();desenharSino();
+    return CARGA.estado;
+  }catch(_){
+    if(!vigente()) return false;
+    CARGA.estado="falha";pintarCarga();desenharSino();
+    toast("Não foi possível atualizar os dados. Confira o aviso no topo.", "err");
+    return false;
   }
-  desenharSino();
 }
 
 /* Mais recente primeiro. Ordenado aqui e não no Firestore de propósito:
@@ -182,6 +227,12 @@ function nomeCliente(id){
 }
 
 function desenhar(){
+  if(!CARGA.temDados && (CARGA.estado==="falha" || CARGA.estado==="carregando")){
+    $("tela").innerHTML=CARGA.estado==="falha"
+      ? '<div class="card"><p>Não foi possível carregar o cadastro.</p><button class="btn" onclick="atualizar()">Tentar novamente</button></div>'
+      : '<div class="vazio">Carregando…</div>';
+    return;
+  }
   if(VISTA === "semana")    return telaSemana();
   if(VISTA === "chamados")  return telaChamados();
   if(VISTA === "clientes")  return telaClientes();

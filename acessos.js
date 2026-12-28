@@ -11,11 +11,16 @@
 
 /* ═══════════════════ ACESSOS (admin) ═══════════════════ */
 async function telaAcessos(){
+  if(!EU.admin) return;
+  const chave=chaveCarga(), seq=CARGA_SEQ;
+  const vigente=()=>EU.admin && chave===chaveCarga() && seq===CARGA_SEQ && VISTA==="acessos";
   $("tela").innerHTML = '<div class="vazio">Carregando…</div>';
   try{
     const s = await db.collection("usuarios").orderBy("criadoEm","desc").get();
+    if(!vigente()) return;
     USUARIOS = s.docs.map(d=>({uid:d.id, ...d.data()}));
   }catch(e){
+    if(!vigente()) return;
     $("tela").innerHTML = '<div class="alert red">Não deu para carregar: '+esc(e.message||e)+'</div>';
     return;
   }

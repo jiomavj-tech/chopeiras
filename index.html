@@ -13,6 +13,7 @@
 </head>
 <body>
 <div id="faixaRede"></div>
+<div id="faixaCarga" role="status" hidden></div>
 
 <!-- ══════════════ PORTÃO DE ACESSO ══════════════ -->
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -42,6 +43,12 @@
       <div class="alert yel" style="text-align:left">Seu acesso ainda não foi liberado.
         Assim que o Giba aprovar, é só abrir de novo — não precisa cadastrar outra vez.</div>
       <button class="btn sm" style="margin-top:12px" onclick="agSair()">Sair</button>
+    </div>
+
+    <div id="agFalha" style="display:none">
+      <div class="alert red">Não foi possível verificar seu acesso agora. Isso não significa que o acesso está pendente.</div>
+      <button class="btn pri" onclick="location.reload()">Tentar novamente</button>
+      <button class="btn" onclick="agSair()">Sair</button>
     </div>
 
     <div id="agSetup" style="display:none;text-align:left">
@@ -95,7 +102,7 @@
 <main class="wrap" id="tela"></main>
 
 <div class="foot">
-  <span id="versaoApp">versão 22</span> ·
+  <span id="versaoApp">versão 23</span> ·
   <a href="#" onclick="procurarAtualizacao();return false;">procurar atualização</a> ·
   <a href="#" onclick="sair();return false;">sair</a> ·
   <a href="#" onclick="verConfiguracao();return false;">como ligar ao Firebase</a>
