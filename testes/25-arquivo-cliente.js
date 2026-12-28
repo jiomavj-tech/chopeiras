@@ -1,0 +1,56 @@
+const assert=require('node:assert/strict');
+const fs=require('fs');
+const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
+ try{
+  const pg=await b.newPage({viewport:{width:390,height:844}});
+  pg.on('dialog',d=>d.accept());
+  await pg.addInitScript(fs.readFileSync(__dirname+'/firestore-de-mentira.js','utf8'));
+  await pg.route(/gstatic\.com|googleapis\.com|accounts\.google\.com|\/sw\.js(\?|$)/,r=>r.abort());
+  await pg.goto(process.env.URL_TESTE);await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{
+   __LOJA.clientes={c1:{nomeFantasia:'Empresa Fictícia',emailsAutorizados:['fixture@example.invalid']},c2:{nomeFantasia:'Outra Empresa'}};
+   __LOJA.chopeiras={h1:{codigo:'FIC-01',clienteId:'c1'},h2:{codigo:'OUTRA',clienteId:'c2'}};
+   __LOJA.usuarios.u2={nome:'Cliente fictício',email:'fixture@example.invalid',papel:'cliente',ativo:true,clienteId:'c1'};
+   __LOJA.convites={'fixture@example.invalid':{clienteId:'c1'}};
+   __LOJA.ordens={o1:{numero:'OS-FICTICIA',clienteId:'c1',chopeiraId:'h1',status:'aberto',historico:[]}};
+   __salvarLoja();
+  });
+  await pg.reload();await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{irPara('clientes');editarCliente('c1');});
+  const base=await pg.evaluate(()=>JSON.stringify({c:__LOJA.clientes.c1,h:__LOJA.chopeiras,v:__LOJA.convites,u:__LOJA.usuarios.u2,o:__LOJA.ordens}));
+  await pg.evaluate(()=>apagarCliente());assert(await pg.evaluate(()=>!!__LOJA.clientes.c1));
+  await pg.evaluate(()=>__modoLote='rejeitar');
+  await pg.click('button:has-text("Arquivar cadastro")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('falha sintética'));
+  assert.equal(await pg.evaluate(()=>JSON.stringify({c:__LOJA.clientes.c1,h:__LOJA.chopeiras,v:__LOJA.convites,u:__LOJA.usuarios.u2,o:__LOJA.ordens})),base);
+  await pg.evaluate(()=>__modoLote='resposta-perdida');
+  await pg.click('button:has-text("Arquivar cadastro")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('sem confirmação'));
+  assert.equal(await pg.evaluate(()=>__LOJA.clientes.c1.arquivadaAdmin),true);
+  assert.equal(await pg.evaluate(()=>{const c={...__LOJA.clientes.c1};delete c.arquivadaAdmin;delete c.historicoArquivoAdmin;return JSON.stringify({c,h:__LOJA.chopeiras,v:__LOJA.convites,u:__LOJA.usuarios.u2,o:__LOJA.ordens});}),base);
+  await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>irPara('clientes'));
+  await pg.click('button:has-text("Conferir edição anterior")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('confirmada'));
+  await pg.selectOption('#filtroClientes','arquivados');
+  assert((await pg.textContent('#listaClientes')).includes('Empresa Fictícia'));
+  assert(!(await pg.textContent('#listaClientes')).includes('Outra Empresa'));
+  await pg.evaluate(()=>__trocarUsuario({uid:'u2',email:'fixture@example.invalid',displayName:'Cliente fictício'}));
+  await pg.reload();await pg.waitForSelector('#nav button');
+  assert.deepEqual(await pg.$$eval('#nav button',bs=>bs.map(b=>b.textContent)),['Chamados','Chopeiras','Empresa']);
+  await pg.click('#nav_chopeiras');await pg.waitForSelector('.reg');
+  assert((await pg.textContent('#tela')).includes('FIC-01'));assert(!(await pg.textContent('#tela')).includes('OUTRA'));
+  await pg.click('#nav_empresa');assert((await pg.textContent('#tela')).includes('Empresa Fictícia'));
+  await pg.evaluate(()=>__trocarUsuario({uid:'u1',email:'gibasolucoes@gmail.com',displayName:'Giba'}));
+  await pg.reload();await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{irPara('clientes');editarCliente('c1');});
+  await pg.click('button:has-text("Desarquivar cadastro")');
+  await pg.waitForFunction(()=>__LOJA.clientes.c1.arquivadaAdmin===false);
+  assert.equal(await pg.evaluate(()=>__LOJA.clientes.c1.historicoArquivoAdmin.length),2);
+  assert.equal(await pg.evaluate(()=>__LOJA.usuarios.u2.ativo),true);
+  assert.equal(await pg.evaluate(()=>__LOJA.convites['fixture@example.invalid'].clienteId),'c1');
+  assert(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('Arquivo administrativo: sem exclusão, rejeição/ACK perdido, acesso e isolamento do cliente preservados, restauração reversível.');
+ }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exit(1);});
