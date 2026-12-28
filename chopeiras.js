@@ -107,18 +107,30 @@ function verChopeiraId(id){
    antigos têm fotoId e não fotos; os dois formatos convivem, e por isso
    quem lê passa sempre por aqui. */
 function fotosDa(c){
-  if(Array.isArray(c.fotos) && c.fotos.length) return c.fotos;
-  return c.fotoId ? [c.fotoId] : [];
+  // Preserva também um fotoId legado fora do array, sem remover referências.
+  return [...new Set([c.fotoId,...(Array.isArray(c.fotos) ? c.fotos : [])].filter(Boolean))];
 }
 
-async function carregarFoto(fotoId, i){
+async function carregarFoto(fotoId,i){
+  const ficha=editando,conta=chaveCarga();
+  const vigente=()=>editando===ficha && ficha && ficha.tipo==="verChopeira" && chaveCarga()===conta;
+  function indisponivel(){
+    if(!vigente()) return;
+    const info=$("fotoIndisponivel"+i);
+    if(info) info.hidden=false;
+  }
   try{
-    const s = await db.collection("fotos").doc(fotoId).get();
-    if(s.exists && editando && editando.tipo === "verChopeira"){
-      const img = $("fotoGrande" + (i || 0));
-      if(img){ img.src = s.data().dataUrl; img.style.display = "block"; }
+    const s=await db.collection("fotos").doc(fotoId).get();
+    if(!vigente()) return;
+    if(!s.exists) return indisponivel();
+    const dados=s.data();
+    if(dados.clienteId && dados.clienteId!==ficha.dados.clienteId) return indisponivel();
+    const img=$("fotoGrande"+i);
+    if(img){
+      img.onerror=()=>{if(vigente()){img.style.display="none";indisponivel();}};
+      img.src=dados.dataUrl;img.style.display="block";
     }
-  }catch(e){ /* sem foto, a tela vive sem ela */ }
+  }catch(_){indisponivel();}
 }
 
 /* ═══════════════════ FICHA TÉCNICA DA CHOPEIRA ═══════════════════
@@ -377,7 +389,8 @@ function verChopeira(){
       (fotosDa(c).length
         ? '<div class="galeria">' + fotosDa(c).map((f, i) =>
             '<img id="fotoGrande' + i + '" class="foto" style="display:none" ' +
-            'alt="Foto ' + (i+1) + ' de ' + fotosDa(c).length + ' da chopeira">').join("") +
+            'alt="Foto ' + (i+1) + ' de ' + fotosDa(c).length + ' da chopeira">' +
+            '<div id="fotoIndisponivel'+i+'" class="esc" hidden>Foto '+(i+1)+' indisponível; referência preservada.</div>').join("") +
           '</div>' +
           (fotosDa(c).length > 1
             ? '<div class="esc">' + fotosDa(c).length + ' fotos deste equipamento.</div>' : '')
@@ -422,7 +435,8 @@ function editarChopeira(id){
 }
 
 function formChopeira(){
-  const d = editando.dados;
+  const ficha=editando,conta=chaveCarga();
+  const d = ficha.dados;
   const opcoes = (lista, sel) => lista.map(o =>
     '<option value="'+esc(o)+'"'+(o === sel ? " selected":"")+'>'+esc(o)+'</option>').join("");
   $("tela").innerHTML =
@@ -464,12 +478,11 @@ function formChopeira(){
       '<div class="esc">Só o que estiver na plaqueta. O que não souber, deixe em branco — ' +
         'chute em ficha técnica atrapalha na hora do conserto.</div>' +
 
-      '<h3>Foto</h3>' +
+      '<h3>Adicionar foto</h3>' +
       '<input type="file" accept="image/*" capture="environment" onchange="pegarFoto(this)">' +
-      '<img id="previa" class="foto" style="display:'+(d.thumb?"block":"none")+'" ' +
-        'src="'+esc(d.thumb||"")+'" alt="">' +
-      '<div class="esc">A foto é reduzida no aparelho antes de subir — ninguém precisa de 4 MB para ' +
-        'reconhecer uma chopeira.</div>' +
+      '<img id="previa" class="foto" style="display:'+((ficha.novaFoto||d.thumb)?"block":"none")+'" ' +
+        'src="'+esc(ficha.novaFoto||d.thumb||"")+'" alt="">' +
+      '<div class="esc">A nova foto é reduzida no aparelho antes de subir. As fotos anteriores e a capa já cadastrada permanecem preservadas.</div>' +
 
       '<h3>Observações</h3>' +
       '<textarea id="c_obs">'+esc(d.observacoes||"")+'</textarea>' +
@@ -482,34 +495,51 @@ function formChopeira(){
     '</div>';
 
   /* a miniatura esticada fica borrada: busca a foto inteira para a prévia */
-  if(d.fotoId && !editando.novaFoto){
-    db.collection("fotos").doc(d.fotoId).get().then(s=>{
-      const p = $("previa");
-      if(s.exists && p && editando && editando.tipo === "chopeira"){
-        p.src = s.data().dataUrl; p.style.display = "block";
+  const primeira=fotosDa(d)[0];
+  if(primeira && !ficha.novaFoto){
+    db.collection("fotos").doc(primeira).get().then(s=>{
+      const p=$("previa");
+      if(s.exists && p && editando===ficha && chaveCarga()===conta && !ficha.novaFoto && !ficha.fotoProcessando){
+        const dados=s.data();
+        if(!dados.clienteId || dados.clienteId===d.clienteId){
+          p.src=dados.dataUrl;p.style.display="block";
+        }
       }
     }).catch(()=>{});
   }
 }
 
 async function pegarFoto(input){
-  const f = input.files && input.files[0];
-  if(!f) return;
+  const f=input.files && input.files[0];
+  if(!f || !editando || editando.tipo!=="chopeira" || editando.gravando) return;
+  const ficha=editando,conta=chaveCarga();
+  const rev=ficha.fotoSelecao=(ficha.fotoSelecao||0)+1;
+  const vigente=()=>editando===ficha && ficha.fotoSelecao===rev && chaveCarga()===conta;
+  ficha.fotoProcessando=true;ficha.novaFoto=null;ficha.novaThumb=null;ficha.fotoEnviada=null;
   try{
     toast("Preparando a foto…");
-    const grande = await reduzirImagem(f, 1280, 0.72);
-    const thumb  = await reduzirImagem(f, 200, 0.6);
-    editando.novaFoto = grande;
-    editando.dados.thumb = thumb;
-    const p = $("previa");
-    p.src = grande; p.style.display = "block";
-    toast("Foto pronta.", "ok");
-  }catch(e){
-    toast("Não deu para usar essa imagem.", "err");
-  }
+    const grande=await reduzirImagem(f,1280,0.72);
+    const thumb=await reduzirImagem(f,200,0.6);
+    if(!vigente()) return;
+    ficha.novaFoto=grande;ficha.novaThumb=thumb;
+    const p=$("previa");
+    if(p){p.src=grande;p.style.display="block";}
+    toast("Foto pronta para adicionar.", "ok");
+  }catch(_){
+    if(vigente()){
+      const p=$("previa");
+      if(p){p.src=ficha.dados.thumb||"";p.style.display=ficha.dados.thumb?"block":"none";}
+      toast("Não deu para usar essa imagem.", "err");
+    }
+  }finally{if(vigente()) ficha.fotoProcessando=false;}
 }
 
 async function salvarChopeira(){
+  if(!EU.admin || !editando || editando.tipo!=="chopeira") return;
+  const ficha=editando,conta=chaveCarga(),banco=db;
+  const vigente=()=>editando===ficha && chaveCarga()===conta;
+  if(ficha.gravando) return;
+  if(ficha.fotoProcessando) return toast("Espere a foto ficar pronta.", "err");
   const d = {
     codigo: $("c_codigo").value.trim(),
     clienteId: $("c_cliente").value,
@@ -525,8 +555,8 @@ async function salvarChopeira(){
     compressorAplicacao: $("c_capl").value,
     observacoes: $("c_obs").value.trim(),
     provisorio: false,
-    thumb: editando.dados.thumb || null,
-    fotoId: editando.dados.fotoId || null
+    thumb: ficha.dados.thumb || null,
+    fotoId: ficha.dados.fotoId || null
   };
   if(!d.codigo)    return toast("Falta o número da chopeira.", "err");
   if(!d.clienteId) return toast("Escolha de qual empresa é.", "err");
@@ -535,39 +565,63 @@ async function salvarChopeira(){
     String(c.codigo || "").toLowerCase() === d.codigo.toLowerCase() && c.id !== editando.id);
   if(repetida) return toast("Já existe uma chopeira com este número.", "err");
 
-  $("btSalvarCho").disabled = true;
+  ficha.gravando=true;
+  $("btSalvarCho").disabled=true;
   try{
-    if(editando.novaFoto){
-      const ref = await db.collection("fotos").add({
-        dataUrl: editando.novaFoto,
-        clienteId: d.clienteId,
-        de: "chopeira",
-        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      const antiga = d.fotoId;
-      d.fotoId = ref.id;
-      if(antiga) db.collection("fotos").doc(antiga).delete().catch(()=>{});
+    const atual=ficha.id ? CHOPEIRAS.find(c=>c.id===ficha.id) : null;
+    const antigas=[...new Set([...fotosDa(atual||{}),...fotosDa(ficha.dados)])];
+    if(ficha.novaFoto){
+      let novaId=ficha.fotoEnviada;
+      if(novaId){
+        // Um envio anterior pode ter ficado sem vínculo: só reutiliza após
+        // conferir a mesma foto recém-selecionada e o proprietário.
+        const snap=await banco.collection("fotos").doc(novaId).get();
+        if(!snap.exists || snap.data().clienteId!==d.clienteId || snap.data().dataUrl!==ficha.novaFoto)
+          throw new Error("Foto enviada anteriormente sem confirmação. Confira antes de selecionar outra.");
+      }else{
+        const ref=await banco.collection("fotos").add({
+          dataUrl:ficha.novaFoto,clienteId:d.clienteId,de:"chopeira",
+          criadoEm:firebase.firestore.FieldValue.serverTimestamp()
+        });
+        novaId=ficha.fotoEnviada=ref.id;
+      }
+      if(chaveCarga()!==conta) return; // não prossegue sob outra conta
+      d.fotoId=antigas[0] || novaId;
+      // A capa de uma ficha existente não é substituída automaticamente.
+      d.thumb=(atual && atual.thumb) || ficha.dados.thumb || (antigas.length ? null : ficha.novaThumb) || null;
+      if(ficha.id){
+        // Acrescenta sem sobrescrever fotos incluídas por outro editor.
+        const ja=(atual && Array.isArray(atual.fotos)) ? atual.fotos : [];
+        const acrescentar=[...antigas,novaId].filter(id=>!ja.includes(id));
+        if(acrescentar.length) d.fotos=firebase.firestore.FieldValue.arrayUnion(...acrescentar);
+      }else d.fotos=[novaId];
+    }else if(atual){
+      // Não regrava capa/referência carregada há mais tempo que o cadastro.
+      delete d.fotoId;delete d.thumb;
     }
-    if(editando.id){
-      await db.collection("chopeiras").doc(editando.id).update(d);
-    } else {
-      d.criadoEm = firebase.firestore.FieldValue.serverTimestamp();
-      await db.collection("chopeiras").add(d);
+    if(chaveCarga()!==conta) return;
+    if(ficha.id) await banco.collection("chopeiras").doc(ficha.id).update(d);
+    else {
+      d.criadoEm=firebase.firestore.FieldValue.serverTimestamp();
+      await banco.collection("chopeiras").add(d);
     }
-    await recarregar();
-    irPara("chopeiras");
-    toast("Chopeira salva.", "ok");
+    if(chaveCarga()!==conta) return;
+    const resultado=await recarregar();
+    if(vigente()){
+      irPara("chopeiras");
+      if(resultado) toast(SINCRONIA.pendentes ? "Alteração encaminhada; confira a confirmação no topo." : "Chopeira salva.", "ok");
+    }
   }catch(e){
-    toast("Não deu para salvar: " + (e.message || e), "err");
-    const b = $("btSalvarCho"); if(b) b.disabled = false;
-  }
+    if(vigente()){
+      toast("Não deu para salvar: "+(e.message||e)+(ficha.fotoEnviada ? " As fotos anteriores foram preservadas." : ""), "err");
+      const b=$("btSalvarCho");if(b)b.disabled=false;
+    }
+  }finally{ficha.gravando=false;}
 }
 
 async function apagarChopeira(){
-  if(!confirm("Apagar esta chopeira? Não dá para desfazer.")) return;
+  if(!confirm("Apagar esta chopeira? Não dá para desfazer. As fotos não serão apagadas automaticamente.")) return;
   try{
-    const f = editando.dados.fotoId;
-    if(f) db.collection("fotos").doc(f).delete().catch(()=>{});
     await db.collection("chopeiras").doc(editando.id).delete();
     await recarregar();
     irPara("chopeiras");

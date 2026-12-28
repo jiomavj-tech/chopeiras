@@ -181,6 +181,14 @@ Se o número dessa linha não bater com equipamento nenhum, as fotos **não entr
 os números que não achou. Cadastrar na mesma faria nascer uma chopeira em branco, com fotos
 penduradas e mais nada — que é pior do que não fazer.
 
+**Edição manual de fotos (v26).** Acrescentar uma foto pela ficha conserva todas as referências
+anteriores, inclusive o fotoId legado, e preserva a capa já cadastrada. O vínculo da nova foto
+é acrescentado ao array; nenhuma foto antiga é apagada automaticamente, nem se a gravação da
+ficha falhar. A tentativa novamente na mesma ficha só reutiliza a foto nova após conferência
+do arquivo recém-enviado. Referência que não abre é indicada como indisponível, sem exclusão.
+Respostas atrasadas de imagem não podem preencher outra ficha após navegação. Ao apagar um
+equipamento, o aplicativo não apaga automaticamente suas fotos.
+
 **Chamado com o serviço já feito.** A lista pode trazer `chamados`, e isso tapa um buraco: o
 trabalho feito em campo, sem chamado aberto antes, não tinha como entrar. Ficava escrito nas
 observações da chopeira — onde não vira laudo e não conta como histórico.
