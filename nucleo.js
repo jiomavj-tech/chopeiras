@@ -624,6 +624,27 @@ function csvSemana(linhas,modo="minimo"){
   return "\uFEFF"+[cab,...linhas.map(campos)].map(l=>l.map(celulaCsv).join(";")).join("\r\n")+"\r\n";
 }
 
+/* Checklist de inventário, uma linha por ficha; as colunas de pendências
+   descrevem o cadastro, não diagnóstico nem inspeção realizada. Dados
+   sensíveis não são serializados, mesmo se o objeto trouxer outros campos. */
+function csvChecklistFichas(linhas,{clientes=false,series=false}={}){
+  const cab=["Etiqueta / patrimônio cadastrado","Situação cadastral","Identificação a conferir",
+    "Campos não informados","Campos marcados como desconhecidos","Outras pendências do cadastro","Quantidade de séries de componentes registradas"];
+  if(clientes)cab.push("Cliente cadastrado","Referência interna da ficha");
+  if(series)cab.push("Séries dos componentes atuais (não são patrimônio)");
+  cab.push("Conferido em campo (preencher)","Observação da conferência (preencher)");
+  const campos=x=>{
+    const p=x.pendencias||[],r=[x.etiqueta,x.situacao,x.identificacao,
+      p.filter(y=>y.estado==="ausente").map(y=>y.rot).join(" | "),
+      p.filter(y=>y.estado==="desconhecido").map(y=>y.rot).join(" | "),
+      p.filter(y=>!y.estado).map(y=>y.rot).join(" | "),x.quantidadeSeries];
+    if(clientes)r.push(x.cliente,x.referencia);
+    if(series)r.push(x.series);
+    return [...r,"",""];
+  };
+  return "\uFEFF"+[cab,...linhas.map(campos)].map(l=>l.map(celulaCsv).join(";")).join("\r\n")+"\r\n";
+}
+
 /* Em Node vira módulo, para os testes; no navegador esta parte não roda
    e tudo continua global, como o resto do aplicativo espera. */
 if(typeof module !== "undefined" && module.exports){
@@ -683,6 +704,7 @@ if(typeof module !== "undefined" && module.exports){
     resolverEtiqueta,
     celulaCsv,
     csvSemana,
+    csvChecklistFichas,
     diasAte
   };
 }

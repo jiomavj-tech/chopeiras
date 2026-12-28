@@ -172,3 +172,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,t
 /* Pendências de fichas podem formar um selo maior que o cartão em 320px. */
 #listaChopeiras .reg .pill{white-space:normal;max-width:100%;overflow-wrap:anywhere}
 .paginacaoLista .btn{min-height:44px}
+
+.checklistFichas{padding:12px;margin-top:12px;overflow-wrap:anywhere}
+.checklistFichas .checkOpcao{display:flex;align-items:center;gap:8px;min-height:44px;font:inherit;text-transform:none;letter-spacing:normal;color:var(--text)}
+.checklistFichas .checkOpcao input{width:20px;height:20px;flex:0 0 20px;accent-color:var(--copperhi)}
+.checklistFichas .btn{max-width:100%;min-height:44px;white-space:normal;margin-top:8px}

@@ -25,6 +25,7 @@ function telaChopeiras(){
     return;
   }
 
+  const dados=fichasFiltradas();
   $("tela").innerHTML =
     (EU.admin?'<div id="reciboFicha">'+avisoEnvioFicha()+'</div>':'') +
     (EU.admin ? '<div class="btns" style="margin:0 0 12px">' +
@@ -36,8 +37,13 @@ function telaChopeiras(){
       '" oninput="filtrarChopeiras(this.value)"></div>' +
     (EU.admin ? '<label for="filtroFichas">Conferência de cadastro</label><select id="filtroFichas" onchange="filtrarFichas(this.value)">'+
       FILTROS_FICHAS.map(([v,rot])=>'<option value="'+v+'"'+(v===(window.__filtroFichas||"todas")?' selected':'')+'>'+rot+'</option>').join("")+'</select>'+
-      '<div class="esc">Pendências de informação, não defeitos. O compressor pode ter dados na ficha de componentes; confira o resumo sem inferir modelo ou gás.</div>':'') +
-    '<div id="listaChopeiras">' + corpoChopeiras() + '</div>';
+      '<div class="esc">Pendências de informação, não defeitos. O compressor pode ter dados na ficha de componentes; confira o resumo sem inferir modelo ou gás.</div>'+
+      '<div class="card checklistFichas"><h2>Checklist de inventário</h2><div class="esc">Baixe localmente todas as fichas dos filtros atuais, inclusive outras páginas. Não altera cadastros nem confirma inspeção. Etiquetas continuam sendo identificadores (não anonimização). Importe códigos como texto.</div>'+
+      '<label class="checkOpcao"><input type="checkbox" id="checkClientesFicha"> Incluir nome do cliente e referência interna da ficha</label>'+
+      '<label class="checkOpcao"><input type="checkbox" id="checkSeriesFicha"> Incluir séries dos componentes atuais, em coluna separada</label>'+
+      '<div id="resumoChecklistFichas" class="esc" role="status">'+dados.lista.length+' ficha(s) nos filtros atuais.</div><button class="btn" onclick="baixarChecklistFichas()">Baixar checklist CSV</button>'+
+      '<div class="esc">Sem contatos, endereços, imagens ou valores. Colunas para preencher durante a conferência ficam em branco.</div></div>':'') +
+    '<div id="listaChopeiras">' + corpoChopeiras(dados) + '</div>';
 }
 
 /* Componentes atuais da própria máquina. Não buscar por série de
@@ -60,7 +66,7 @@ function seriesBuscaChopeira(c,consulta){
 }
 
 const FILTROS_FICHAS=[
-  ["todas","Todas as fichas"],["ativas","Em uso"],["desativadas","Desativadas (histórico preservado)"],["pendentes","Com informações por conferir"],
+  ["todas","Todas as fichas"],["ativas","Em uso"],["desativadas","Desativadas (histórico preservado)"],["pendentes","Com informações por conferir"],["identidade","Vínculo ou etiqueta a conferir"],
   ["provisoria","Provisórias"],["identificacao","Etiqueta, marca ou modelo"],
   ["compressor","Modelo no resumo do compressor"],["gas","Gás no resumo do compressor"],
   ["componentes","Sem componente identificado"],["foto","Sem referência de foto"],
@@ -69,7 +75,8 @@ const FILTROS_FICHAS=[
 
 function filtrarFichas(v){
   window.__filtroFichas=v;
-  trocarLista("listaChopeiras",corpoChopeiras());
+  const dados=fichasFiltradas();trocarLista("listaChopeiras",corpoChopeiras(dados));
+  limparOpcoesChecklistFichas();pintarResumoChecklistFichas(dados.lista.length);
 }
 
 function indiceEtiquetasPorEmpresa(lista){
@@ -81,23 +88,37 @@ function indiceEtiquetasPorEmpresa(lista){
 }
 function chaveEtiquetaFicha(c){
   const etiqueta=String(c.codigo??"").normalize("NFC").trim().toLowerCase();
-  return c.clienteId&&etiqueta?JSON.stringify([c.clienteId,etiqueta]):"";
+  return c.clienteId&&estadoInformacao(c.codigo)==="informado"?JSON.stringify([c.clienteId,etiqueta]):"";
+}
+function problemasIdentidadeEquipamento(c,indice){
+  const problemas=[],k=chaveEtiquetaFicha(c),estado=estadoInformacao(c.codigo);
+  if(!c.clienteId)problemas.push("Empresa não informada");
+  else if(!CLIENTES.some(x=>x.id===c.clienteId))problemas.push("Empresa não encontrada no cadastro carregado");
+  if(estado==="ausente")problemas.push("Etiqueta ausente");
+  else if(estado==="desconhecido")problemas.push("Etiqueta a confirmar");
+  else if(k&&(indice.get(k)||0)>1)problemas.push("Etiqueta repetida nesta empresa");
+  return problemas;
 }
 function avisoIdentidadeEquipamento(c,indice){
   if(!EU.admin)return "";
-  const k=chaveEtiquetaFicha(c),falta=!c.clienteId?"Empresa não informada":!k?"Etiqueta ausente":(indice.get(k)||0)>1?"Etiqueta repetida nesta empresa":"";
+  const falta=problemasIdentidadeEquipamento(c,indice).join(" · ");
   return falta?'<div class="esc identificador"><b>'+esc(falta)+'</b> · referência: '+esc(c.id)+'</div>':"";
 }
-function corpoChopeiras(){
+function fichasFiltradas(){
   const busca=window.__buscaCho || "";
   const visiveis=CHOPEIRAS.filter(c=>EU.admin || (EU.clienteId && c.clienteId===EU.clienteId));
   const filtro=EU.admin?(window.__filtroFichas||"todas"):"todas",indice=indiceEtiquetasPorEmpresa(visiveis);
   const lista=visiveis.filter(c=>{
     const p=filtro==="todas"||filtro==="ativas"||filtro==="desativadas"?[]:pendenciasFicha(c);
-    return (filtro==="todas" || (filtro==="ativas"?c.desativada!==true:filtro==="desativadas"?c.desativada===true:filtro==="pendentes"?p.length>0:
+    const identidade=EU.admin&&["pendentes","identidade"].includes(filtro)?problemasIdentidadeEquipamento(c,indice):[];
+    return (filtro==="todas" || (filtro==="ativas"?c.desativada!==true:filtro==="desativadas"?c.desativada===true:filtro==="pendentes"?p.length>0||identidade.length>0:filtro==="identidade"?identidade.length>0:
       p.some(x=>x.chave===filtro || (filtro==="desconhecido" && x.estado===filtro)))) &&
-      combinaBusca(busca,[...camposBuscaChopeira(c),...(EU.admin?[nomeCliente(c.clienteId),c.id]:[])]);
+      (!termosBusca(busca).length||combinaBusca(busca,[...camposBuscaChopeira(c),...(EU.admin?[nomeCliente(c.clienteId),c.id]:[])]));
   });
+  return {busca,visiveis,filtro,indice,lista};
+}
+function corpoChopeiras(dados=fichasFiltradas()){
+  const {busca,visiveis,filtro,indice,lista}=dados;
   const pagina=paginarLista("chopeiras",[filtro,busca],lista.length);
   return (EU.admin || termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+visiveis.length+' equipamentos</div>' : '') +
     controlesPagina("chopeiras",pagina)+(lista.length ? lista.slice(pagina.inicio,pagina.fim).map(c=>cartaoChopeira(c,indice)).join("") :
@@ -107,9 +128,34 @@ function corpoChopeiras(){
 
 function filtrarChopeiras(v){
   window.__buscaCho = v;
-  trocarLista("listaChopeiras", corpoChopeiras());
+  const dados=fichasFiltradas();trocarLista("listaChopeiras", corpoChopeiras(dados));
+  limparOpcoesChecklistFichas();pintarResumoChecklistFichas(dados.lista.length);
 }
 
+function limparOpcoesChecklistFichas(){
+  for(const id of ["checkClientesFicha","checkSeriesFicha"]){const e=$(id);if(e)e.checked=false;}
+}
+function pintarResumoChecklistFichas(total){
+  const e=$("resumoChecklistFichas");if(!e||!EU.admin)return;
+  e.textContent=total+" ficha(s) nos filtros atuais.";
+}
+function baixarChecklistFichas(){
+  if(!EU.admin||!acessoLiberadoNaTela()||VISTA!=="chopeiras"||editando)return;
+  const {lista,indice}=fichasFiltradas();
+  if(!lista.length){limparOpcoesChecklistFichas();return toast("Nenhuma ficha com estes filtros.","err");}
+  const clientes=$("checkClientesFicha")?.checked===true,series=$("checkSeriesFicha")?.checked===true;
+  const linhas=lista.map(c=>{
+    const componentes=componentesBusca(c).filter(x=>estadoInformacao(x.serie)==="informado");
+    return {etiqueta:c.codigo,situacao:c.desativada===true?"Desativada":c.provisorio?"Provisória":"Não marcada como desativada",
+      identificacao:problemasIdentidadeEquipamento(c,indice).join(" | "),pendencias:pendenciasFicha(c),quantidadeSeries:componentes.length,
+      ...(clientes?{cliente:nomeCliente(c.clienteId),referencia:c.id}:{}),
+      ...(series?{series:componentes.map(x=>(estadoInformacao(x.tipo)==="informado"?String(x.tipo):"Componente não identificado")+": "+String(x.serie)).join(" | ")}:{})};
+  });
+  const blob=new Blob([csvChecklistFichas(linhas,{clientes,series})],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="GIBA_Checklist_fichas_"+hojeAgenda()+(clientes?"_clientes":"")+(series?"_series":"")+".csv";
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+  limparOpcoesChecklistFichas();toast("Checklist preparado no aparelho.","ok");
+}
 function cartaoChopeira(c,indice=indiceEtiquetasPorEmpresa(CHOPEIRAS)){
   return '<div class="reg"><div class="top">' +
     '<div style="display:flex;gap:11px;min-width:0">' +

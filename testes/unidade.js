@@ -205,6 +205,13 @@ const linhaPrivada={numero:'OS-FIC',cliente:'NOME-PRIVADO',referencia:'ID-PRIVAD
 certo('CSV mínimo exclui campos administrativos',!N.csvSemana([linhaPrivada]).includes('PRIVADO'));
 certo('CSV conferência opt-in mantém campos permitidos',N.csvSemana([linhaPrivada],'conferencia').includes('NOME-PRIVADO'));
 certo('CSV preserva zeros e sai com BOM',N.csvSemana([{etiqueta:'0069'}]).startsWith('\uFEFF') && N.csvSemana([{etiqueta:'0069'}]).includes('"0069"'));
+const fichaCsv={etiqueta:"0069",situacao:"Provisória",identificacao:"Empresa a conferir",quantidadeSeries:2,cliente:"NOME-PROTEGIDO",referencia:"REF-PROTEGIDA",series:"SERIE-PROTEGIDA",telefone:"TEL-PROTEGIDO",foto:"FOTO-PROTEGIDA",pendencias:[{rot:"Marca não informada",estado:"ausente"},{rot:"Modelo a confirmar",estado:"desconhecido"},{rot:"Sem referência de foto"}]};
+certo("checklist mínimo preserva etiqueta e exclui campos extras",N.csvChecklistFichas([fichaCsv]).includes('"0069"')&&!N.csvChecklistFichas([fichaCsv]).includes("PROTEGID"));
+certo("checklist cliente só opt-in e não inclui contato/foto",N.csvChecklistFichas([fichaCsv],{clientes:true}).includes("NOME-PROTEGIDO")&&!/TEL-PROTEGIDO|FOTO-PROTEGIDA|SERIE-PROTEGIDA/.test(N.csvChecklistFichas([fichaCsv],{clientes:true})));
+certo("checklist série separada só opt-in",N.csvChecklistFichas([fichaCsv],{series:true}).includes("SERIE-PROTEGIDA")&&!N.csvChecklistFichas([fichaCsv],{series:true}).includes("NOME-PROTEGIDO"));
+certo("checklist distingue desconhecido e ausente",N.csvChecklistFichas([fichaCsv]).includes('"Marca não informada";"Modelo a confirmar";"Sem referência de foto"'));
+certo("checklist neutraliza fórmula na etiqueta",N.csvChecklistFichas([{...fichaCsv,etiqueta:"\u0001=1+1"}]).includes(N.celulaCsv('\u0001=1+1')));
+
 
 /* ── texto ────────────────────────────────────────────────── */
 eq('esc fecha as tags', N.esc('<b>&"'), '&lt;b&gt;&amp;&quot;');
