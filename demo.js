@@ -97,6 +97,17 @@ function ligarDemo(){
 
   window.__demoLoja = LOJA;
   db = {collection: colRef, enablePersistence: () => Promise.resolve(),aguardarGravacoes:()=>Promise.resolve(),
+    async runTransaction(fn){
+      const escritas=[];
+      const r=await fn({get:ref=>ref.get(),set:(ref,v)=>escritas.push([ref,v,"set"]),update:(ref,v)=>escritas.push([ref,v,"update"])});
+      const copia=clonar(LOJA);
+      for(const [ref,v,tipo] of escritas){
+        copia[ref._col]=copia[ref._col]||{};
+        if(tipo==="set")copia[ref._col][ref.id]=clonar(v);
+        else{if(!copia[ref._col][ref.id])throw new Error("não existe");Object.assign(copia[ref._col][ref.id],clonar(v));}
+      }
+      Object.keys(copia).forEach(k=>LOJA[k]=copia[k]);salvar();return r;
+    },
     loteConfirmado(){
       const escritas=[];
       return {set:(ref,v)=>escritas.push([ref,clonar(v)]),commit:async()=>{

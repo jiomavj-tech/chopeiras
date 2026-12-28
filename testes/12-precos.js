@@ -20,6 +20,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
     async function conferir(pecas){
       await pg.locator('#imp_texto').fill(JSON.stringify({pecas}));
       await pg.locator('button:has-text("Conferir")').click();
+      await pg.waitForFunction(()=>!!editando.dados.lido && !editando.dados.validando);
     }
     for(const [entrada,aviso] of [
       [{descricao:'Peça sem preço',precoVenda:0},'preço anterior inválido'],

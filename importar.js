@@ -159,6 +159,7 @@ function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
 
     if(bruto.fotos!=null && !Array.isArray(bruto.fotos)) problemas.push(onde+": fotos deve ser uma lista.");
     const fotos = Array.isArray(bruto.fotos) ? bruto.fotos : [];
+    if(fotos.length>10) problemas.push(onde+": até 10 fotos por etapa atômica. Separe a conferência em listas menores.");
     fotos.forEach((f,n)=>{
       const problema=problemaFotoImportada(f,MAX_FOTO_IMPORTACAO);
       if(problema) problemas.push(onde+": foto "+(n+1)+" "+problema+".");
@@ -555,6 +556,7 @@ function formImportarEquipamentos(){
   $("tela").innerHTML =
     '<div class="card">' +
       '<h2>Importar equipamentos</h2>' +
+      avisoDiarioImportacao() +
       '<div class="esc">Para cadastrar uma lista inteira de uma vez, em vez de uma ' +
         'tela de cada vez. Nada é gravado antes de você conferir.</div>' +
 
@@ -579,6 +581,7 @@ function formImportarEquipamentos(){
       '</div>' +
     '</div>' +
 
+    (lido && lido.confirmados ? '<div class="alert blu">'+lido.confirmados+' etapa(s) deste arquivo já confirmada(s) nesta aba; não serão reaplicadas.</div>':'') +
     '<div id="imp_resultado">' +
     (lido ? resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei,
                                    chamadosNovos, chamadosSemMaquina, chamadosJaFeitos,
@@ -842,6 +845,73 @@ function escolherEmpresaDaLista(id){
   else telaChopeiras();
 }
 
+/* Histórico mínimo por arquivo idêntico nesta aba/conta. Guardamos
+   hashes e ids operacionais, nunca JSON, preços, fotos ou observações. */
+function chaveDiarioImportacao(){return "chopeiras.importacao."+encodeURIComponent(chaveCarga());}
+function lerDiarioImportacao(chave=chaveDiarioImportacao()){
+  try{
+    const raw=sessionStorage.getItem(chave),d=raw?JSON.parse(raw):{arquivos:{},pendenteHash:null};
+    if(!d || typeof d.arquivos!=="object" || !d.arquivos) throw new Error("diário inválido");
+    return d;
+  }catch(_){return null;}
+}
+function guardarDiarioImportacao(chave,d){
+  try{sessionStorage.setItem(chave,JSON.stringify(d));return true;}catch(_){return false;}
+}
+async function hashImportacao(v){
+  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));
+  return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
+}
+function canonImportacao(v){
+  return v && typeof v==="object"?Array.isArray(v)?v.map(canonImportacao):
+    Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonImportacao(v[k])])):v;
+}
+async function provaImportacao(dados,campos){
+  if(dados===null) return null;
+  return hashImportacao(JSON.stringify(campos.map(k=>[k,Object.prototype.hasOwnProperty.call(dados,k),canonImportacao(dados[k])])));
+}
+function avisoDiarioImportacao(){
+  const d=lerDiarioImportacao();
+  if(!d) return '<div class="alert red">Diário de importação indisponível. Nenhuma lista pode ser gravada sem recibo.</div>';
+  if(!d.pendenteHash) return "";
+  return '<div class="alert yel">Uma gravação de importação precisa de conferência. Não repita a lista antes de resolver.</div>'+
+    '<button class="btn" onclick="conferirReciboImportacao()">Conferir operação anterior</button>';
+}
+async function conferirReciboImportacao(){
+  const tela=editando,conta=chaveCarga(),chave=chaveDiarioImportacao();
+  if(!tela || tela.tipo!=="importarChopeiras" || tela.dados.gravando) return;
+  const diario=lerDiarioImportacao(chave),h=diario?.pendenteHash;
+  const pend=diario?.arquivos[h]?.pendente;
+  if(!pend || !EU.admin) return;
+  tela.dados.gravando=true;
+  const vigente=()=>editando===tela && chaveCarga()===conta;
+  try{
+    await db.aguardarGravacoes();
+    if(!vigente())return;
+    const snap=await db.collection(pend.colecao).doc(pend.id).get({source:"server"});
+    if(!vigente())return;
+    if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))
+      throw new Error("Não foi possível confirmar o recibo no servidor.");
+    const prova=await provaImportacao(snap.exists?snap.data():null,pend.campos);
+    if(!vigente())return;
+    if(prova===pend.depois){
+      if(!diario.arquivos[h].done.includes(pend.passo))diario.arquivos[h].done.push(pend.passo);
+    }else if(prova===pend.antes){
+      if(!confirm("A fila foi conferida e a operação não consta como aplicada. Liberar nova conferência da lista?"))return;
+    }else throw new Error("O registro mudou depois da tentativa. Confira manualmente; não será reaplicado automaticamente.");
+    diario.arquivos[h].pendente=null;diario.pendenteHash=null;
+    if(!guardarDiarioImportacao(chave,diario))throw new Error("Não foi possível atualizar o diário.");
+    tela.dados.lido=null;tela.dados.conferencia=null;
+    await recarregar();
+    if(vigente()){telaChopeiras();toast("Recibo conferido. Confira novamente o arquivo; etapas confirmadas serão ignoradas.","ok");}
+  }catch(err){if(vigente())toast("Não foi possível resolver: "+(err.message||err),"err");}
+  finally{tela.dados.gravando=false;}
+}
+function marcarPassosImportacao(lido){
+  lido.equipamentos.forEach((e,i)=>e.passo="equipamento:"+i);
+  lido.chamados.forEach((c,i)=>c.passo="chamado:"+i);
+  lido.pecas.forEach((p,i)=>p.passo="preco:"+i);
+}
 function cadastroAptoImportacao(){
   return EU.admin && CARGA.temDados && CARGA.estado!=="falha" && CARGA.estado!=="carregando";
 }
@@ -862,13 +932,27 @@ async function conferirLista(){
     d.clienteId===clienteId && String(d.texto||"").trim()===texto;
   d.lido=null;d.conferencia=null;d.validando=false;
   if(!cadastroAptoImportacao()) return avisoCargaImportacao();
+  const diario=lerDiarioImportacao();
+  if(!diario || diario.pendenteHash){trocarLista("imp_resultado",'<div class="esc">Resolva o aviso de recibo acima antes de conferir o arquivo.</div>');return;}
   if(!texto){
     trocarLista("imp_resultado","");
     return toast("Cole a lista, ou escolha o arquivo.", "err");
   }
+  let hash;d.validando=true;
+  trocarLista("imp_resultado",'<div class="esc" role="status">Identificando arquivo para não repetir etapas confirmadas…</div>');
+  try{hash=await hashImportacao(JSON.stringify([clienteId,texto]));}catch(_){if(vigente()){d.validando=false;toast("Não foi possível identificar o arquivo com segurança.","err");}return;}
+  if(!vigente())return;d.validando=false;
   const existentes=CHOPEIRAS.map(c=>chaveEtiqueta(c.codigo));
   const refs=ORDENS.map(o=>o.refImportacao).filter(Boolean);
   const lido=lerListaEquipamentos(texto,existentes,refs);
+  marcarPassosImportacao(lido);
+  const done=new Set(diario.arquivos[hash]?.done||[]);
+  lido.confirmados=0;
+  for(const campo of ["equipamentos","chamados","pecas"]){
+    const antes=lido[campo].length;
+    lido[campo]=lido[campo].filter(x=>!done.has(x.passo));
+    lido.confirmados+=antes-lido[campo].length;
+  }
   const identidades=conferirIdentidades(lido,clienteId);
   lido.problemas.push(...identidades.problemas);
   const assinatura=assinaturaConferencia(lido,identidades);
@@ -882,7 +966,7 @@ async function conferirLista(){
   if(!vigente()) return;
   if(!cadastroAptoImportacao()) return avisoCargaImportacao();
   d.lido=lido;
-  d.conferencia={texto,clienteId,assinatura,precos:assinaturaPrecos(lido.pecas,PECAS)};
+  d.conferencia={texto,clienteId,assinatura,hash,precos:assinaturaPrecos(lido.pecas,PECAS)};
   telaChopeiras();
 }
 
@@ -897,23 +981,16 @@ function carimbo(iso){
   return firebase.firestore.FieldValue.serverTimestamp();
 }
 
-async function guardarFotos(fotos, clienteId){
-  const ids = [];
-  for(const dataUrl of fotos){
-    const ref = await db.collection("fotos").add({
-      dataUrl: dataUrl,
-      clienteId: clienteId || null,
-      de: "chopeira",
-      criadoEm: firebase.firestore.FieldValue.serverTimestamp()
-    });
-    ids.push(ref.id);
-  }
-  return ids;
+function prepararFotosImportacao(fotos,clienteId){
+  return fotos.map(dataUrl=>{
+    const ref=db.collection("fotos").doc();
+    return [ref,{dataUrl,clienteId:clienteId||null,de:"chopeira",criadoEm:firebase.firestore.FieldValue.serverTimestamp()}];
+  });
 }
-
 async function gravarLista(){
   const d = editando.dados;
   if(d.gravando || d.validando) return;
+  if(!navigator.onLine && !window.__demoLoja) return toast("Sem internet. Confira a lista quando a conexão voltar.","err");
   if(!cadastroAptoImportacao()) return avisoCargaImportacao();
   if(!d.lido || d.lido.problemas.length || !d.conferencia) return toast("Confira a lista primeiro.", "err");
   const texto=String($("imp_texto") ? $("imp_texto").value : d.texto || "").trim();
@@ -943,199 +1020,160 @@ async function gravarLista(){
   const bt = $("btImportarEq");
   if(bt){ bt.disabled = true; bt.textContent = "Gravando…"; }
 
-  let feitos = 0, fotosFeitas = 0, chamadosFeitos = 0;
-  const criadasAgora = [], chamadosSemDono = [];
-  let pecasFeitas = 0;
+  let feitos=0,fotosFeitas=0,chamadosFeitos=0,pecasFeitas=0,iniciouEscrita=false;
+  const criadasAgora=[];
   const tela=editando,conta=chaveCarga(),listaConfirmada=d.lido,previa=d.conferencia;
+  const chave=chaveDiarioImportacao(),diario=lerDiarioImportacao(chave);
   const catalogoConfirmado=PECAS.map(p=>({...p}));
-  let iniciouEscrita=false;
+  const vigente=()=>editando===tela && chaveCarga()===conta && EU.admin && d.lido===listaConfirmada && d.conferencia===previa;
+  const conferirVigencia=()=>{if(!vigente())throw Object.assign(new Error("Conta ou tela mudou. Confira a lista novamente."),{code:"invalid-argument"});};
+  const erroConferencia=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
+  async function lerServidor(colecao){
+    const snap=await db.collection(colecao).get({source:"server"});
+    conferirVigencia();
+    if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))throw new Error("Não foi possível confirmar o cadastro no servidor.");
+    return snap.docs.map(x=>({id:x.id,...x.data()}));
+  }
   async function conferirPrecosNoServidor(pecas=listaConfirmada.pecas,esperado=previa.precos){
-    if(!pecas.length) return;
-    const snap=await db.collection("pecas").get({source:"server"});
-    if(editando!==tela || chaveCarga()!==conta || !EU.admin || d.lido!==listaConfirmada || d.conferencia!==previa)
-      throw new Error("Conta ou tela mudou durante a conferência.");
-    if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))
-      throw new Error("Não foi possível confirmar a tabela no servidor.");
-    const atual=snap.docs.map(x=>({id:x.id,...x.data()}));
-    if(assinaturaPrecos(pecas,atual)!==esperado)
+    if(!pecas.length)return;
+    if(assinaturaPrecos(pecas,await lerServidor("pecas"))!==esperado)
       throw new Error("A tabela de preços mudou no servidor. Atualize e confira novamente.");
   }
+  const registro=diario?.arquivos[previa.hash]||{done:[],pendente:null};
+  async function gravarPasso(passo,colecao,ref,campos,antes,depois,acao){
+    conferirVigencia();
+    if(registro.done.includes(passo))throw erroConferencia("Etapa já confirmada; confira o arquivo de novo.");
+    const pend={passo,colecao,id:ref.id,campos,antes:await provaImportacao(antes,campos),depois:await provaImportacao(depois,campos)};
+    conferirVigencia();
+    registro.pendente=pend;diario.arquivos[previa.hash]=registro;diario.pendenteHash=previa.hash;
+    if(!guardarDiarioImportacao(chave,diario))throw erroConferencia("Não foi possível salvar o recibo. Nenhuma gravação desta etapa iniciada.");
+    iniciouEscrita=true;
+    try{await acao();}
+    catch(err){
+      if(["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code)){
+        registro.pendente=null;diario.pendenteHash=null;guardarDiarioImportacao(chave,diario);
+      }
+      throw err;
+    }
+    registro.done.push(passo);registro.pendente=null;diario.pendenteHash=null;
+    if(!guardarDiarioImportacao(chave,diario))throw new Error("Gravação confirmada, mas recibo não atualizado. Confira antes de repetir.");
+  }
+  const loteCriacao=async writes=>{
+    conferirVigencia();
+    const lote=db.loteConfirmado();
+    writes.forEach(([ref,dados])=>lote.set(ref,dados));
+    await lote.commit();
+  };
+  async function atualizarMaquina(e,alvo){
+    conferirVigencia();
+    const ref=db.collection("chopeiras").doc(alvo.id);
+    const fotos=prepararFotosImportacao(e.fotos,alvo.clienteId);
+    const ids=fotos.map(([r])=>r.id);
+    const mudanca=Object.assign({},e.muda?.campos||{});
+    if(e.muda?.observacoes)mudanca.observacoes=e.muda.observacoes;
+    if(e.muda?.componentes.length)mudanca.componentes=(alvo.componentes||[]).concat(e.muda.componentes);
+    if(ids.length){
+      const antigas=fotosDa(alvo),todas=antigas.concat(ids);
+      mudanca.fotos=todas;mudanca.fotoId=alvo.fotoId||todas[0]||null;
+      if(!alvo.thumb && e.thumb)mudanca.thumb=e.thumb;
+    }
+    const campos=Object.keys(mudanca).sort();
+    const camposVinculo=[...new Set([...campos,"codigo","clienteId","fotoId","fotos","thumb"])];
+    const antes=await provaImportacao(alvo,camposVinculo);
+    await gravarPasso(e.passo,"chopeiras",ref,campos,alvo,{...alvo,...mudanca},()=>db.runTransaction(async tx=>{
+      const snap=await tx.get(ref);conferirVigencia();
+      if(!snap.exists || await provaImportacao(snap.data(),camposVinculo)!==antes)
+        throw erroConferencia("A ficha da máquina mudou no servidor. Confira novamente.");
+      conferirVigencia();fotos.forEach(([r,v])=>tx.set(r,v));tx.update(ref,mudanca);
+    },true));
+    feitos++;fotosFeitas+=ids.length;
+  }
   try{
-    // Antes de qualquer escrita, inclusive quando o arquivo mistura equipamentos e preços.
+    if(!diario || diario.pendenteHash || !previa.hash)throw new Error("Confira o recibo anterior antes de gravar.");
     await conferirPrecosNoServidor();
-    iniciouEscrita=novos.length>0 || comFotos.length>0 || paraAtualizar.length>0 || chamadosNovos.length>0;
     for(const e of novos){
-      const ids = await guardarFotos(e.fotos, d.clienteId);
-      fotosFeitas += ids.length;
-      const refNova = await db.collection("chopeiras").add({
-        codigo: e.codigo,
-        clienteId: d.clienteId,
-        local: e.local,
-        marca: e.marca,
-        modelo: e.modelo,
-        tipo: e.tipo,
-        torneiras: e.torneiras,
-        compressorMarca: e.compressorMarca,
-        compressorModelo: e.compressorModelo,
-        compressorHp: e.compressorHp,
-        compressorGas: e.compressorGas,
-        compressorAplicacao: e.compressorAplicacao,
-        observacoes: e.observacoes,
-        componentes: e.componentes,
-        provisorio: e.provisorio,
-        thumb: e.thumb || null,
-        fotoId: ids[0] || null,
-        fotos: ids,
-        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      /* Guardada aqui porque CHOPEIRAS só é recarregado no fim: sem isto,
-         um chamado para a máquina criada agora mesmo não a encontrava e
-         era descartado em silêncio. */
-      criadasAgora.push({id: refNova.id, codigo: e.codigo, clienteId: d.clienteId,
-                         thumb: e.thumb || null, componentes: e.componentes});
-      feitos++;
+      const lista=await lerServidor("chopeiras");
+      if(lista.some(x=>chaveEtiqueta(x.codigo)===chaveEtiqueta(e.codigo)) ||
+        lista.some(x=>Array.isArray(x.componentes) && x.componentes.some(c=>c?.serie && chaveEtiqueta(c.serie)===chaveEtiqueta(e.codigo))))
+        throw erroConferencia("A etiqueta já consta no servidor ou coincide com série. Confira novamente.");
+      const fotos=prepararFotosImportacao(e.fotos,d.clienteId),ids=fotos.map(([r])=>r.id);
+      const ref=db.collection("chopeiras").doc();
+      const dados={codigo:e.codigo,clienteId:d.clienteId,local:e.local,marca:e.marca,modelo:e.modelo,
+        tipo:e.tipo,torneiras:e.torneiras,compressorMarca:e.compressorMarca,compressorModelo:e.compressorModelo,
+        compressorHp:e.compressorHp,compressorGas:e.compressorGas,compressorAplicacao:e.compressorAplicacao,
+        observacoes:e.observacoes,componentes:e.componentes,provisorio:e.provisorio,
+        thumb:e.thumb||null,fotoId:ids[0]||null,fotos:ids,criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+      await gravarPasso(e.passo,"chopeiras",ref,["codigo","clienteId","fotos"],null,dados,()=>loteCriacao([...fotos,[ref,dados]]));
+      criadasAgora.push({id:ref.id,...dados});feitos++;fotosFeitas+=ids.length;
     }
-
-    /* Acrescentar, nunca substituir: quem já tinha posto uma foto à mão
-       não a perde por importar as do documento. */
-    for(const e of comFotos){
-      const alvo = equipamentoPeloCodigo(e.codigo);
-      if(!alvo) continue;
-      const ids = await guardarFotos(e.fotos, alvo.clienteId || d.clienteId);
-      fotosFeitas += ids.length;
-      const antigas = fotosDa(alvo);
-      const todas = antigas.concat(ids);
-      const mudanca = {fotos: todas, fotoId: todas[0] || null};
-      if(!alvo.thumb && e.thumb) mudanca.thumb = e.thumb;
-      await db.collection("chopeiras").doc(alvo.id).update(mudanca);
-      feitos++;
+    for(const e of [...comFotos,...paraAtualizar]){
+      const alvo=equipamentoPeloCodigo(e.codigo);
+      if(!alvo)throw erroConferencia("Equipamento não encontrado. Confira novamente.");
+      await atualizarMaquina(e,alvo);
     }
-
-    /* Atualizar o que já está cadastrado: só o que está em branco, mais
-       as observações emendadas e os componentes que faltavam. */
-    for(const e of paraAtualizar){
-      const alvo = equipamentoPeloCodigo(e.codigo);
-      if(!alvo || !e.muda) continue;
-      const mudanca = Object.assign({}, e.muda.campos);
-      if(e.muda.observacoes) mudanca.observacoes = e.muda.observacoes;
-      if(e.muda.componentes.length)
-        mudanca.componentes = (alvo.componentes || []).concat(e.muda.componentes);
-      if(e.fotos.length){
-        const ids = await guardarFotos(e.fotos, alvo.clienteId || d.clienteId);
-        fotosFeitas += ids.length;
-        const antigas = fotosDa(alvo);
-        const todas = antigas.concat(ids);
-        mudanca.fotos = todas;
-        mudanca.fotoId = todas[0] || null;
-        if(!alvo.thumb && e.thumb) mudanca.thumb = e.thumb;
-      }
-      await db.collection("chopeiras").doc(alvo.id).update(mudanca);
-      feitos++;
-    }
-
-    /* Os chamados por último: a máquina já existe nesta altura, mesmo a
-       que acabou de ser criada acima. */
     for(const c of chamadosNovos){
-      const maq = equipamentoPeloCodigo(c.chopeiraCodigo) ||
-        criadasAgora.find(x =>
-          String(x.codigo).toLowerCase() === String(c.chopeiraCodigo).toLowerCase());
-      /* Sem máquina não há chamado — mas isto nunca passa calado: a
-         conferência já teria avisado, e se chegou aqui é defeito meu. */
-      if(!maq){ chamadosSemDono.push(c.chopeiraCodigo); continue; }
-
-      const historico = [{status:"aberto", quando:c.quando,
-        quem: EU.nome || EU.email || "Giba",
+      const maq=equipamentoPeloCodigo(c.chopeiraCodigo)||criadasAgora.find(x=>chaveEtiqueta(x.codigo)===chaveEtiqueta(c.chopeiraCodigo));
+      if(!maq)throw erroConferencia("Não achei a máquina do chamado. Confira novamente.");
+      const existentes=await lerServidor("ordens");
+      if(existentes.some(o=>String(o.refImportacao||"").toLowerCase()===c.ref.toLowerCase()))
+        throw erroConferencia("A referência do chamado já consta no servidor. Confira novamente.");
+      const historico=[{status:"aberto",quando:c.quando,quem:EU.nome||EU.email||"Giba",
         nota:"Registo lançado a partir do atendimento, não houve chamado aberto antes."}];
-      if(c.status !== "aberto")
-        historico.push({status:c.status, quando:c.quando,
-          quem: EU.nome || EU.email || "Giba", nota:""});
-
-      const servicos = c.servicos.map(sv => ({
-        quando: sv.quando, quem: EU.nome || EU.email || "Giba",
-        tipo: sv.tipo, detalhe: sv.detalhe, componente: sv.componente
-      }));
-
-      await db.collection("ordens").add({
-        numero: numeroOS(),
-        clienteId: maq.clienteId,
-        chopeiraId: maq.id,
-        chopeiraCodigo: maq.codigo,
-        status: c.status,
-        problemaRelatado: c.problemaRelatado,
-        fotos: [],
-        thumb: maq.thumb || null,
-        historico: historico,
-        agenda: {recolhaPrevista:"", entregaPrevista:""},
-        abertoPor: {uid: EU.uid, nome: EU.nome || "", email: EU.email},
-        /* Registo do que já aconteceu: não acende aviso de não lido para
-           ninguém, nem para o cliente nem para o administrador. */
-        naoLidoAdmin: false,
-        naoLidoCliente: false,
-        servicos: servicos,
-        refImportacao: c.ref,
-        abertoEm: carimbo(c.quando),
-        atualizadoEm: carimbo(c.quando)
-      });
-
-      /* Peça trocada entra também na ficha da máquina, senão ficam duas
-         listas a dizer coisas diferentes sobre o mesmo equipamento. */
-      const trocas = c.servicos.map(sv => sv.componente).filter(Boolean);
-      if(trocas.length){
-        const tinha = (maq.componentes || []).map(x =>
-          (String(x.tipo||"") + "|" + String(x.modelo||"") + "|" + String(x.serie||"")).toLowerCase());
-        const faltam = trocas.filter(x =>
-          tinha.indexOf((String(x.tipo||"") + "|" + String(x.modelo||"") + "|" +
-                         String(x.serie||"")).toLowerCase()) < 0);
-        if(faltam.length)
-          await db.collection("chopeiras").doc(maq.id)
-            .update({componentes: (maq.componentes || []).concat(faltam)});
-      }
+      if(c.status!=="aberto")historico.push({status:c.status,quando:c.quando,quem:EU.nome||EU.email||"Giba",nota:""});
+      const servicos=c.servicos.map(sv=>({quando:sv.quando,quem:EU.nome||EU.email||"Giba",tipo:sv.tipo,detalhe:sv.detalhe,componente:sv.componente}));
+      const ref=db.collection("ordens").doc(),refMaq=db.collection("chopeiras").doc(maq.id);
+      const dados={numero:numeroOS(),clienteId:maq.clienteId,chopeiraId:maq.id,chopeiraCodigo:maq.codigo,status:c.status,
+        problemaRelatado:c.problemaRelatado,fotos:[],thumb:maq.thumb||null,historico,agenda:{recolhaPrevista:"",entregaPrevista:""},
+        abertoPor:{uid:EU.uid,nome:EU.nome||"",email:EU.email},naoLidoAdmin:false,naoLidoCliente:false,servicos,
+        refImportacao:c.ref,abertoEm:carimbo(c.quando),atualizadoEm:carimbo(c.quando)};
+      const trocas=c.servicos.map(sv=>sv.componente).filter(Boolean);
+      await gravarPasso(c.passo,"ordens",ref,["numero","refImportacao","clienteId","chopeiraId"],null,dados,()=>db.runTransaction(async tx=>{
+        const snap=await tx.get(refMaq);conferirVigencia();
+        if(!snap.exists || snap.data().clienteId!==maq.clienteId || chaveEtiqueta(snap.data().codigo)!==chaveEtiqueta(maq.codigo))
+          throw erroConferencia("O vínculo da máquina mudou no servidor.");
+        const componentes=snap.data().componentes||[],chave=x=>[x.tipo||"",x.modelo||"",x.serie||""].join("|").toLowerCase();
+        const vistos=new Set(componentes.map(chave)),faltam=[];
+        for(const x of trocas){if(!vistos.has(chave(x))){faltam.push(x);vistos.add(chave(x));}}
+        tx.set(ref,dados);if(faltam.length)tx.update(refMaq,{componentes:componentes.concat(faltam)});
+      },true));
       chamadosFeitos++;
     }
-
-    // Confere novamente após eventual gravação de equipamento/chamado.
     await conferirPrecosNoServidor();
     for(const p of pecasNovas){
       await conferirPrecosNoServidor([p],assinaturaPrecos([p],catalogoConfirmado));
-      iniciouEscrita=true;
-      await db.collection("pecas").add({
-        codigo: p.codigo, descricao: p.descricao, unidade: p.unidade,
-        precoVenda: p.precoVenda, aplicacao: p.aplicacao, observacoes: p.observacoes,
-        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
-      });
+      const ref=db.collection("pecas").doc();
+      const dados={codigo:p.codigo,descricao:p.descricao,unidade:p.unidade,precoVenda:p.precoVenda,
+        aplicacao:p.aplicacao,observacoes:p.observacoes,criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+      await gravarPasso(p.passo,"pecas",ref,["codigo","descricao","unidade","precoVenda"],null,dados,()=>loteCriacao([[ref,dados]]));
       pecasFeitas++;
     }
-    /* Uma revisão de preço não altera descrição, unidade, código ou
-       observações. A prévia mostra exclusivamente o que muda. */
     for(const p of pecasPreco){
       await conferirPrecosNoServidor([p],assinaturaPrecos([p],catalogoConfirmado));
-      iniciouEscrita=true;
-      await db.collection("pecas").doc(p.id).update({precoVenda:p.precoVenda});
+      const ref=db.collection("pecas").doc(p.id),atual=catalogoConfirmado.find(x=>x.id===p.id);
+      const campos=["codigo","descricao","unidade","precoVenda","observacoes"];
+      const antes=await provaImportacao(atual,campos);
+      await gravarPasso(p.passo,"pecas",ref,campos,atual,{...atual,precoVenda:p.precoVenda},()=>db.runTransaction(async tx=>{
+        const snap=await tx.get(ref);conferirVigencia();
+        if(!snap.exists || await provaImportacao(snap.data(),campos)!==antes)
+          throw erroConferencia("O preço ou identificação mudou. Confira novamente.");
+        conferirVigencia();tx.update(ref,{precoVenda:p.precoVenda});
+      },true));
       pecasFeitas++;
     }
-
-    editando = null;
-    await recarregar();
-    irPara("chopeiras");
-    toast(feitos + " equipamento" + (feitos === 1 ? "" : "s") + ", " +
-          fotosFeitas + " foto" + (fotosFeitas === 1 ? "" : "s") +
-          (chamadosFeitos ? " e " + chamadosFeitos + " chamado" +
-            (chamadosFeitos === 1 ? "" : "s") : "") +
-          (pecasFeitas ? " e " + pecasFeitas + (pecasFeitas === 1 ? " item" : " itens") +
-            " de preço" : "") + " no cadastro.", "ok");
-    if(chamadosSemDono.length)
-      toast("Não achei a máquina de " + chamadosSemDono.length + " chamado(s): " +
-            chamadosSemDono.join(", ") + ". Esses não foram abertos.", "err");
+    conferirVigencia();
+    editando=null;await recarregar();if(chaveCarga()!==conta)return;irPara("chopeiras");
+    toast(feitos+" equipamento(s), "+fotosFeitas+" foto(s), "+chamadosFeitos+" chamado(s) e "+pecasFeitas+" item(ns) de preço confirmados.","ok");
   }catch(err){
-    toast("Parou no " + (feitos + 1) + "º: " + (err.message || err) +
-          (feitos ? " (" + feitos + " já entraram)" : ""), "err");
+    if(!vigente())return;
+    const resumo=feitos+" equipamento(s), "+fotosFeitas+" foto(s), "+chamadosFeitos+" chamado(s), "+pecasFeitas+" preço(s) confirmados.";
+    toast("Importação interrompida. "+(err.message||err)+" "+resumo,"err");
     d.gravando=false;d.lido=null;d.conferencia=null;
     await recarregar();
-    if(editando && editando.dados===d){
+    if(editando===tela && chaveCarga()===conta){
       telaChopeiras();
-      trocarLista("imp_resultado",'<div class="alert red">'+esc(iniciouEscrita ? "Importação interrompida. Confira o que já entrou e considere apenas o que ainda falta, antes de nova conferência." : "Importação bloqueada antes de qualquer gravação. "+(err.message||err)) +'</div>');
+      trocarLista("imp_resultado",'<div class="alert red">'+esc(iniciouEscrita?"Importação interrompida. "+resumo+" Confira o recibo e o mesmo arquivo antes de continuar.":"Importação bloqueada antes de qualquer gravação. "+(err.message||err))+'</div>');
     }
-  }
+  }finally{d.gravando=false;}
 }
 
 if(typeof module !== "undefined" && module.exports){
