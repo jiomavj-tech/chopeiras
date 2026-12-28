@@ -337,7 +337,7 @@ function avisoAcessoLocal(sessao){
   f.hidden=!(sessao&&sessao.estado==="local");
   f.textContent=f.hidden?"":"Acesso em cache: não foi possível consultar a autorização atual. Ao voltar à internet, a conta será conferida.";
   if(!f.hidden){
-    const b=document.createElement("button");b.type="button";b.className="btn sm";b.textContent="Conferir acesso";
+    const b=document.createElement("button");b.type="button";b.className="btn sm";b.textContent="Verificar autorização";
     b.onclick=revalidarSessao;f.append(" ",b);
   }
 }

@@ -1,10 +1,10 @@
 {
   "version": "chopeiras-v68",
   "assets": {
-    "index.html": "249520c17c463067040401e76c553e804b2ed5d288239bbf9d9b720ae5df3a33",
+    "index.html": "db2c05ba459ecc02ebf4ff71bbc2567895e3e954f5198a031905cab904d2bd04",
     "style.css": "03139556fac8693fc544f54daa62b90583c3f6c4b80949cd67bf05037eb51826",
     "nucleo.js": "c2bf6871fd52af55e5ff46848934574528cdf3d3ff653707d3cc4959a249c874",
-    "arranque.js": "7c11c5fb880ae5f96f60fd67fedbe62268df2b054eb25027fc2acd7153977d7b",
+    "arranque.js": "a0b4bbef6fa7aa12b7906129bf5aa74498b372656025f7fa39356681675ad4b9",
     "base.js": "f18daf4f444dfaf8d8eff68f22c916331ceeb8c40d2b41508d724146877f6e1a",
     "clientes.js": "818cb98a7da9553c18a8bf50775013eb1fd51665794bd59fc7df110eb8fc77f4",
     "chopeiras.js": "af535f7bb00b96cff3a42aa1d6e7a45dc8b3801b1c874b852e5b2ee2e6cdd43c",
