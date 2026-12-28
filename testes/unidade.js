@@ -199,6 +199,9 @@ global.componentePreenchido = N.componentePreenchido;
 const IMP = require('../importar.js');
 const ler = (obj, existentes) =>
   IMP.lerListaEquipamentos(typeof obj === 'string' ? obj : JSON.stringify(obj), existentes || []);
+const codNumerico = IMP.lerListaEquipamentos(JSON.stringify({equipamentos:[{codigo:69,marca:"Teste"}]}),[]);
+certo("etiqueta numérica sem aspas é recusada para preservar zeros",codNumerico.problemas.some(e=>e.includes("aspas")));
+
 
 eq('texto que não é JSON é recusado, sem gravar nada',
    ler('isto não é json').equipamentos.length, 0);

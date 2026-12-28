@@ -164,6 +164,13 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
      observacoes:'SEM ETIQUETA. Número provisório.'},
     {codigo:'CH-014', marca:'Beertec'}       /* já existe: não pode duplicar */
   ]});
+  // Código de série não é patrimônio; não cria outra máquina por engano.
+  await pg.evaluate(()=>{const c=CHOPEIRAS.find(x=>x.codigo==='CH-014'); c.__componentesAntes=c.componentes; c.componentes=[{tipo:'Compressor',serie:'SYN-SERIE-1'}];});
+  await pg.fill('#imp_texto', JSON.stringify({equipamentos:[{codigo:'SYN-SERIE-1',marca:'Teste'}]}));
+  await pg.click('button:has-text("Conferir")');
+  ((await pg.textContent('#tela')).includes('coincide com série de componente') && await pg.locator('#btImportarEq').count()===0)
+    ? ok('código coincidente só com série não cria etiqueta nova') : falha('série virou etiqueta');
+  await pg.evaluate(()=>{const c=CHOPEIRAS.find(x=>x.codigo==='CH-014'); c.componentes=c.__componentesAntes; delete c.__componentesAntes;});
   await pg.fill('#imp_texto', lista);
   await pg.click('button:has-text("Conferir")');
   await pg.waitForTimeout(400);
@@ -186,12 +193,33 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
     : falha('botão apareceu sem empresa');
   await pg.selectOption('#imp_cliente', { label: 'Outra Empresa' });
   await pg.waitForTimeout(250);
-  (await pg.locator('#btImportarEq').count()) === 1
-    ? ok('escolher a empresa faz o botão de gravar aparecer')
-    : falha('escolhi a empresa e continuou sem botão');
+  ((await pg.locator('#btImportarEq').count()) === 0 && (await pg.textContent('#tela')).includes('pertence a outra empresa'))
+    ? ok('outra empresa com etiqueta existente é bloqueada')
+    : falha('permitiu destinar lista à empresa errada');
 
   await pg.selectOption('#imp_cliente', { index: 1 });
   await pg.waitForTimeout(250);
+  (await pg.locator('#btImportarEq').count()===1)
+    ? ok('empresa certa refaz conferência e libera gravação') : falha('empresa certa bloqueada');
+  // Editar após conferência invalida o botão, sem escrever nenhum cadastro.
+  await pg.fill('#imp_texto', JSON.stringify({equipamentos:[{codigo:'ALTERADO-TESTE',marca:'X'}]}));
+  (await pg.locator('#btImportarEq').count()===0 && (await pg.textContent('#tela')).includes('Texto alterado'))
+    ? ok('texto modificado invalida prévia imediatamente') : falha('prévia antiga ainda ativa');
+  await pg.evaluate(()=>gravarLista());
+  (await pg.evaluate(()=>Object.keys(window.__LOJA.chopeiras).length)===antes)
+    ? ok('chamada direta de gravar sem nova conferência não escreve') : falha('gravou prévia antiga');
+  await pg.fill('#imp_texto', lista);
+  await pg.click('button:has-text("Conferir")');
+  // Simula mudança no cadastro carregado entre prévia e gravação.
+  await pg.evaluate(()=>CHOPEIRAS.push({id:'duplicada-teste',codigo:'ch-014',clienteId:'c2'}));
+  await pg.click('#btImportarEq');
+  ((await pg.textContent('#tela')).includes('cadastro mudou') && await pg.evaluate(()=>Object.keys(window.__LOJA.chopeiras).length)===antes)
+    ? ok('duplicata surgida após conferência bloqueia todas as escritas') : falha('gravou com cadastro alterado');
+  await pg.click('button:has-text("Conferir")');
+  ((await pg.textContent('#tela')).includes('mais de um cadastro') && await pg.locator('#btImportarEq').count()===0)
+    ? ok('etiqueta duplicada armazenada não escolhe o primeiro cadastro') : falha('duplicata passou na prévia');
+  await pg.evaluate(()=>{CHOPEIRAS=CHOPEIRAS.filter(x=>x.id!=='duplicada-teste');});
+  await pg.click('button:has-text("Conferir")');
   await pg.click('#btImportarEq');
   await pg.waitForTimeout(900);
   const depoisImp = await pg.evaluate(() => Object.values(window.__LOJA.chopeiras));
