@@ -487,6 +487,14 @@ certo("zero explícito é válido",N.calcularOrcamento([{tipo:"servico",descrica
 certo("histórico de aprovação protege",N.orcamentoProtegido({orcamento:{},historico:[{status:"orcamento_aprovado"}]}));
 errado("total divergente impede aprovação",N.orcamentoConferido({...calculoEstrito,total:0.01}));
 certo("total válido",N.orcamentoConferido(calculoEstrito));
+const capaComp={tipo:"Capacitor",marca:"Fictícia",modelo:"A",serie:"001",spec:"",obs:""};
+const capbComp={...capaComp,modelo:"B",serie:"002"};
+eq("múltiplos tipos iguais reordenados não geram mudança",N.mudancasComponentes([capaComp,capbComp],[capbComp,capaComp]),[]);
+eq("multiconjunto de registros iguais não desaparece",N.compararComponentes([capaComp,capaComp],[capaComp]).retirados.length,1);
+eq("mesma série única: revisão de dados",N.compararComponentes([capaComp,capbComp],[{...capaComp,obs:"nota"},capbComp]).atuais.map(x=>x.estado),["revisado","igual"]);
+eq("série diferente não comprova substituição",N.mudancasComponentes([capaComp,capbComp],[{...capaComp,serie:"003"},capbComp]).map(x=>x.natureza),["Registro acrescentado","Registro retirado da ficha"]);
+eq("serial desconhecido não identifica peça",N.compararComponentes([{...capaComp,serie:"s/n"}],[{...capbComp,serie:"s/n"}]).atuais[0].estado,"acrescentado");
+eq("série duplicada não determina revisão",N.compararComponentes([capaComp,{...capbComp,serie:"001"}],[{...capaComp,modelo:"C"},{...capbComp,serie:"001",modelo:"D"}]).atuais.map(x=>x.estado),["acrescentado","acrescentado"]);
 /* ── resultado ────────────────────────────────────────────── */
 console.log('');
 if(falhas.length){

@@ -91,7 +91,63 @@ function componentePreenchido(x){
 
 function resumoComponente(x){
   return [x.marca, x.modelo, x.serie ? "série " + x.serie : "", x.spec]
-    .map(v => (v || "").trim()).filter(Boolean).join(" · ") || "—";
+    .map(v => String(v??"").trim()).filter(Boolean).join(" · ") || "—";
+}
+
+/* Comparação de registros, não afirmação de troca física. A primeira
+   ocorrência de um tipo não identifica uma peça quando há várias. */
+const CAMPOS_REGISTRO_COMPONENTE=["tipo","marca","modelo","serie","spec","obs"];
+function chaveComponente(c,campos=CAMPOS_REGISTRO_COMPONENTE){
+  return JSON.stringify(campos.map(k=>String(c?.[k]??"").trim()));
+}
+function resumoRegistroComponente(c){
+  if(!c)return "";
+  const resumo=resumoComponente(c),obs=String(c.obs??"").trim();
+  return resumo+(obs?" · Obs: "+obs:"");
+}
+function compararComponentes(anteriores,atuais){
+  const antes=(Array.isArray(anteriores)?anteriores:[]).filter(Boolean);
+  const depois=(Array.isArray(atuais)?atuais:[]).filter(Boolean);
+  const usados=new Set(),pares=depois.map(n=>({novo:n,antes:null,estado:"acrescentado"}));
+  const casar=(i,j,estado)=>{usados.add(j);pares[i].antes=antes[j];pares[i].estado=estado;};
+  // Igualdade exata é multiconjunto: duas linhas iguais contam duas vezes.
+  pares.forEach((p,i)=>{
+    const j=antes.findIndex((x,j)=>!usados.has(j)&&chaveComponente(x)===chaveComponente(p.novo));
+    if(j>=0)casar(i,j,"igual");
+  });
+  // Identificação técnica igual (inclusive série, se informada).
+  const tecnicos=CAMPOS_REGISTRO_COMPONENTE.filter(k=>k!=="obs");
+  pares.forEach((p,i)=>{
+    if(p.antes)return;
+    const chave=chaveComponente(p.novo,tecnicos);
+    const js=antes.map((x,j)=>({x,j})).filter(({x,j})=>!usados.has(j)&&chaveComponente(x,tecnicos)===chave);
+    const ns=pares.filter(q=>!q.antes&&chaveComponente(q.novo,tecnicos)===chave);
+    if(js.length===1 && ns.length===1)casar(i,js[0].j,"revisado");
+  });
+  // Série declarada, única dos dois lados, permite comparar dados
+  // do mesmo registro sem alegar que houve substituição física.
+  const serie=x=>String(x?.serie??"").trim();
+  pares.forEach((p,i)=>{
+    const serial=serie(p.novo);
+    if(p.antes || estadoInformacao(serial)!=="informado" || /^(?:s\/?n|sem n[uú]mero|sem s[eé]rie)$/i.test(serial))return;
+    const coincide=x=>String(x.tipo||"")===String(p.novo.tipo||"")&&serie(x)===serie(p.novo);
+    const js=antes.map((x,j)=>({x,j})).filter(({x,j})=>!usados.has(j)&&coincide(x));
+    const ns=pares.filter(q=>!q.antes&&coincide(q.novo));
+    if(js.length===1 && ns.length===1 && antes.filter(coincide).length===1 && depois.filter(coincide).length===1)
+      casar(i,js[0].j,"revisado");
+  });
+  // Sem correspondência inequívoca, nem mesmo tipo único prova troca.
+  return {atuais:pares,retirados:antes.filter((_,j)=>!usados.has(j))};
+}
+function mudancasComponentes(anteriores,atuais){
+  const c=compararComponentes(anteriores,atuais);
+  return [
+    ...c.atuais.filter(x=>x.estado!=="igual").map(x=>({tipo:x.novo.tipo,
+      natureza:x.estado==="revisado"?"Dados do registro revistos":"Registro acrescentado",
+      antes:x.antes?resumoRegistroComponente(x.antes):"(não constava)",
+      depois:resumoRegistroComponente(x.novo)})),
+    ...c.retirados.map(x=>({tipo:x.tipo,natureza:"Registro retirado da ficha",antes:resumoRegistroComponente(x),depois:"(não consta na ficha atual)"}))
+  ];
 }
 
 function acharPorTipo(lista, tipo){
@@ -495,6 +551,7 @@ if(typeof module !== "undefined" && module.exports){
     componentePreenchido,
     resumoComponente,
     acharPorTipo,
+    chaveComponente,resumoRegistroComponente,compararComponentes,mudancasComponentes,
     STATUS,
     ABERTOS,
     status,

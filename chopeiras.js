@@ -199,11 +199,13 @@ const CAMPOS_COMPONENTE = [
 /* Só o que a pessoa preencheu conta como componente. */
 
 
-/* Duas fichas são a mesma peça se o tipo bate. */
+/* O mesmo tipo pode representar vários componentes; comparar sem inferir troca física. */
 
 function editarComponentes(id){
   const c = CHOPEIRAS.find(x => x.id === id);
-  if(!c) return;
+  if(!c || !EU.admin) return;
+  if((c.componentes!=null && !Array.isArray(c.componentes)) || (c.trocas!=null && !Array.isArray(c.trocas)))
+    return toast("A ficha antiga precisa de conferência manual. Nenhum dado será substituído.","err");
   const itens = (c.componentes || []).map(x => Object.assign(componenteVazio(), x));
   if(!itens.length) itens.push(componenteVazio());
   editando = {tipo:"componentes", id:id, dados:JSON.parse(JSON.stringify(c)), itens:itens};
@@ -212,28 +214,27 @@ function editarComponentes(id){
 
 function formComponentes(){
   const c = editando.dados;
-  const jaTemFicha = !!(c.fichaOriginal && (c.fichaOriginal.itens || []).length);
+  const jaTemFicha = !!c.fichaOriginal;
 
   $("tela").innerHTML =
     '<div class="card">' +
       '<div class="brand" style="letter-spacing:2px">Ficha técnica</div>' +
       '<h2 class="mono" style="font-size:20px">' + esc(c.codigo || "sem número") + '</h2>' +
+      '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
       '<div class="muted">' +
         (jaTemFicha
-          ? 'A ficha original já está congelada. O que você mudar aqui entra como ' +
-            '<b>troca</b>, com data — a original continua guardada para comparação.'
-          : 'Esta é a primeira ficha desta máquina. Ao salvar, ela fica guardada como ' +
-            '<b>ficha original</b>: é o retrato de como a chopeira chegou.') +
+          ? 'A ficha original fica preservada. Alterações de registro não comprovam troca física.'
+          : 'O primeiro registro disponível fica guardado como referência original; não prova configuração de fábrica.') +
       '</div>' +
       '<div id="listaComp"></div>' +
       '<div class="btns">' +
         '<button class="btn" onclick="addComponente()">+ Componente</button>' +
       '</div>' +
       '<h3>Chamado (opcional)</h3>' +
-      '<label>Ligar estas trocas a um chamado</label>' +
+      '<label>Ligar a revisão da ficha a um chamado</label>' +
       '<select id="comp_ordem">' +
         '<option value="">— nenhum —</option>' +
-        ORDENS.filter(o => o.chopeiraId === c.id).map(o =>
+        ORDENS.filter(o => o.chopeiraId === c.id && o.clienteId===c.clienteId).map(o =>
           '<option value="' + esc(o.id) + '">' + esc((o.numero || o.id.slice(0,5)) + " · " +
             (status(o.status) || {}).rot) + '</option>').join("") +
       '</select>' +
@@ -255,7 +256,7 @@ function desenharComponentes(){
       '<label>Componente</label>' +
       '<select onchange="mudarComponente(' + i + ',\'tipo\',this.value)">' +
         '<option value="">— escolha —</option>' +
-        TIPOS_COMPONENTE.map(t => '<option value="' + esc(t) + '"' +
+        (x.tipo && !TIPOS_COMPONENTE.includes(x.tipo)?[...TIPOS_COMPONENTE,x.tipo]:TIPOS_COMPONENTE).map(t => '<option value="' + esc(t) + '"' +
           (x.tipo === t ? " selected" : "") + '>' + esc(t) + '</option>').join("") +
       '</select>' +
       '<div class="lin">' +
@@ -276,83 +277,100 @@ function desenharComponentes(){
 }
 
 function addComponente(){
+  if(editando.gravando)return;
   editando.itens.push(componenteVazio());
   desenharComponentes();
   window.scrollTo(0, document.body.scrollHeight);
 }
 function mudarComponente(i, campo, v){
-  if(editando.itens[i]) editando.itens[i][campo] = v;
+  if(!editando.gravando && editando.itens[i]) editando.itens[i][campo] = v;
 }
 function tirarComponente(i){
+  if(editando.gravando)return;
   editando.itens.splice(i, 1);
   if(!editando.itens.length) editando.itens.push(componenteVazio());
   desenharComponentes();
 }
 
 async function salvarComponentes(){
-  const c = editando.dados;
-  const novos = editando.itens.filter(componentePreenchido)
-    .map(x => ({tipo:(x.tipo||"").trim(), marca:(x.marca||"").trim(),
-                modelo:(x.modelo||"").trim(), serie:(x.serie||"").trim(),
-                spec:(x.spec||"").trim(), obs:(x.obs||"").trim()}));
-
-  const semTipo = novos.find(x => !x.tipo);
-  if(semTipo) return toast("Escolha o componente em cada linha preenchida.", "err");
-
-  const antigos = c.componentes || [];
-  const ordemId = ($("comp_ordem") || {}).value || "";
-  const agora = new Date().toISOString();
-
-  /* O que mudou de uma ficha para a outra vira troca registada. */
-  const trocas = [];
-  novos.forEach(n => {
-    const a = acharPorTipo(antigos, n.tipo);
-    const de = a ? resumoComponente(a) : "";
-    const para = resumoComponente(n);
-    if(de !== para){
-      trocas.push({quando:agora, quem:EU.nome || EU.email || "Giba", ordemId:ordemId,
-                   tipo:n.tipo, antes:de || "(não constava)", depois:para});
-    }
-  });
-  antigos.forEach(a => {
-    if(!acharPorTipo(novos, a.tipo)){
-      trocas.push({quando:agora, quem:EU.nome || EU.email || "Giba", ordemId:ordemId,
-                   tipo:a.tipo, antes:resumoComponente(a), depois:"(retirado)"});
-    }
-  });
-
-  const mudanca = {componentes: novos};
-
-  /* A ficha original congela na primeira vez, e só nela. */
-  if(!(c.fichaOriginal && (c.fichaOriginal.itens || []).length) && novos.length){
-    mudanca.fichaOriginal = {quando:agora, quem:EU.nome || EU.email || "Giba", itens:novos};
-  } else if(trocas.length){
-    mudanca.trocas = (c.trocas || []).concat(trocas);
-  }
-
-  $("btComp").disabled = true;
+  if(!EU.admin || editando?.tipo!=="componentes" || editando.gravando || conferindoEnvioFicha)return;
+  const tela=editando,c=tela.dados,conta=chaveCarga(),chave=chaveEnvioFicha();
+  const vigente=()=>editando===tela && chaveCarga()===conta;
+  if(lerEnvioFicha(chave))return toast("Confira a edição anterior antes de repetir.","err");
+  if(!navigator.onLine && !window.__demoLoja)return toast("Sem internet. Preserve a ficha até a conexão voltar.","err");
+  const conhecidos=CAMPOS_COMPONENTE.map(([k])=>k);
+  const novos=tela.itens.map(x=>({...x,...Object.fromEntries(conhecidos.map(k=>[k,String(x[k]??"").trim()]))}))
+    .filter(x=>componentePreenchido(x)||Object.keys(x).some(k=>!conhecidos.includes(k)));
+  if(novos.some(x=>!x.tipo))return toast("Escolha o componente em cada linha preenchida.","err");
+  const ordemId=$("comp_ordem")?.value||"";
+  if(ordemId && !ORDENS.some(o=>o.id===ordemId && o.chopeiraId===c.id && o.clienteId===c.clienteId))
+    return toast("O chamado selecionado não corresponde ao equipamento e empresa.","err");
+  const antigos=Array.isArray(c.componentes)?c.componentes:[];
+  const quando=new Date().toISOString(),quem=EU.nome||EU.email||"Giba";
+  const revisoes=mudancasComponentes(antigos,novos).map(x=>({...x,quando,quem,ordemId}));
+  const mudanca={componentes:novos};
+  const temOriginal=!!c.fichaOriginal;
+  // Se já havia ficha por importação, preserva o registro anterior antes
+  // da primeira edição, e não inventa que era a configuração de fábrica.
+  if(!temOriginal && (antigos.length || novos.length))
+    mudanca.fichaOriginal={quando,quem,itens:antigos.length?antigos:novos};
+  if(revisoes.length && (temOriginal || antigos.length || c.trocas?.length))
+    mudanca.trocas=(Array.isArray(c.trocas)?c.trocas:[]).concat(revisoes);
+  const campos=Object.keys(mudanca).sort();
+  const conferencia=["codigo","clienteId","componentes","fichaOriginal","trocas"];
+  tela.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")];
+  controles.forEach(x=>x.disabled=true);
+  let recibo=null;
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
   try{
-    await db.collection("chopeiras").doc(editando.id).update(mudanca);
-    Object.assign(c, mudanca);
-    const naLista = CHOPEIRAS.find(x => x.id === editando.id);
-    if(naLista) Object.assign(naLista, mudanca);
-    verChopeiraId(editando.id);
-    toast(mudanca.fichaOriginal ? "Ficha original guardada."
-          : (trocas.length ? trocas.length + " troca" + (trocas.length===1?"":"s") + " registada" +
-             (trocas.length===1?"":"s") + "." : "Ficha salva."), "ok");
-  }catch(e){
-    toast("Não deu para salvar: " + (e.message || e), "err");
-    const b = $("btComp"); if(b) b.disabled = false;
-  }
+    const ref=db.collection("chopeiras").doc(c.id),base=await provaImportacao(c,conferencia);
+    const snap=await ref.get({source:"server"});
+    if(!vigente())return;
+    if(!snap.exists || (snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites)) ||
+      await provaImportacao(snap.data(),conferencia)!==base)
+      throw erro("A ficha mudou no servidor. Atualize antes de salvar.");
+    const atual=snap.data();
+    const antes=await provaImportacao(atual,campos),depois=await provaImportacao({...atual,...mudanca},campos);
+    if(!vigente())return;
+    if(antes===depois){toast("Nenhuma alteração de cadastro.","ok");controles.forEach(x=>x.disabled=false);return;}
+    recibo={id:ref.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar o recibo. Nenhuma gravação iniciada.");}
+    await db.runTransaction(async tx=>{
+      const s=await tx.get(ref);
+      // Toda leitura ocorre antes da escrita na transação.
+      if(ordemId){
+        const os=await tx.get(db.collection("ordens").doc(ordemId));
+        if(!os.exists || os.data().chopeiraId!==c.id || os.data().clienteId!==c.clienteId)
+          throw erro("O chamado mudou de vínculo. Confira novamente.");
+      }
+      if(!vigente() || !s.exists || await provaImportacao(s.data(),conferencia)!==base)
+        throw erro("Ficha técnica ou histórico mudou durante a edição. Confira novamente.");
+      if(!vigente())throw erro("Conta ou tela mudou durante o envio.");
+      tx.update(ref,mudanca);
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
+    await recarregar();
+    if(vigente()){verChopeiraId(c.id);toast(mudanca.fichaOriginal?"Referência original guardada.": "Ficha técnica confirmada. Histórico preservado.","ok");}
+  }catch(err){
+    if(recibo && ["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))
+      retirarEnvioFicha(chave,recibo.id);
+    if(vigente()){
+      toast((lerEnvioFicha(chave)?"Edição sem confirmação. Confira o recibo antes de repetir. ":"Não deu para salvar: ")+(err.message||err),"err");
+      controles.forEach(x=>x.disabled=false);
+      if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();
+    }
+  }finally{tela.gravando=false;}
 }
 
 /* O bloco que aparece na ficha da chopeira. */
 function blocoFicha(c){
-  const atuais = c.componentes || [];
-  const orig = (c.fichaOriginal && c.fichaOriginal.itens) || [];
-  const trocas = c.trocas || [];
+  const atuais=Array.isArray(c.componentes)?c.componentes:[];
+  const orig=Array.isArray(c.fichaOriginal?.itens)?c.fichaOriginal.itens:[];
+  const trocas=Array.isArray(c.trocas)?c.trocas:[];
 
-  if(!atuais.length && !orig.length){
+  if(!atuais.length && !orig.length && !trocas.length){
     return '<h3>Ficha técnica</h3>' +
       '<div class="muted">Ainda sem componentes registados. É aqui que entra o que a ' +
         'máquina tem — compressor, pressostato, capacitores, número de série.</div>' +
@@ -360,39 +378,30 @@ function blocoFicha(c){
         esc(c.id) + '\')">Registrar componentes</button></div>' : '');
   }
 
-  const linhas = atuais.map(x => {
-    const o = acharPorTipo(orig, x.tipo);
-    const mudou = o && resumoComponente(o) !== resumoComponente(x);
-    return '<div class="itemOrc">' +
-      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">' +
-        '<b>' + esc(x.tipo) + '</b>' +
-        (mudou ? '<span class="pill pend">trocado</span>'
-               : (o ? '<span class="pill ok">original</span>' : '<span class="pill">acrescentado</span>')) +
-      '</div>' +
-      '<div style="margin-top:3px">' + esc(resumoComponente(x)) + '</div>' +
-      (mudou ? '<div class="esc">era: ' + esc(resumoComponente(o)) + '</div>' : '') +
-      (x.obs ? '<div class="esc">' + esc(x.obs) + '</div>' : '') +
-    '</div>';
+  const comparacao=compararComponentes(orig,atuais);
+  const linhas=comparacao.atuais.map(({novo:x,antes:o,estado})=>{
+    const rot=!c.fichaOriginal?"sem referência":estado==="igual"?"registro igual":estado==="revisado"?"dados revistos":"novo registro";
+    return '<div class="itemOrc"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">'+
+      '<b>'+esc(x.tipo)+'</b><span class="pill '+(estado==="revisado"?"pend":estado==="igual"?"ok":"")+'">'+esc(rot)+'</span></div>'+
+      '<div style="margin-top:3px">'+esc(resumoComponente(x))+'</div>'+
+      (estado==="revisado"?'<div class="esc">Registro anterior: '+esc(resumoRegistroComponente(o))+'</div>':'')+
+      (x.obs?'<div class="esc">'+esc(x.obs)+'</div>':'')+'</div>';
   }).join("");
-
-  const sumiram = orig.filter(o => !acharPorTipo(atuais, o.tipo)).map(o =>
-    '<div class="itemOrc">' +
-      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">' +
-        '<b>' + esc(o.tipo) + '</b><span class="pill dg">retirado</span></div>' +
-      '<div class="esc">era: ' + esc(resumoComponente(o)) + '</div>' +
-    '</div>').join("");
+  const sumiram=comparacao.retirados.map(o=>'<div class="itemOrc"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">'+
+    '<b>'+esc(o.tipo)+'</b><span class="pill dg">não consta</span></div><div class="esc">Registro anterior: '+esc(resumoRegistroComponente(o))+'</div></div>').join("");
 
   return '<h3>Ficha técnica</h3>' +
     (c.fichaOriginal ? '<div class="esc">Ficha original de ' +
       esc(dataCurta(String(c.fichaOriginal.quando).slice(0,10))) + '.</div>' : '') +
-    linhas + sumiram +
+    '<div class="esc">Comparação de registros; não comprova substituição ou retirada física.</div>' + linhas + sumiram +
     (EU.admin ? '<div class="btns"><button class="btn" onclick="editarComponentes(\'' +
       esc(c.id) + '\')">Editar ficha</button></div>' : '') +
     (trocas.length ?
-      '<h3>Trocas</h3>' + trocas.slice().reverse().map(t =>
+      '<h3>Histórico de componentes</h3>' + trocas.slice().reverse().map(t =>
         '<div class="itemOrc">' +
           '<div class="esc">' + esc(dataCurta(String(t.quando).slice(0,10))) + ' · ' + esc(t.quem) + '</div>' +
           '<b>' + esc(t.tipo) + '</b>' +
+          (t.natureza?'<div class="esc">'+esc(t.natureza)+'</div>':'') +
           '<div style="font-size:13px">' + esc(t.antes) + ' → <b>' + esc(t.depois) + '</b></div>' +
         '</div>').join("")
       : "");
