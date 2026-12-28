@@ -20,6 +20,8 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
       decisaoCliente:{valor:'aprovado'},orcamento:{itens:[{...pecas[0],tipo:'peca'}],totalPecas:12.34,totalServico:0,total:12.34},
       laudo:{numero:'LAUDO-LEGADO',emitidoEm:'2026-01-01T12:00:00Z',tecnico:'Técnico fictício',problemaConstatado:'Texto antigo',componentes:[],servicoExecutado:'Serviço antigo',recomendacoes:'',pecas},
       fotoTesteAlternativa:b}};
+    const o=__LOJA.ordens.o1;
+    o.laudo.contexto=contextoLaudo(o,__LOJA.clientes.c1,__LOJA.chopeiras.h1);
     __salvarLoja();
   });
   await pg.reload();await pg.waitForSelector('#nav button');
@@ -81,7 +83,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>irPara('chamados'));
   await pg.locator('button:has-text("Conferir edição anterior")').click();await pg.waitForFunction(()=>lerEnvioFicha()===null);
   await abrir();
-  assert.equal(await pg.locator('#btPdfRev0').count(),0,'legado anterior não recria PDF com contexto atual');
+  assert.equal(await pg.locator('#btPdfRev0').count(),1,'histórico com número e contexto comprovados conserva PDF');
   await pg.evaluate(()=>{
     window.__laudoPdf=null;window.__escreverOriginal=escreverPDF;
     escreverPDF=(p,imagens,dados)=>{__laudoPdf={nome:dados.cliente.nome,rev:dados.revisao,ids:Object.keys(imagens)};return __escreverOriginal(p,imagens,dados);};

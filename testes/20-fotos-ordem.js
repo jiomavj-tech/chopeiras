@@ -7,7 +7,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.addInitScript(fs.readFileSync(__dirname+'/firestore-de-mentira.js','utf8'));
   await pg.route(/gstatic\.com|googleapis\.com|accounts\.google\.com|\/sw\.js(\?|$)/,r=>r.abort());
   await pg.goto(process.env.URL_TESTE);await pg.waitForSelector('#nav button');
-  await pg.evaluate(()=>{
+  await pg.evaluate(async()=>{
     const jpeg=cor=>{const c=document.createElement('canvas');c.width=16;c.height=16;const ctx=c.getContext('2d');ctx.fillStyle=cor;ctx.fillRect(0,0,16,16);return c.toDataURL('image/jpeg');};
     const a=jpeg('red'),bb=jpeg('blue'),c=jpeg('green');
     __LOJA.clientes={c1:{nomeFantasia:'Empresa A'},c2:{nomeFantasia:'Empresa B'}};
@@ -18,7 +18,13 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
       oA:{numero:'OS-A',clienteId:'c1',chopeiraId:'h1',chopeiraCodigo:'TESTE-A',status:'concluido',historico:[],agenda:{},fotos:['fA'],laudo},
       oB:{numero:'OS-B',clienteId:'c2',chopeiraId:'h2',chopeiraCodigo:'TESTE-B',status:'concluido',historico:[],agenda:{},fotos:['fB','fC','semDono','url','ausente'],laudo},
       oF:{numero:'OS-FORA',clienteId:'c2',chopeiraId:'h1',chopeiraCodigo:'TESTE-A',status:'aberto',historico:[],agenda:{}}
-    };__salvarLoja();
+    };
+    for(const id of ['oA','oB']){
+      const o=__LOJA.ordens[id],provas=[];
+      for(const f of o.fotos)provas.push({id:f,sha:__LOJA.fotos[f]?.dataUrl?await hashImportacao(__LOJA.fotos[f].dataUrl):null});
+      o.laudo={...laudo,contexto:contextoLaudo(o,__LOJA.clientes[o.clienteId],__LOJA.chopeiras[o.chopeiraId],provas)};
+    }
+    __salvarLoja();
   });
   await pg.reload();await pg.waitForSelector('#nav button');
   await pg.evaluate(()=>{
