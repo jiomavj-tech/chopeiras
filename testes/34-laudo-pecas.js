@@ -43,7 +43,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.locator('#btPdfRev0').waitFor({state:'attached'});
   await pg.locator('details').filter({has:pg.locator('#btPdfRev0')}).locator('summary').click();
   assert.equal(await pg.evaluate(()=>JSON.stringify(__LOJA.ordens.o1.laudosAnteriores[0])),legado);
-  const l=await pg.evaluate(()=>__LOJA.ordens.o1.laudo);assert.equal(l.criterioPecas,2);
+  const l=await pg.evaluate(()=>__LOJA.ordens.o1.laudo);assert.equal(l.criterioPecas,2);assert.equal(l.versaoVinculo,1);assert.equal(l.contexto.ordemId,'o1');
   assert.equal(l.pecas.length,1);assert.equal(l.pecas[0].qtd,1);assert.equal(l.contexto.pecasOrcadas[0].qtd,2);
   assert.equal(l.contexto.pecasOrcadas[0].valorUnit,17.5);
   assert.equal(l.contexto.servicos[1].substituicao.anterior.obs,'Observação anterior');
