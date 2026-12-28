@@ -1,0 +1,50 @@
+const assert=require('node:assert/strict');
+const fs=require('fs');
+const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
+ try{
+  const pg=await b.newPage({viewport:{width:390,height:844}});
+  pg.on('dialog',d=>d.accept());
+  await pg.addInitScript(fs.readFileSync(__dirname+'/firestore-de-mentira.js','utf8'));
+  await pg.route(/gstatic\.com|googleapis\.com|accounts\.google\.com|\/sw\.js(\?|$)/,r=>r.abort());
+  await pg.goto(process.env.URL_TESTE);await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{
+    __LOJA.clientes={c1:{nomeFantasia:'Cliente fictício',tipoPessoa:'juridica',emailsAutorizados:['fixture@example.invalid']},c2:{nomeFantasia:'Outra',emailsAutorizados:['outra@example.invalid']}};
+    __LOJA.usuarios.u2={email:'fixture@example.invalid',nome:'Cliente fictício',papel:'cliente',ativo:true,clienteId:'c1'};
+    __LOJA.convites={'fixture@example.invalid':{clienteId:'c1',marca:'preservar'},'outra@example.invalid':{clienteId:'c2'}};
+    __salvarLoja();
+  });
+  await pg.reload();await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{irPara('clientes');editarCliente('c1');});
+  await pg.fill('#f_cidade','Cidade fictícia');await pg.fill('#f_email_novo','nova@example.invalid');
+  await pg.click('#f_emails_lista button:has-text("Liberar")');
+  const base=await pg.evaluate(()=>JSON.stringify({c:__LOJA.clientes,v:__LOJA.convites,u:__LOJA.usuarios.u2}));
+  await pg.evaluate(()=>__modoLote='rejeitar');
+  await pg.click('#btSalvar');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('falha sintética'));
+  assert.equal(await pg.evaluate(()=>JSON.stringify({c:__LOJA.clientes,v:__LOJA.convites,u:__LOJA.usuarios.u2})),base);
+  await pg.evaluate(()=>__modoLote='resposta-perdida');
+  await pg.click('#btSalvar');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('sem confirmação'));
+  assert.equal(await pg.evaluate(()=>__LOJA.clientes.c1.cidade),'Cidade fictícia');
+  assert.equal(await pg.evaluate(()=>__LOJA.convites['nova@example.invalid'].clienteId),'c1');
+  assert.equal(await pg.evaluate(()=>__LOJA.convites['fixture@example.invalid'].marca),'preservar');
+  await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>irPara('clientes'));
+  await pg.click('button:has-text("Conferir edição anterior")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('confirmada'));
+  await pg.evaluate(()=>editarCliente('c1'));
+  await pg.fill('#f_email_novo','outra@example.invalid');await pg.click('#f_emails_lista button:has-text("Liberar")');
+  assert((await pg.textContent('#toast')).includes('outra empresa'));
+  await pg.fill('#f_cidade','Tentativa');await pg.evaluate(()=>{__LOJA.clientes.c1.cidade='Atualização concorrente';__salvarLoja();});
+  await pg.click('#btSalvar');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('mudou'));
+  assert.equal(await pg.evaluate(()=>__LOJA.clientes.c1.cidade),'Atualização concorrente');
+  await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>{irPara('clientes');editarCliente('c1');});
+  await pg.locator('button[onclick="removerEmail(0)"]').click();
+  await pg.click('#btSalvar');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('confirmados pelo servidor'));
+  assert.equal(await pg.evaluate(()=>__LOJA.convites['fixture@example.invalid']),undefined);
+  assert.equal(await pg.evaluate(()=>__LOJA.usuarios.u2.ativo),true);
+  assert.equal(await pg.evaluate(()=>__LOJA.usuarios.u2.clienteId),'c1');
+  assert.equal(await pg.evaluate(()=>__LOJA.convites['outra@example.invalid'].clienteId),'c2');
+  assert(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('Cadastro confirmado: transação, falha, ACK perdido, convite inalterado, colisão, concorrência e conta ativa preservada.');
+ }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exit(1);});
