@@ -32,23 +32,43 @@ const SERVICOS_TIPOS = [
 ];
 
 function montarServico(){
-  editando.modo = "servico";
-  editando.servico = {tipo:"", detalhe:"", comp: componenteVazio()};
+  if(!EU.admin || lerEnvioFicha())return toast("Confira a edição anterior antes de registrar outro serviço.","err");
+  editando.modo="servico";
+  editando.servico={tipo:"",detalhe:"",comp:componenteVazio(),alvo:null,confirmada:false};
   verOrdem();
 }
-
+function maquinaDoServico(o){return CHOPEIRAS.find(x=>x.id===o.chopeiraId && x.clienteId===o.clienteId)||null;}
 function mudarTipoServico(v){
-  editando.servico.tipo = v;
+  if(editando.servico.gravando)return;
+  editando.servico.tipo=v;editando.servico.alvo=null;editando.servico.confirmada=false;verOrdem();
+}
+function mudarServico(campo,v){if(!editando.servico.gravando)editando.servico[campo]=v;}
+function mudarCompServico(campo,v){
+  const s=editando.servico;if(s.gravando)return;
+  s.comp[campo]=v;s.confirmada=false;
+  if($("confTrocaServico"))$("confTrocaServico").checked=false;
+  if(campo==="tipo")s.alvo=null;
+}
+function escolherAlvoServico(v){
+  const s=editando.servico;if(s.gravando)return;
+  s.alvo=null;s.confirmada=false;
+  const c=maquinaDoServico(editando.dados);
+  if(v==="novo" && c)s.alvo={modo:"acrescentar"};
+  else if(v!=="" && c && /^\d+$/.test(v)){
+    const i=Number(v),x=c.componentes?.[i];
+    if(x && x.tipo===s.comp.tipo)s.alvo={modo:"substituir",indice:i,registro:JSON.stringify(canonImportacao(x))};
+  }
   verOrdem();
 }
-function mudarServico(campo, v){ editando.servico[campo] = v; }
-function mudarCompServico(campo, v){ editando.servico.comp[campo] = v; }
+function opcoesComponenteServico(c,tipo){
+  return (Array.isArray(c?.componentes)?c.componentes:[]).map((registro,indice)=>({registro,indice})).filter(x=>x.registro?.tipo===tipo);
+}
 
 function formServico(){
   const s = editando.servico;
   const ehTroca = s.tipo === "Troca de peça";
-  const c = CHOPEIRAS.find(x => x.id === editando.dados.chopeiraId);
-  const atual = ehTroca && s.comp.tipo ? acharPorTipo(c && c.componentes, s.comp.tipo) : null;
+  const c=maquinaDoServico(editando.dados),opcoes=opcoesComponenteServico(c,s.comp.tipo);
+  const tipos=[...new Set([...TIPOS_COMPONENTE,...(Array.isArray(c?.componentes)?c.componentes.map(x=>x?.tipo).filter(Boolean):[])])];
 
   return '<h3>Registrar serviço</h3>' +
     '<label>O que foi feito</label>' +
@@ -62,10 +82,16 @@ function formServico(){
       '<label>Qual componente</label>' +
       '<select onchange="mudarCompServico(\'tipo\',this.value);verOrdem()">' +
         '<option value="">— escolha —</option>' +
-        TIPOS_COMPONENTE.map(t => '<option value="' + esc(t) + '"' +
+        tipos.map(t => '<option value="' + esc(t) + '"' +
           (s.comp.tipo === t ? " selected" : "") + '>' + esc(t) + '</option>').join("") +
       '</select>' +
-      (atual ? '<div class="esc">Estava: ' + esc(resumoComponente(atual)) + '</div>' : '') +
+      (!c?'<div class="alert red">A OS não possui vínculo válido com equipamento desta empresa. Confira antes de registrar a troca.</div>':'')+
+      (c && s.comp.tipo?'<label for="alvoServico">Registro anterior a substituir</label><select id="alvoServico" onchange="escolherAlvoServico(this.value)">'+
+        '<option value="">— escolha explicitamente —</option>'+
+        opcoes.map(({registro,indice})=>'<option value="'+indice+'"'+(s.alvo?.modo==="substituir" && s.alvo.indice===indice?' selected':'')+'>'+
+          'Linha '+(indice+1)+' · '+esc(resumoRegistroComponente(registro))+'</option>').join("")+
+        '<option value="novo"'+(s.alvo?.modo==="acrescentar"?' selected':'')+'>Anterior não identificada: acrescentar sem retirar registro</option></select>'+
+        '<div class="esc">Só a linha selecionada será substituída. Linhas com dados iguais não identificam fisicamente uma peça.</div>':'')+
       '<div class="lin">' +
         '<div><label>Marca (peça nova)</label><input value="' + esc(s.comp.marca) +
           '" oninput="mudarCompServico(\'marca\',this.value)"></div>' +
@@ -86,79 +112,107 @@ function formServico(){
                   : "Pressostato ajustado para cortar a 0,9 bar…") + '">' +
       esc(s.detalhe) + '</textarea>' +
 
+    (ehTroca?'<label style="display:flex;align-items:flex-start;gap:8px"><input id="confTrocaServico" type="checkbox" style="width:auto;margin-top:3px" onchange="editando.servico.confirmada=this.checked"'+(s.confirmada?' checked':'')+'>Confirmo que a troca foi realizada e conferi o registro selecionado (ou a ausência de identificação).</label>':'') +
     '<div class="btns">' +
       '<button class="btn pri" id="btServico" onclick="salvarServico()">Registrar</button>' +
       '<button class="btn" onclick="editando.modo=null;verOrdem()">Cancelar</button>' +
     '</div>' +
     '<div class="esc">' +
-      (ehTroca ? 'A troca também entra na ficha da chopeira: a peça nova passa a ser a ' +
-                 'atual e a antiga vai para o histórico.'
+      (ehTroca ? 'A troca declarada também fica na ficha. Os demais componentes e o histórico original permanecem preservados.'
                : 'Fica no chamado e o cliente vê o que foi feito.') +
     '</div>';
 }
 
 async function salvarServico(){
-  const o = editando.dados;
-  const s = editando.servico;
-
-  if(!s.tipo) return toast("Escolha o que foi feito.", "err");
-  const ehTroca = s.tipo === "Troca de peça";
-  if(ehTroca && !s.comp.tipo) return toast("Escolha qual componente foi trocado.", "err");
-  if(ehTroca && !componentePreenchido(s.comp)){
-    return toast("Diga ao menos marca ou modelo da peça nova.", "err");
+  if(!EU.admin || editando?.modo!=="servico" || editando.servico.gravando || conferindoEnvioFicha)return;
+  const tela=editando,o=tela.dados,s=tela.servico,conta=chaveCarga(),chave=chaveEnvioFicha();
+  const vigente=()=>editando===tela && chaveCarga()===conta;
+  if(lerEnvioFicha(chave))return toast("Confira a edição anterior antes de registrar novamente.","err");
+  if(!navigator.onLine && !window.__demoLoja)return toast("Sem internet. Preserve o formulário até voltar a conexão.","err");
+  if(!s.tipo)return toast("Escolha o que foi feito.","err");
+  const ehTroca=s.tipo==="Troca de peça",c=maquinaDoServico(o);
+  const nova=ehTroca?Object.fromEntries(CAMPOS_COMPONENTE.map(([k])=>[k,String(s.comp[k]??"").trim()])):null;
+  if(ehTroca && (!c || !nova.tipo))return toast("Confira o vínculo da máquina e o componente.","err");
+  if(ehTroca && (!s.alvo || !s.confirmada))return toast("Escolha o registro anterior e confirme a troca realizada.","err");
+  if(ehTroca && ![nova.marca,nova.modelo,nova.serie,nova.spec,s.detalhe.trim()].some(Boolean))
+    return toast("Registre algum dado da peça nova ou descreva o serviço, sem inventar informações.","err");
+  if(!ehTroca && !s.detalhe.trim())return toast("Escreva o que foi feito.","err");
+  if(o.servicos!=null && !Array.isArray(o.servicos))return toast("Histórico antigo precisa de conferência manual.","err");
+  if(ehTroca && ((c.componentes!=null&&!Array.isArray(c.componentes))||(c.trocas!=null&&!Array.isArray(c.trocas))))
+    return toast("Ficha antiga precisa de conferência manual. Nenhum registro foi substituído.","err");
+  const componentes=ehTroca?(c.componentes||[]).slice():[],antigos=componentes.slice();
+  let anterior=null;
+  if(ehTroca && s.alvo.modo==="substituir"){
+    const i=s.alvo.indice;anterior=componentes[i];
+    if(!anterior || anterior.tipo!==nova.tipo || JSON.stringify(canonImportacao(anterior))!==s.alvo.registro)
+      return toast("O registro selecionado mudou. Abra a ficha novamente.","err");
+    componentes[i]=nova; // somente a linha explicitamente indicada
+  }else if(ehTroca && s.alvo.modo==="acrescentar")componentes.push(nova);
+  else if(ehTroca)return toast("Escolha um registro anterior válido.","err");
+  const quando=new Date().toISOString(),quem=EU.nome||EU.email||"Giba";
+  const registo={quando,quem,tipo:s.tipo,detalhe:s.detalhe.trim(),componente:nova};
+  if(ehTroca)registo.substituicao={modo:s.alvo.modo,linha:anterior?s.alvo.indice:null,
+    anterior:anterior||null,mesmosDados:!!anterior&&chaveComponente(anterior)===chaveComponente(nova)};
+  const mudancaOS={servicos:(o.servicos||[]).concat([registo]),atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+  let mudancaMaq=null;
+  if(ehTroca){
+    mudancaMaq={componentes,trocas:(c.trocas||[]).concat([{
+      quando,quem,ordemId:o.id,tipo:nova.tipo,
+      natureza:anterior?"Troca declarada do registro selecionado":"Troca declarada; registro anterior não identificado",
+      antes:anterior?resumoRegistroComponente(anterior):"(anterior não identificada na ficha)",
+      depois:resumoRegistroComponente(nova),
+      componenteAntes:anterior||null,componenteDepois:nova
+    }])};
+    if(!c.fichaOriginal)mudancaMaq.fichaOriginal={quando,quem,itens:antigos.length?antigos:componentes};
   }
-  if(!ehTroca && !s.detalhe.trim()) return toast("Escreva o que foi feito.", "err");
-
-  const agora = new Date().toISOString();
-  const registo = {
-    quando: agora,
-    quem: EU.nome || EU.email || "Giba",
-    tipo: s.tipo,
-    detalhe: s.detalhe.trim(),
-    componente: ehTroca ? Object.assign({}, s.comp) : null
-  };
-
-  $("btServico").disabled = true;
+  const camposOS=["clienteId","chopeiraId","status","servicos"],camposMaq=["clienteId","codigo","componentes","fichaOriginal","trocas"];
+  s.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")].map(el=>({el,disabled:el.disabled}));
+  controles.forEach(x=>x.el.disabled=true);
+  let recibo=null;
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
   try{
-    await db.collection("ordens").doc(o.id).update({
-      servicos: (o.servicos || []).concat([registo]),
-      atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
-    });
-    o.servicos = (o.servicos || []).concat([registo]);
-
-    /* A troca reflete-se na ficha da chopeira, para não haver duas
-       listas a dizer coisas diferentes sobre a mesma máquina. */
-    if(ehTroca && o.chopeiraId){
-      const c = CHOPEIRAS.find(x => x.id === o.chopeiraId);
-      if(c){
-        const antes = acharPorTipo(c.componentes, s.comp.tipo);
-        const nova = Object.assign(componenteVazio(), s.comp);
-        const componentes = (c.componentes || []).filter(x => x.tipo !== s.comp.tipo).concat([nova]);
-        const mudanca = {
-          componentes: componentes,
-          trocas: (c.trocas || []).concat([{
-            quando: agora, quem: registo.quem, ordemId: o.id, tipo: s.comp.tipo,
-            antes: antes ? resumoComponente(antes) : "(não constava)",
-            depois: resumoComponente(nova)
-          }])
-        };
-        /* Sem ficha original ainda: esta passa a ser o ponto de partida. */
-        if(!(c.fichaOriginal && (c.fichaOriginal.itens || []).length)){
-          mudanca.fichaOriginal = {quando: agora, quem: registo.quem, itens: componentes};
-        }
-        await db.collection("chopeiras").doc(c.id).update(mudanca);
-        Object.assign(c, mudanca);
-      }
+    const refOS=db.collection("ordens").doc(o.id),refMaq=ehTroca?db.collection("chopeiras").doc(c.id):null;
+    const provaOS=await provaImportacao(o,camposOS),provaMaq=ehTroca?await provaImportacao(c,camposMaq):null;
+    const [os,maq]=await Promise.all([refOS.get({source:"server"}),refMaq?refMaq.get({source:"server"}):Promise.resolve(null)]);
+    if(!vigente())return;
+    const valido=x=>x?.exists && !(x.metadata&&(x.metadata.fromCache||x.metadata.hasPendingWrites));
+    if(!valido(os) || await provaImportacao(os.data(),camposOS)!==provaOS)
+      throw erro("A OS mudou no servidor. Confira novamente.");
+    if(ehTroca && (!valido(maq)||await provaImportacao(maq.data(),camposMaq)!==provaMaq))
+      throw erro("A ficha mudou no servidor. Selecione o registro novamente.");
+    const campos=["servicos"],antes=await provaImportacao(os.data(),campos),
+      depois=await provaImportacao({...os.data(),servicos:mudancaOS.servicos},campos);
+    if(!vigente())return;
+    recibo={colecao:"ordens",id:refOS.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar o recibo. Nenhuma gravação iniciada.");}
+    await db.runTransaction(async tx=>{
+      const osAtual=await tx.get(refOS),maqAtual=refMaq?await tx.get(refMaq):null;
+      if(!vigente() || !osAtual.exists || await provaImportacao(osAtual.data(),camposOS)!==provaOS)
+        throw erro("A OS mudou durante o envio. Confira novamente.");
+      if(ehTroca && (!maqAtual.exists || maqAtual.data().clienteId!==osAtual.data().clienteId ||
+          osAtual.data().chopeiraId!==refMaq.id || await provaImportacao(maqAtual.data(),camposMaq)!==provaMaq))
+        throw erro("A máquina ou ficha mudou durante o envio. Confira novamente.");
+      if(!vigente())throw erro("Conta ou tela mudou durante o envio.");
+      tx.update(refOS,mudancaOS);
+      if(refMaq)tx.update(refMaq,mudancaMaq);
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
+    await recarregar();
+    if(vigente()){
+      await abrirOrdem(o.id);
+      toast(ehTroca?"Troca declarada confirmada; os demais registros foram preservados.":"Serviço confirmado.","ok");
     }
-
-    editando.modo = null;
-    verOrdem();
-    toast(ehTroca ? "Troca registada, e a ficha da chopeira foi atualizada."
-                  : "Serviço registado.", "ok");
-  }catch(e){
-    toast("Não deu para registar: " + (e.message || e), "err");
-    const b = $("btServico"); if(b) b.disabled = false;
-  }
+  }catch(err){
+    if(recibo && ["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))
+      retirarEnvioFicha(chave,recibo.id);
+    if(vigente()){
+      toast((lerEnvioFicha(chave)?"Serviço sem confirmação. Confira o recibo antes de repetir. ":"Não deu para registrar: ")+(err.message||err),"err");
+      controles.forEach(x=>x.el.disabled=x.disabled);
+      if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();
+    }
+  }finally{s.gravando=false;}
 }
 
 /* O que já foi feito neste chamado — o cliente também vê. */
@@ -174,6 +228,7 @@ function blocoServicos(o){
         '</div>' +
         (s.componente ? '<div style="margin-top:2px">' + esc(s.componente.tipo) + ': <b>' +
           esc(resumoComponente(s.componente)) + '</b></div>' : '') +
+        (s.substituicao ? '<div class="esc">'+esc(s.substituicao.modo==="substituir"?"Registro anterior selecionado pelo técnico":"Anterior não identificada na ficha; nenhum registro retirado")+'</div>':'') +
         (s.detalhe ? '<div style="font-size:13px;margin-top:2px;white-space:pre-wrap">' +
           esc(s.detalhe) + '</div>' : '') +
       '</div>').join("");
@@ -181,7 +236,7 @@ function blocoServicos(o){
 
 function verOrdem(){
   const o = editando.dados, s = status(o.status);
-  const cho = CHOPEIRAS.find(c => c.id === o.chopeiraId);
+  const cho = CHOPEIRAS.find(c => c.id === o.chopeiraId && c.clienteId===o.clienteId);
 
   const linhaTempo = (o.historico || []).slice().reverse().map((h,i) => {
     const hs = status(h.status);
@@ -207,6 +262,7 @@ function verOrdem(){
         '<span class="pill ' + s.pill + '">' + esc(s.rot) + '</span>' +
       '</div>' +
 
+      (EU.admin?'<div id="reciboFicha">'+avisoEnvioFicha()+'</div>':'') +
       (cho && cho.provisorio ? '<div class="alert yel" style="margin-top:12px">' +
         '<b>Cadastro provisório.</b> Esta chopeira foi lançada pelo cliente ao abrir o chamado. ' +
         (EU.admin ? 'Complete a ficha na aba Chopeiras.' : 'O Giba completa a ficha na recolha.') +
