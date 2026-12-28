@@ -227,12 +227,40 @@ function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
    o mesmo arquivo duas vezes criaria duas ordens de serviço do mesmo
    atendimento, e nenhuma das duas estaria errada o bastante para alguém
    reparar. Com ele, a segunda importação não faz nada.             */
+/* NFC e caixa apenas para identidade. Acentos/pontuação são preservados;
+   uma semelhança adicional serve somente para bloquear ambiguidades. */
+const chaveRefImportacao=v=>String(v??"").normalize("NFC").trim().toLowerCase();
+const refParecida=v=>chaveRefImportacao(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
+function resolverRefImportada(c,ordens,maquina,empresa){
+  const chave=chaveRefImportacao(c.ref);
+  const candidatos=ordens.filter(o=>o.refImportacao&&refParecida(o.refImportacao)===refParecida(c.ref));
+  if(candidatos.length>1)return {tipo:"conflito",motivo:"Referência de OS coincide com mais de um registro. Confira manualmente."};
+  if(!candidatos.length)return {tipo:c.acaoBase||"novo"};
+  const o=candidatos[0];
+  if(chaveRefImportacao(o.refImportacao)!==chave)return {tipo:"conflito",motivo:"Referência de OS semelhante (acentos ou espaços divergentes). Confira sem mesclar."};
+  if(!maquina||!empresa||o.clienteId!==empresa||o.chopeiraId!==maquina.id||chaveEtiqueta(o.chopeiraCodigo)!==chaveEtiqueta(c.chopeiraCodigo))
+    return {tipo:"conflito",motivo:"Referência de OS já pertence a outro vínculo de empresa/equipamento. Confira sem mesclar."};
+  if(typeof o.refImportacaoProva!=="string"||!o.refImportacaoProva)return {tipo:"conflito",motivo:"Referência de OS legada sem comprovante de identidade do conteúdo. Confira sem recriar."};
+  if(o.refImportacaoProva!==c.provaRef)return {tipo:"conflito",motivo:"Referência de OS já usada com conteúdo divergente. Confira o registro anterior sem sobrescrever."};
+  return {tipo:"jatem",id:o.id};
+}
+async function prepararRefsImportacao(lido,clienteId,ordens,maquinas){
+  for(const c of lido.chamados){
+    const m=maquinas.filter(x=>chaveEtiqueta(x.codigo)===chaveEtiqueta(c.chopeiraCodigo));
+    const maquina=m.length===1?m[0]:null,empresa=clienteId||maquina?.clienteId||"";
+    c.provaRef=await hashImportacao(JSON.stringify([chaveRefImportacao(c.ref),empresa,chaveEtiqueta(c.chopeiraCodigo),c.quandoFonte,c.status,c.problemaRelatado,
+      c.servicos.map(s=>[s.tipo,s.detalhe,s.componente?CAMPOS_COMPONENTE_IMP.map(k=>s.componente[k]||""):null])]));
+    const res=resolverRefImportada(c,ordens,maquina,empresa);
+    c.acao=res.tipo;c.refAlvo=res.id||null;
+    if(res.tipo==="conflito")lido.problemas.push("Referência "+c.ref+": "+res.motivo);
+  }
+}
 function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, problemas){
   if(!brutos.length) return [];
 
   const hoje = new Date(); hoje.setHours(23, 59, 59, 999);
   const porCriar = equipamentos.map(e => String(e.codigo || "").toLowerCase());
-  const refsNoTexto = {};
+  const refsNoTexto = new Set();
 
   return brutos.map((bruto, i) => {
     const onde = "chamado " + (i + 1);
@@ -245,14 +273,14 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
         problemas.push(onde + ': campo desconhecido "' + k + '".');
     });
 
-    const ref = String(bruto.ref || "").trim();
-    if(!ref){
-      problemas.push(onde + ': sem "ref". É o que impede o mesmo atendimento de entrar duas vezes.');
+    const ref = typeof bruto.ref==="string"?bruto.ref.trim():"";
+    if(!ref||ref.length>160){
+      problemas.push(onde+': sem "ref" textual válida (até 160 caracteres). É o que impede duplicidade.');
       return null;
     }
-    if(refsNoTexto[ref.toLowerCase()])
-      problemas.push('A ref "' + ref + '" aparece duas vezes na lista.');
-    refsNoTexto[ref.toLowerCase()] = true;
+    const refSemelhante=refParecida(ref);
+    if(refsNoTexto.has(refSemelhante))problemas.push('A ref "'+ref+'" aparece duas vezes na lista ou tem referência semelhante.');
+    refsNoTexto.add(refSemelhante);
 
     if(typeof bruto.chopeiraCodigo !== "string"){
       problemas.push(onde + ': escreva chopeiraCodigo entre aspas para preservar a etiqueta.');
@@ -271,6 +299,7 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
     /* Sem data, é hoje. Com data no futuro, é engano de digitação — e um
        serviço datado para a frente desarruma a agenda e o laudo. */
     let quando = String(bruto.quando || "").trim();
+    const quandoFonte=quando;
     if(quando){
       const d = new Date(quando + (quando.length === 10 ? "T12:00:00" : ""));
       if(isNaN(d.getTime())){
@@ -319,11 +348,11 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
       ref: ref,
       chopeiraCodigo: codigo,
       status: status,
-      quando: quando,
+      quando: quando,quandoFonte,
       problemaRelatado: String(bruto.problemaRelatado || "").trim(),
       servicos: servicos,
-      acao: refsUsadas.indexOf(ref) >= 0 ? "jatem"
-          : !achouMaquina ? "naoachei" : "novo"
+      acaoBase:achouMaquina?"novo":"naoachei",
+      acao: refsUsadas.some(x=>refParecida(x)===refParecida(ref))?"conferirRef":!achouMaquina?"naoachei":"novo"
     };
   }).filter(Boolean);
 }
@@ -545,11 +574,11 @@ function conferirIdentidades(lido, clienteId){
    carregado entre a conferência e a gravação. Nenhuma gravação do
    arquivo ou dos dados em armazenamento do navegador. */
 function assinaturaConferencia(lido,identidades){
-  const codigosChamado = new Set(lido.chamados.map(c=>c.ref.toLowerCase()));
+  const codigosChamado = new Set(lido.chamados.map(c=>refParecida(c.ref)));
   return JSON.stringify({
     alvos: identidades.alvos,
-    refs: ORDENS.filter(o=>codigosChamado.has(String(o.refImportacao||"").toLowerCase()))
-      .map(o=>[o.id,o.refImportacao,o.chopeiraId]),
+    refs: ORDENS.filter(o=>o.refImportacao&&codigosChamado.has(refParecida(o.refImportacao)))
+      .map(o=>[o.id,o.refImportacao,o.chopeiraId,o.clienteId,o.chopeiraCodigo,o.refImportacaoProva]),
     precos: assinaturaPrecos(lido.pecas,PECAS),
     problemas:identidades.problemas
   });
@@ -999,6 +1028,10 @@ async function conferirLista(){
     lido[campo]=lido[campo].filter(x=>!done.has(x.passo));
     lido.confirmados+=antes-lido[campo].length;
   }
+  d.validando=true;
+  try{await prepararRefsImportacao(lido,clienteId,ORDENS,CHOPEIRAS);}
+  catch(_){if(vigente()){d.validando=false;toast("Não foi possível conferir a referência da OS.","err");}return;}
+  if(!vigente())return;d.validando=false;
   const identidades=conferirIdentidades(lido,clienteId);
   lido.problemas.push(...identidades.problemas);
   const assinatura=assinaturaConferencia(lido,identidades);
@@ -1145,6 +1178,16 @@ async function gravarLista(){
   try{
     if(!diario || diario.pendenteHash || !previa.hash)throw new Error("Confira o recibo anterior antes de gravar.");
     await conferirPrecosNoServidor();
+    if(listaConfirmada.chamados.length){
+      const [ords,maqs]=await Promise.all([lerServidor("ordens"),lerServidor("chopeiras")]);
+      for(const c of listaConfirmada.chamados){
+        const ms=maqs.filter(x=>chaveEtiqueta(x.codigo)===chaveEtiqueta(c.chopeiraCodigo));
+        const m=ms.length===1?ms[0]:null;
+        const res=resolverRefImportada(c,ords,m,d.clienteId||m?.clienteId||"");
+        if(res.tipo!==c.acao||(res.id||null)!==c.refAlvo)
+          throw erroConferencia("Referência de OS mudou no servidor. Confira novamente antes de importar.");
+      }
+    }
     const comComponentes=listaConfirmada.equipamentos.filter(e=>e.componentes.length&&e.acao!=="novo");
     if(comComponentes.length){
       const lista=await lerServidor("chopeiras"),campos=["codigo","clienteId","componentes","fichaOriginal","trocas"];
@@ -1179,21 +1222,22 @@ async function gravarLista(){
       const maq=equipamentoPeloCodigo(c.chopeiraCodigo)||criadasAgora.find(x=>chaveEtiqueta(x.codigo)===chaveEtiqueta(c.chopeiraCodigo));
       if(!maq)throw erroConferencia("Não achei a máquina do chamado. Confira novamente.");
       const existentes=await lerServidor("ordens");
-      if(existentes.some(o=>String(o.refImportacao||"").toLowerCase()===c.ref.toLowerCase()))
-        throw erroConferencia("A referência do chamado já consta no servidor. Confira novamente.");
+      if(resolverRefImportada(c,existentes,maq,maq.clienteId).tipo!=="novo")
+        throw erroConferencia("A referência do chamado já consta ou está ambígua no servidor. Confira novamente.");
       const historico=[{status:"aberto",quando:c.quando,quem:EU.nome||EU.email||"Giba",
         nota:"Registo lançado a partir do atendimento, não houve chamado aberto antes."}];
       if(c.status!=="aberto")historico.push({status:c.status,quando:c.quando,quem:EU.nome||EU.email||"Giba",nota:""});
       const servicos=c.servicos.map(sv=>({quando:sv.quando,quem:EU.nome||EU.email||"Giba",tipo:sv.tipo,detalhe:sv.detalhe,componente:sv.componente}));
-      const ref=db.collection("ordens").doc(),refMaq=db.collection("chopeiras").doc(maq.id);
+      const ref=db.collection("ordens").doc("importacao-os-"+await hashImportacao(chaveRefImportacao(c.ref))),refMaq=db.collection("chopeiras").doc(maq.id);
       const dados={numero:numeroOS(),clienteId:maq.clienteId,chopeiraId:maq.id,chopeiraCodigo:maq.codigo,status:c.status,
         problemaRelatado:c.problemaRelatado,fotos:[],thumb:maq.thumb||null,historico,agenda:{recolhaPrevista:"",entregaPrevista:""},
         abertoPor:{uid:EU.uid,nome:EU.nome||"",email:EU.email},naoLidoAdmin:false,naoLidoCliente:false,servicos,
-        refImportacao:c.ref,abertoEm:carimbo(c.quando),atualizadoEm:carimbo(c.quando)};
+        refImportacao:c.ref,refImportacaoProva:c.provaRef,abertoEm:carimbo(c.quando),atualizadoEm:carimbo(c.quando)};
       // Componentes documentados em uma OS histórica permanecem na própria
       // OS; não comprovam quais peças estão instaladas hoje.
-      await gravarPasso(c.passo,"ordens",ref,["numero","refImportacao","clienteId","chopeiraId","servicos"],null,dados,()=>db.runTransaction(async tx=>{
-        const snap=await tx.get(refMaq);conferirVigencia();
+      await gravarPasso(c.passo,"ordens",ref,["numero","refImportacao","refImportacaoProva","clienteId","chopeiraId","servicos"],null,dados,()=>db.runTransaction(async tx=>{
+        const [snap,concorrente]=await Promise.all([tx.get(refMaq),tx.get(ref)]);conferirVigencia();
+        if(concorrente.exists)throw erroConferencia("Referência de OS já ocupada durante o envio. Confira novamente.");
         if(!snap.exists || snap.data().clienteId!==maq.clienteId || chaveEtiqueta(snap.data().codigo)!==chaveEtiqueta(maq.codigo))
           throw erroConferencia("O vínculo da máquina mudou no servidor.");
         tx.set(ref,dados);
@@ -1240,7 +1284,7 @@ async function gravarLista(){
 
 if(typeof module !== "undefined" && module.exports){
   module.exports = {lerListaEquipamentos: lerListaEquipamentos,
-                    oQueMuda: oQueMuda,planejarComponentesImportados,
+                    oQueMuda: oQueMuda,planejarComponentesImportados,chaveRefImportacao,refParecida,
                     CAMPOS_IMPORTAVEIS: CAMPOS_IMPORTAVEIS,
                     lerPecas,precoValidoImportacao,assinaturaPrecos};
 }

@@ -470,7 +470,9 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
   await pg.waitForSelector('#imp_texto');
   await pg.fill('#imp_texto', JSON.stringify({chamados: [
     {ref:'teste-pressostato', chopeiraCodigo:'CH-014', status:'concluido',
-     quando:'2026-12-04', servicos:[{tipo:'Outro', detalhe:'Pressostato destravado.'}]}
+     quando:'2026-12-04', problemaRelatado:'Pressostato travado.',
+     servicos:[{tipo:'Outro', detalhe:'Pressostato destravado.'},
+               {tipo:'Troca de peça', componente:{tipo:'Filtro secador', marca:'Danfoss', modelo:'DML 053'}}]}
   ]}));
   await pg.click('button:has-text("Conferir")');
   await pg.waitForTimeout(400);
