@@ -804,7 +804,7 @@ const GRUPOS = [
                                            "orcamento_aprovado","orcamento_reprovado"],
    data:null,
    vazio:"A bancada está limpa."},
-  {id:"entregar", rot:"Entregar",  status:["concluido","entrega_agendada"],
+  {id:"entregar", rot:"Entregar",  status: ETAPAS.aEntregar,
    data:"entregaPrevista",
    vazio:"Nada pronto para entregar."}
 ];
@@ -1470,7 +1470,7 @@ function telaSemana(){
   const esperando = abertas.filter(o => o.status === "orcamento_enviado").length;
   const vencidos = abertas.filter(orcamentoVencido).length;
   const atrasados = abertas.filter(o => {
-    const iso = (o.agenda || {}).recolhaPrevista || (o.agenda || {}).entregaPrevista;
+    const iso = dataAgendaPendente(o);
     const d = iso ? diasAte(iso) : null;
     return d !== null && d < 0;
   }).length;
