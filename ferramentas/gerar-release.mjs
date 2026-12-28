@@ -6,7 +6,7 @@ import {createHash} from "node:crypto";
 const raiz=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const ler=p=>fs.readFileSync(path.join(raiz,p));
 const sha=b=>createHash("sha256").update(b).digest("hex");
-const arquivos=["index.html","style.css","nucleo.js","arranque.js","base.js","clientes.js","chopeiras.js","importar.js","acessos.js","chamados.js","integracoes.js","servicos.js","orcamento.js","documentos.js","demo.js","manifest.webmanifest","pecas-compressores.json","icone-192.png","icone-512.png","icone-mascara.png"];
+const arquivos=["index.html","style.css","nucleo.js","arranque.js","base.js","clientes.js","chopeiras.js","importar.js","acessos.js","chamados.js","integracoes.js","servicos.js","orcamento.js","documentos.js","demo.js","manifest.webmanifest","pecas-compressores.json","icone-192.png","icone-512.png","icone-mascara.png","vendor/firebase-10.14.1/firebase-app-compat.js","vendor/firebase-10.14.1/firebase-auth-compat.js","vendor/firebase-10.14.1/firebase-firestore-compat.js","vendor/firebase-10.14.1/LICENSE.txt"];
 const sw=ler("sw.js").toString("utf8"),versao=sw.match(/const VERSAO = '(chopeiras-v\d+)'/)?.[1];
 if(!versao)throw new Error("VERSAO inválida");
 const n=versao.slice("chopeiras-v".length),htmlOriginal=ler("index.html").toString("utf8");

@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chopeiras — Giba Soluções</title>
-<meta name="giba-release" content="63">
+<meta name="giba-release" content="64">
 <meta name="description" content="Gestão de manutenção de chopeiras: clientes, equipamentos, ordens de serviço e laudo.">
 <meta name="theme-color" content="#101820">
-<link rel="manifest" href="./manifest.webmanifest?v=63">
-<link rel="icon" href="./icone-192.png?v=63">
-<link rel="apple-touch-icon" href="./icone-192.png?v=63">
-<link rel="stylesheet" href="./style.css?v=63">
+<link rel="manifest" href="./manifest.webmanifest?v=64">
+<link rel="icon" href="./icone-192.png?v=64">
+<link rel="apple-touch-icon" href="./icone-192.png?v=64">
+<link rel="stylesheet" href="./style.css?v=64">
 </head>
 <body>
 <div id="faixaRede"></div>
@@ -18,16 +18,16 @@
 <div id="faixaRascunho" role="status" hidden></div>
 
 <!-- ══════════════ PORTÃO DE ACESSO ══════════════ -->
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="./vendor/firebase-10.14.1/firebase-app-compat.js?v=64"></script>
+<script src="./vendor/firebase-10.14.1/firebase-auth-compat.js?v=64"></script>
+<script src="./vendor/firebase-10.14.1/firebase-firestore-compat.js?v=64"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 
 
 <div id="authGate" style="position:fixed;inset:0;z-index:99999;background:var(--bg);display:flex;
      align-items:center;justify-content:center;padding:20px;overflow:auto">
   <div style="max-width:400px;width:100%;text-align:center">
-    <img src="./icone-192.png?v=63" alt="" width="72" height="72" style="border-radius:16px;margin-bottom:14px">
+    <img src="./icone-192.png?v=64" alt="" width="72" height="72" style="border-radius:16px;margin-bottom:14px">
     <div class="brand">Giba Soluções</div>
     <h1 style="margin-bottom:18px">Chopeiras</h1>
 
@@ -108,10 +108,11 @@
 <main class="wrap" id="tela"></main>
 
 <div class="foot">
-  <span id="versaoApp">versão 63</span> ·
+  <span id="versaoApp">versão 64</span> ·
   <a href="#" onclick="procurarAtualizacao();return false;">procurar atualização</a> ·
   <a href="#" onclick="sair();return false;">sair</a> ·
   <a href="#" onclick="verConfiguracao();return false;">como ligar ao Firebase</a>
+  <a href="./vendor/firebase-10.14.1/LICENSE.txt?v=64" target="_blank" rel="noopener">Licenças do SDK</a>
   <span id="avisoColada"></span>
 </div>
 
@@ -129,19 +130,19 @@
      base      atalhos, estado em memória, navegação
      depois    uma área por ficheiro, em qualquer ordem entre si
      ═══════════════════════════════════════════════════════════════ -->
-<script src="./nucleo.js?v=63"></script>
-<script src="./arranque.js?v=63"></script>
-<script src="./base.js?v=63"></script>
-<script src="./clientes.js?v=63"></script>
-<script src="./chopeiras.js?v=63"></script>
-<script src="./importar.js?v=63"></script>
-<script src="./acessos.js?v=63"></script>
-<script src="./chamados.js?v=63"></script>
-<script src="./integracoes.js?v=63"></script>
-<script src="./servicos.js?v=63"></script>
-<script src="./orcamento.js?v=63"></script>
-<script src="./documentos.js?v=63"></script>
-<script src="./demo.js?v=63"></script>
+<script src="./nucleo.js?v=64"></script>
+<script src="./arranque.js?v=64"></script>
+<script src="./base.js?v=64"></script>
+<script src="./clientes.js?v=64"></script>
+<script src="./chopeiras.js?v=64"></script>
+<script src="./importar.js?v=64"></script>
+<script src="./acessos.js?v=64"></script>
+<script src="./chamados.js?v=64"></script>
+<script src="./integracoes.js?v=64"></script>
+<script src="./servicos.js?v=64"></script>
+<script src="./orcamento.js?v=64"></script>
+<script src="./documentos.js?v=64"></script>
+<script src="./demo.js?v=64"></script>
 
 
 <script>
