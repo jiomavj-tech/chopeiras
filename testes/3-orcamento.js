@@ -121,8 +121,8 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
     : falha('trouxe ' + nPecas + ' peças, ' + eletricas.length + ' elétricas');
 
   catalogo.filter(p => p.aplicacao === 'Material elétrico' || p.aplicacao === 'Compressor')
-          .every(p => p.precoVenda === 0)
-    ? ok('catálogo chega com preço zerado — o valor é dele, não do fornecedor')
+          .every(p => p.precoVenda === null && p.precoDefinido === false)
+    ? ok('catálogo chega sem preço definido — o valor é dele, não do fornecedor')
     : falha('veio peça com preço de fábrica');
 
   /* O que o técnico tem na mão é o modelo escrito no compressor, não o

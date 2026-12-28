@@ -1,0 +1,43 @@
+const assert=require('node:assert/strict');
+const fs=require('fs');
+const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
+ try{
+  const pg=await b.newPage({viewport:{width:390,height:844}});
+  pg.on('dialog',d=>d.accept());
+  const item=(codigo,descricao)=>({codigo,descricao,unidade:'un',precoVenda:0,aplicacao:'Fixture',observacoes:''});
+  let fonte=[item('A','Duplicada'),item('A','Outra')];
+  await pg.addInitScript(fs.readFileSync(__dirname+'/firestore-de-mentira.js','utf8'));
+  await pg.route(/gstatic\.com|googleapis\.com|accounts\.google\.com|\/sw\.js(\?|$)/,r=>r.abort());
+  await pg.route('**/pecas-compressores.json',r=>r.fulfill({json:{pecas:fonte}}));
+  await pg.goto(process.env.URL_TESTE);await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{__LOJA.pecas={existente:{codigo:'EX',descricao:'Existente',unidade:'un',precoVenda:42,aplicacao:'Fixture',observacoes:'Preservar'}};__salvarLoja();});
+  await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>irPara('pecas'));
+  const base=await pg.evaluate(()=>JSON.stringify(__LOJA.pecas.existente));
+  await pg.click('#btImportar');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('repetida'));
+  assert.equal(await pg.evaluate(()=>Object.keys(__LOJA.pecas).length),1);
+  fonte=[item('EX','Existente'),...Array.from({length:100},(_,i)=>item('SYN-'+i,'Referência '+i)),item('','Sem código')];
+  await pg.evaluate(()=>__lotesTeste=[null,'resposta-perdida']);
+  await pg.click('#btImportar');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('interrompida'),null,{timeout:30000});
+  assert.equal(await pg.evaluate(()=>Object.keys(__LOJA.pecas).length),102);
+  assert.equal(await pg.evaluate(()=>JSON.stringify(__LOJA.pecas.existente)),base);
+  assert(await pg.evaluate(()=>Object.values(__LOJA.pecas).filter(x=>x.codigo!=='EX').every(x=>x.precoVenda===null&&x.precoDefinido===false)));
+  assert(await pg.evaluate(()=>lerCatalogo().pendente.itens.length===1&&lerCatalogo().feitos.length===100));
+  await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>irPara('pecas'));
+  await pg.click('button:has-text("Conferir etapa do catálogo")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Etapa confirmada'));
+  await pg.click('#btImportar');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Todos os itens'));
+  assert.equal(await pg.evaluate(()=>Object.keys(__LOJA.pecas).length),102);
+  assert.equal(await pg.evaluate(()=>JSON.stringify(__LOJA.pecas.existente)),base);
+  assert.equal(await pg.evaluate(()=>lerCatalogo().feitos.length),0);
+  await pg.evaluate(()=>{const e=Object.entries(__LOJA.pecas).find(([_,v])=>v.descricao==='Sem código');editarPeca(e[0]);});
+  assert.equal(await pg.locator('#p_preco').inputValue(),'');
+  await pg.fill('#p_preco','0');await pg.click('#btPeca');
+  await pg.waitForFunction(()=>Object.values(__LOJA.pecas).find(v=>v.descricao==='Sem código').precoDefinido===true);
+  assert.equal(await pg.evaluate(()=>Object.values(__LOJA.pecas).find(v=>v.descricao==='Sem código').precoVenda),0);
+  assert(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('Catálogo fictício: duplicate source, per-stage commit, ACK lost, no replay, existing price preserved, undefined versus explicit zero.');
+ }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

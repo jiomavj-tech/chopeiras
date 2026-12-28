@@ -54,50 +54,140 @@ const SERVICOS_SUGERIDOS = [
 
 
 /* ═══════════════ CADASTRO DE PEÇAS (admin) ═══════════════ */
-/* ── Trazer peças do Giba Compressores ────────────────────────────
-   O catálogo vem de um arquivo ao lado do aplicativo, gerado a partir
-   do app de compressores. Traz só o que ainda não existe, e sempre com
-   preço zerado: o valor é seu, não do catálogo. */
-async function importarPecasCompressores(){
-  if(lerEnvioFicha()?.colecao==="pecas" || lerEnvioFicha()?.inacessivel) return toast("Confira a edição anterior do catálogo antes de importar.","err");
-  const bt = $("btImportar");
-  if(bt) bt.disabled = true;
-  try{
-    const r = await fetch("./pecas-compressores.json");
-    if(!r.ok) throw new Error("não achei o catálogo");
-    const dados = await r.json();
-    const vindas = (dados && dados.pecas) || [];
-    if(!vindas.length) throw new Error("catálogo vazio");
-
-    const jaTem = p => PECAS.some(x =>
-      (p.codigo && x.codigo && x.codigo.toLowerCase() === p.codigo.toLowerCase()) ||
-      (x.descricao || "").toLowerCase() === (p.descricao || "").toLowerCase());
-
-    const novas = vindas.filter(p => !jaTem(p));
-    if(!novas.length){
-      if(bt) bt.disabled = false;
-      return toast("Todas as " + vindas.length + " peças já estão na sua lista.", "ok");
-    }
-    if(!confirm("Trazer " + novas.length + " peça" + (novas.length===1?"":"s") +
-        " do Giba Compressores?\n\nOs preços vêm zerados para você preencher." +
-        (novas.length < vindas.length
-          ? "\n\n(" + (vindas.length - novas.length) + " já estavam na lista e ficam como estão.)"
-          : ""))){
-      if(bt) bt.disabled = false;
-      return;
-    }
-
-    for(const p of novas){
-      await db.collection("pecas").add(Object.assign({}, p,
-        {criadoEm: firebase.firestore.FieldValue.serverTimestamp()}));
-    }
-    await recarregar();
-    telaPecas();
-    toast(novas.length + " peças trazidas. Agora ponha os preços.", "ok");
-  }catch(e){
-    toast("Não deu para trazer: " + (e.message || e), "err");
-    if(bt) bt.disabled = false;
+/* Catálogo de referência: preço da fonte é marcador, não valor de venda.
+   Diário por conta/aba, ID estável, lotes confirmados de até 100 peças. */
+const CAMPOS_CATALOGO=["codigo","descricao","unidade","precoVenda","precoDefinido","aplicacao","observacoes"];
+const ETAPA_CATALOGO=100;
+function chaveCatalogo(){return "chopeiras.catalogo."+encodeURIComponent(chaveCarga());}
+function lerCatalogo(chave=chaveCatalogo()){
+  try{const raw=sessionStorage.getItem(chave);const d=raw?JSON.parse(raw):{fonte:null,feitos:[],pendente:null};
+    if(!d||!Array.isArray(d.feitos)||(d.pendente&&!Array.isArray(d.pendente.itens)))return null;return d;
+  }catch(_){return null;}
+}
+function guardarCatalogo(chave,d){try{sessionStorage.setItem(chave,JSON.stringify(d));return true;}catch(_){return false;}}
+function avisoCatalogo(){
+  const d=lerCatalogo();
+  if(!d)return '<div class="alert red">Diário do catálogo indisponível. Importação bloqueada.</div>';
+  if(d.pendente)return '<div class="alert yel">Há etapa do catálogo por confirmar. '+d.feitos.length+' itens de etapas anteriores confirmados.</div><button class="btn" onclick="conferirCatalogo()">Conferir etapa do catálogo</button>';
+  return d.feitos.length?'<div class="esc">'+d.feitos.length+' itens confirmados da importação interrompida. Confira o mesmo catálogo para continuar.</div>':"";
+}
+let catalogoImportando=false;
+const chaveDescCatalogo=v=>String(v||"").trim().toLowerCase();
+async function prepararCatalogo(brutos){
+  if(!Array.isArray(brutos)||!brutos.length||brutos.length>2000)throw new Error("Catálogo vazio, inválido ou acima do limite.");
+  const codigos=new Set(),descricoes=new Set(),itens=[];
+  for(const p of brutos){
+    if(!p||typeof p!=="object"||["codigo","descricao","unidade","aplicacao","observacoes"].some(k=>typeof p[k]!=="string") ||
+       !p.descricao.trim()||!p.unidade.trim()||p.precoVenda!==0||p.codigo.length>150||p.descricao.length>300||p.unidade.length>40||p.aplicacao.length>2500||p.observacoes.length>10000)throw new Error("Registro de referência inválido ou com preço inesperado. Nenhuma peça será criada.");
+    const dados={codigo:p.codigo.trim(),descricao:p.descricao.trim(),unidade:p.unidade.trim(),precoVenda:null,precoDefinido:false,aplicacao:p.aplicacao.trim(),observacoes:p.observacoes.trim()};
+    const c=codigoPeca(dados.codigo),n=chaveDescCatalogo(dados.descricao);
+    if((c&&codigos.has(c))||descricoes.has(n))throw new Error("Identidade repetida no catálogo de referência. Confira o arquivo.");
+    if(c)codigos.add(c);descricoes.add(n);
+    const id=(c?"manual-":"catalogo-")+await hashImportacao(c||JSON.stringify([n,chaveDescCatalogo(dados.unidade),chaveDescCatalogo(dados.aplicacao)]));
+    itens.push({id,dados,prova:await provaImportacao(dados,CAMPOS_CATALOGO)});
   }
+  return itens;
+}
+function planoCatalogo(itens,cadastro,feitos){
+  const novas=[],preservadas=[];
+  for(const p of itens){
+    const c=codigoPeca(p.dados.codigo),n=chaveDescCatalogo(p.dados.descricao);
+    if(feitos.includes(p.id)){
+      if(!cadastro.some(x=>x.id===p.id))throw new Error("Peça de etapa já confirmada não consta no servidor. Confira manualmente; não será recriada.");
+      preservadas.push(p);continue;
+    }
+    const candidatos=cadastro.filter(x=>x.id===p.id||(c&&codigoPeca(x.codigo)===c)||chaveDescCatalogo(x.descricao)===n);
+    if(candidatos.length>1)throw new Error("Mais de um cadastro coincide com "+p.dados.descricao+". Confira manualmente.");
+    if(candidatos.length){
+      const x=candidatos[0];
+      if(chaveDescCatalogo(x.descricao)!==n || c&&codigoPeca(x.codigo)!==c ||
+        !c&&(codigoPeca(x.codigo)||chaveDescCatalogo(x.unidade)!==chaveDescCatalogo(p.dados.unidade)||chaveDescCatalogo(x.aplicacao)!==chaveDescCatalogo(p.dados.aplicacao)))
+        throw new Error("Identidade divergente em "+p.dados.descricao+". Nenhum cadastro existente será substituído.");
+      preservadas.push(p);
+    }else novas.push(p);
+  }
+  return {novas,preservadas};
+}
+async function catalogoServidor(){
+  const s=await db.collection("pecas").get({source:"server"});
+  if(s.metadata&&(s.metadata.fromCache||s.metadata.hasPendingWrites))throw new Error("Catálogo não confirmado no servidor.");
+  return s.docs.map(d=>({...d.data(),id:d.id}));
+}
+async function conferirCatalogo(){
+  if(!EU.admin||catalogoImportando||VISTA!=="pecas")return;
+  const conta=chaveCarga(),chave=chaveCatalogo(),d=lerCatalogo(chave),banco=db;
+  if(!d?.pendente)return;
+  const vigente=()=>EU.admin&&chaveCarga()===conta&&VISTA==="pecas";
+  catalogoImportando=true;
+  try{
+    await banco.aguardarGravacoes();if(!vigente())return;
+    const lista=await catalogoServidor();if(!vigente())return;
+    const provas=await Promise.all(d.pendente.itens.map(p=>provaImportacao(lista.find(x=>x.id===p.id)||null,CAMPOS_CATALOGO)));
+    if(!vigente())return;
+    if(provas.every((v,i)=>v===d.pendente.itens[i].prova)){
+      d.feitos.push(...d.pendente.itens.map(p=>p.id));d.pendente=null;
+      if(!guardarCatalogo(chave,d))throw new Error("Diário indisponível; nenhuma etapa será repetida.");
+      await recarregar();if(vigente()){telaPecas();toast("Etapa confirmada. Confira o mesmo catálogo para continuar.","ok");}
+    }else if(provas.every(v=>v===null)){
+      if(confirm("A etapa não consta no servidor. Liberar nova tentativa apenas dos itens faltantes?")){
+        d.pendente=null;if(!guardarCatalogo(chave,d))throw new Error("Diário indisponível.");if(vigente()){telaPecas();toast("Nova tentativa liberada.","ok");}
+      }
+    }else throw new Error("A etapa não coincide integralmente com o recibo. Confira manualmente; não será repetida.");
+  }catch(e){if(vigente())toast("Não foi possível conferir: "+(e.message||e),"err");}
+  finally{catalogoImportando=false;}
+}
+async function importarPecasCompressores(){
+  if(!EU.admin||VISTA!=="pecas"||editando||catalogoImportando)return;
+  if(lerEnvioFicha()||lerDiarioImportacao()?.pendenteHash)return toast("Confira a edição ou importação anterior antes de continuar.","err");
+  if(!navigator.onLine&&!window.__demoLoja)return toast("Conecte-se para conferir o catálogo.","err");
+  const conta=chaveCarga(),chave=chaveCatalogo(),banco=db,d=lerCatalogo(chave);
+  if(!d||d.pendente)return toast("Confira a etapa anterior do catálogo antes de tentar novamente.","err");
+  const vigente=()=>EU.admin&&chaveCarga()===conta&&VISTA==="pecas"&&!editando;
+  const bt=$("btImportar");if(bt)bt.disabled=true;
+  catalogoImportando=true;
+  let confirmados=0;
+  try{
+    const r=await fetch("./pecas-compressores.json");if(!r.ok)throw new Error("Catálogo não encontrado.");
+    const itens=await prepararCatalogo((await r.json()).pecas);
+    const fonte=await hashImportacao(JSON.stringify(itens.map(p=>[p.id,p.prova])));
+    if(!vigente())return;
+    if(d.fonte&&d.fonte!==fonte&&d.feitos.length)throw new Error("A fonte mudou após etapas confirmadas. Confira manualmente, sem reaplicar dados.");
+    d.fonte=fonte;
+    let plano=planoCatalogo(itens,await catalogoServidor(),d.feitos);
+    if(!vigente())return;
+    if(!plano.novas.length){
+      if(!guardarCatalogo(chave,{fonte:null,feitos:[],pendente:null}))throw new Error("Diário indisponível.");
+      telaPecas();return toast("Todos os itens já cadastrados. Nada foi sobrescrito.","ok");
+    }
+    if(!confirm("Trazer "+plano.novas.length+" peça(s) de referência? "+plano.preservadas.length+" cadastro(s) serão preservados. Preço não definido: nenhum valor será aplicado. A importação confirma etapas de até "+ETAPA_CATALOGO+" itens."))return;
+    const previstos=new Set(plano.novas.map(x=>x.id));
+    while(plano.novas.length){
+      if(!vigente())return;
+      if(plano.novas.some(p=>!previstos.has(p.id)))throw new Error("Catálogo mudou. Confira novamente os itens faltantes.");
+      const etapa=plano.novas.slice(0,ETAPA_CATALOGO),refs=etapa.map(p=>banco.collection("pecas").doc(p.id));
+      d.pendente={itens:etapa.map(p=>({id:p.id,prova:p.prova}))};
+      if(!guardarCatalogo(chave,d))throw new Error("Diário indisponível. Nenhuma etapa iniciada.");
+      try{
+        await banco.runTransaction(async tx=>{
+          const snaps=await Promise.all(refs.map(ref=>tx.get(ref)));
+          if(!vigente()||snaps.some(s=>s.exists))throw Object.assign(new Error("Cadastro mudou durante a etapa. Confira novamente."),{code:"invalid-argument"});
+          etapa.forEach((p,i)=>tx.set(refs[i],{...p.dados,criadoEm:firebase.firestore.FieldValue.serverTimestamp()}));
+        },true);
+      }catch(e){
+        if(["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(e.code)){
+          d.pendente=null;guardarCatalogo(chave,d);
+        }
+        throw e;
+      }
+      d.feitos.push(...etapa.map(p=>p.id));d.pendente=null;confirmados+=etapa.length;
+      if(!guardarCatalogo(chave,d))throw new Error("Etapa confirmada, mas diário pendente de conferência.");
+      if(!vigente())return;
+      plano=planoCatalogo(itens,await catalogoServidor(),d.feitos);
+    }
+    if(!guardarCatalogo(chave,{fonte:null,feitos:[],pendente:null}))throw new Error("Diário indisponível.");
+    await recarregar();if(vigente()){telaPecas();toast(confirmados+" peças confirmadas. Preços não definidos.","ok");}
+  }catch(e){if(vigente()){await recarregar();if(vigente()){telaPecas();toast("Importação interrompida. "+confirmados+" itens confirmados nesta tentativa. "+(e.message||e),"err");}}}
+  finally{catalogoImportando=false;if(bt?.isConnected)bt.disabled=false;}
 }
 
 /* As observações entram na busca de propósito: é lá que fica o
@@ -126,6 +216,7 @@ function telaPecas(){
 
   $("tela").innerHTML =
     '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
+    '<div id="reciboCatalogo">'+avisoCatalogo()+'</div>'+
     '<div class="btns" style="margin:0 0 12px">' +
       '<button class="btn pri" onclick="novaPeca()">+ Nova peça</button>' +
       '<button class="btn" id="btImportar" onclick="importarPecasCompressores()">Trazer do Compressores</button>' +
@@ -136,9 +227,10 @@ function telaPecas(){
     '<div id="listaPecas">' + listaPecas() + '</div>';
 }
 
-function precoCatalogoTexto(v){
+function precoCatalogoTexto(v,definido){
+  if(v===null&&definido===false)return "Preço não definido";
   if(typeof v!=="number" || decimalCadastro(v,2)===null) return "Preço não confirmado";
-  return v===0?"R$ 0,00 · conferir":reais(v);
+  return v===0&&definido!==true?"R$ 0,00 · conferir":reais(v);
 }
 function cartaoPeca(p){
   return '<div class="reg"><div class="top"><div style="min-width:0">' +
@@ -147,7 +239,7 @@ function cartaoPeca(p){
     (p.aplicacao ? '<div class="dt">' + esc(p.aplicacao) + '</div>' : '') +
     '</div>' +
     '<div style="text-align:right"><div class="nm" style="color:var(--copperhi);white-space:nowrap">' +
-      esc(precoCatalogoTexto(p.precoVenda)) + '</div>' +
+      esc(precoCatalogoTexto(p.precoVenda,p.precoDefinido)) + '</div>' +
       '<div class="dt">' + esc(p.unidade || "un") + '</div>' +
       '<button class="btn sm" style="margin-top:6px" onclick="editarPeca(\'' + p.id + '\')">Abrir</button>' +
     '</div></div></div>';
@@ -215,7 +307,7 @@ async function salvarPeca(){
   if(!EU.admin||editando?.tipo!=="peca")return;
   const d={
     codigo:$("p_cod").value.trim(),descricao:$("p_desc").value.trim(),
-    unidade:$("p_un").value.trim(),precoVenda:decimalCadastro($("p_preco").value,2),
+    unidade:$("p_un").value.trim(),precoVenda:decimalCadastro($("p_preco").value,2),precoDefinido:true,
     aplicacao:$("p_aplic").value.trim(),observacoes:$("p_obs").value.trim()
   };
   const erro=validarPeca(d);if(erro)return toast(erro,"err");
@@ -231,7 +323,7 @@ async function gravarPecaConferida(d){
   const vigente=()=>EU.admin&&editando===ficha&&chaveCarga()===conta;
   if(!vigente()||ficha.tipo!=="peca"||ficha.gravando||conferindoEnvioFicha)return;
   if(lerEnvioFicha(chave))return toast("Confira a edição anterior antes de repetir.","err");
-  if(lerDiarioImportacao()?.pendenteHash)return toast("Confira a importação pendente antes de editar o catálogo.","err");
+  if(lerDiarioImportacao()?.pendenteHash||lerCatalogo()?.pendente||catalogoImportando)return toast("Confira a importação pendente antes de editar o catálogo.","err");
   if(!navigator.onLine&&!window.__demoLoja)return toast("Sem internet. Preserve o formulário até a conexão voltar.","err");
   ficha.gravando=true;
   const controles=[...$("tela").querySelectorAll("input,textarea,button")].map(el=>({el,disabled:el.disabled}));
@@ -444,7 +536,7 @@ function editorOrcamento(){
           ? '<select style="width:auto;flex:1 1 160px" onchange="itemDoCatalogo(this)">' +
               '<option value="">— do cadastro de peças —</option>' +
               PECAS.map(p => '<option value="' + p.id + '">' + esc(p.descricao) +
-                ' · ' + esc(precoCatalogoTexto(p.precoVenda)) + '</option>').join("") +
+                ' · ' + esc(precoCatalogoTexto(p.precoVenda,p.precoDefinido)) + '</option>').join("") +
             '</select>' : '') +
       '</div>';
   };
@@ -491,7 +583,7 @@ function itemDoCatalogo(sel){
   sel.value = "";
   if(!p) return;
   editando.orc.itens.push({tipo:"peca", pecaId:p.id, descricao:p.descricao,
-                           qtd:1, valorUnit:(typeof p.precoVenda==="number" && p.precoVenda>0 && decimalCadastro(p.precoVenda,2)!==null)?p.precoVenda:""});
+                           qtd:1, valorUnit:(typeof p.precoVenda==="number" && (p.precoVenda>0||p.precoDefinido===true) && decimalCadastro(p.precoVenda,2)!==null)?p.precoVenda:""});
   verOrdem();
 }
 function mudarItem(idx, campo, valor){
