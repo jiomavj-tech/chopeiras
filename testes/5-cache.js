@@ -7,8 +7,9 @@ const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 const raiz = path.join(__dirname,'..');
 const versao = fs.readFileSync(path.join(raiz,'sw.js'),'utf8').match(/const VERSAO = '(chopeiras-v\d+)'/)[1];
 const tipos = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.webmanifest':'application/manifest+json'};
-let htmlFalhou = false, mudou = false;
+let htmlFalhou = false, mudou = false, semRede = false;
 const server = http.createServer((req,res)=>{
+  if(semRede){req.socket.destroy();return;}
   const p = new URL(req.url,'http://localhost').pathname;
   if(p === '/seed') {res.writeHead(200,{'content-type':'text/html'});return res.end('<h1>Teste isolado</h1>');}
   if(p === '/outro/dados') {res.writeHead(200);return res.end('outro app');}
@@ -54,6 +55,9 @@ const server = http.createServer((req,res)=>{
     htmlFalhou=true;
     assert.equal(await page.evaluate(()=>fetch('./index.html').then(r=>r.status)),503,'erro HTTP não vira HTML válido');
     htmlFalhou=false;
+    /* CDP pode não aplicar offline ao processo do SW; o servidor também
+       derruba conexões, tornando a perda de rede verificável. */
+    semRede=true;
     await ctx.setOffline(true);
     assert.equal(await page.evaluate(()=>fetch('./index.html',{cache:'no-store'}).then(()=>true,()=>false)),false,'consulta sem cache não finge rede');
     await page.reload({waitUntil:'domcontentloaded'});
