@@ -313,7 +313,7 @@ function acharChopeira(v){
   if(!codigo){ e.chopeira = null; e.provisoria = false; alvo.innerHTML = ""; return; }
 
   const empresa=empresaDoChamado();
-  const daEmpresa=CHOPEIRAS.filter(c=>empresa && c.clienteId===empresa);
+  const daEmpresa=CHOPEIRAS.filter(c=>empresa && c.clienteId===empresa && c.desativada!==true);
   const r=resolverEtiqueta(CHOPEIRAS,empresa,codigo,EU.admin);
   e.chopeira=null;e.provisoria=false;
   if(r.tipo==="existente"){
@@ -346,6 +346,7 @@ function avisoEtiqueta(tipo){
     incompleto:"Escolha a empresa e informe a etiqueta.",
     ambigua:"Etiqueta repetida no cadastro. Confira a identificação antes de abrir o chamado.",
     divergente:"Etiqueta já cadastrada fora da empresa selecionada. Confira a empresa e a etiqueta.",
+    desativada:"Equipamento desativado. Solicite a reativação ao Giba antes de abrir novo chamado.",
     serie:"Este número coincide com uma série de componente, não com etiqueta cadastrada. Confira a etiqueta da máquina."
   })[tipo] || "Não foi possível confirmar a etiqueta.";
 }
@@ -353,7 +354,7 @@ function avisoEtiqueta(tipo){
 function listaChopeirasDoChamado(){
   const empresa = empresaDoChamado();
   if(!empresa) return "";
-  const chs = CHOPEIRAS.filter(c => c.clienteId === empresa)
+  const chs = CHOPEIRAS.filter(c => c.clienteId === empresa && c.desativada!==true)
     .sort((a,b) => String(a.codigo||"").localeCompare(String(b.codigo||""), "pt-BR"));
   if(!chs.length) return "";
 
@@ -371,7 +372,7 @@ function listaChopeirasDoChamado(){
 
 function usarChopeira(id){
   const c = CHOPEIRAS.find(x => x.id === id);
-  if(!c || editando.enviando || c.clienteId!==empresaDoChamado()) return;
+  if(!c || c.desativada===true || editando.enviando || c.clienteId!==empresaDoChamado()) return;
   editando.problemaRascunho=$("ch_problema")?.value || "";
   editando.chopeira = c;
   editando.provisoria = false;
@@ -490,7 +491,7 @@ async function enviarChamado(){
       const refMaq=db.collection("chopeiras").doc(chopeiraId);
       await db.runTransaction(async tx=>{
         const s=await tx.get(refMaq);
-        if(!vigente() || !s.exists || s.data().clienteId!==clienteId ||
+        if(!vigente() || !s.exists || s.data().desativada===true || s.data().clienteId!==clienteId ||
           String(s.data().codigo||"").trim().toLowerCase()!==codigo.toLowerCase())
           throw Object.assign(new Error("O vínculo da máquina mudou. Confira novamente."),{code:"invalid-argument"});
         writes.forEach(([ref,dados])=>tx.set(ref,dados));

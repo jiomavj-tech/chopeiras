@@ -481,7 +481,7 @@ function resolverEtiqueta(lista,empresa,codigo,admin){
   const exatas=visiveis.filter(c=>key(c.codigo)===key(codigo));
   const proprias=exatas.filter(c=>c.clienteId===empresa);
   if(proprias.length>1) return {tipo:"ambigua"};
-  if(proprias.length===1) return {tipo:"existente",id:proprias[0].id};
+  if(proprias.length===1) return proprias[0].desativada===true?{tipo:"desativada"}:{tipo:"existente",id:proprias[0].id};
   if(exatas.length) return {tipo:"divergente"};
   if(visiveis.some(c=>Array.isArray(c.componentes) &&
     c.componentes.some(x=>x && key(x.serie)===key(codigo))))
