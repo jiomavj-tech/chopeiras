@@ -368,6 +368,32 @@ function dataAgendaPendente(o){
    confunde identificadores com associações de cadastro. */
 const normalBusca = v => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 const termosBusca = v => normalBusca(v).split(/\s+/).filter(Boolean);
+/* Pendências de cadastro, não diagnóstico. Ausente e explicitamente
+   desconhecido são diferentes; nenhum valor é inferido da série. */
+function estadoInformacao(v){
+  const n=normalBusca(v);
+  if(!n) return "ausente";
+  if(["nao sei","nao informado","nao informada","desconhecido","desconhecida","a conferir","a confirmar","sem dados","sem informacao","-","—","?"].includes(n)) return "desconhecido";
+  return "informado";
+}
+function pendenciasFicha(c){
+  const lista=[];
+  if(c.provisorio) lista.push({chave:"provisoria",rot:"Cadastro provisório"});
+  for(const [chave,rot,v] of [
+    ["identificacao","Etiqueta",c.codigo],["identificacao","Marca",c.marca],
+    ["identificacao","Modelo",c.modelo],["compressor","Modelo no resumo do compressor",c.compressorModelo],
+    ["gas","Gás no resumo do compressor",c.compressorGas]
+  ]){
+    const estado=estadoInformacao(v);
+    if(estado!=="informado") lista.push({chave,rot:rot+(estado==="ausente"?" não informado":" a confirmar"),estado});
+  }
+  if(!(Array.isArray(c.componentes) && c.componentes.some(x=>x && estadoInformacao(x.tipo)==="informado")))
+    lista.push({chave:"componentes",rot:"Sem componente identificado na ficha atual"});
+  if(!(c.fotoId || c.thumb || (Array.isArray(c.fotos) && c.fotos.some(Boolean))))
+    lista.push({chave:"foto",rot:"Sem referência de foto"});
+  return lista;
+}
+
 function combinaBusca(consulta,campos){
   const alvos=campos.map(normalBusca);
   return termosBusca(consulta).every(t=>alvos.some(x=>x.includes(t)));
@@ -441,6 +467,8 @@ if(typeof module !== "undefined" && module.exports){
     normalBusca,
     termosBusca,
     combinaBusca,
+    estadoInformacao,
+    pendenciasFicha,
     celulaCsv,
     csvSemana,
     diasAte

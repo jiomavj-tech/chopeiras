@@ -432,6 +432,18 @@ eq('nenhum campo de acesso fica desprotegido na regra do próprio nome',
 certo('o chamado do cliente continua a nascer como aberto',
       /request\.resource\.data\.status == 'aberto'/.test(regras));
 
+eq("estado vazio",N.estadoInformacao("  "),"ausente");
+eq("estado explicitamente desconhecido",N.estadoInformacao("Não sei"),"desconhecido");
+eq("zero da etiqueta é informação",N.estadoInformacao("000"),"informado");
+eq("sem dados não é inventado",N.estadoInformacao("Sem dados"),"desconhecido");
+const ficha={codigo:"000",marca:"Marca A",modelo:"Modelo A",compressorModelo:"não sei",compressorGas:"",componentes:[{tipo:"Compressor",serie:"X"}],fotos:["legado"]};
+eq("resumo desconhecido não inferido da ficha",N.pendenciasFicha(ficha),[
+  {chave:"compressor",rot:"Modelo no resumo do compressor a confirmar",estado:"desconhecido"},
+  {chave:"gas",rot:"Gás no resumo do compressor não informado",estado:"ausente"}
+]);
+eq("ficha não muda após conferência",ficha.compressorModelo,"não sei");
+eq("referência de foto legada conta",N.pendenciasFicha({...ficha,fotos:[],fotoId:"ref"}).some(x=>x.chave==="foto"),false);
+eq("componentes vazios não contam",N.pendenciasFicha({...ficha,componentes:[{}]}).some(x=>x.chave==="componentes"),true);
 /* ── resultado ────────────────────────────────────────────── */
 console.log('');
 if(falhas.length){
