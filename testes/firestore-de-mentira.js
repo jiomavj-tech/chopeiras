@@ -90,7 +90,7 @@
   }
 
   async function aplicarLote(escritas){
-    const modo=window.__modoLote;window.__modoLote=null;
+    const modo=window.__lotesTeste?.length?window.__lotesTeste.shift():window.__modoLote;window.__modoLote=null;
     if(modo==="rejeitar") throw Object.assign(new Error("falha sintética"),{code:"permission-denied"});
     if(modo==="aguardar") await new Promise(r=>window.__liberarLote=r);
     const copia=clonar(LOJA);
