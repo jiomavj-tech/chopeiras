@@ -59,6 +59,7 @@ const SERVICOS_SUGERIDOS = [
    do app de compressores. Traz só o que ainda não existe, e sempre com
    preço zerado: o valor é seu, não do catálogo. */
 async function importarPecasCompressores(){
+  if(lerEnvioFicha()?.colecao==="pecas" || lerEnvioFicha()?.inacessivel) return toast("Confira a edição anterior do catálogo antes de importar.","err");
   const bt = $("btImportar");
   if(bt) bt.disabled = true;
   try{
@@ -124,6 +125,7 @@ function telaPecas(){
   if(editando && editando.tipo === "peca") return formPeca();
 
   $("tela").innerHTML =
+    '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
     '<div class="btns" style="margin:0 0 12px">' +
       '<button class="btn pri" onclick="novaPeca()">+ Nova peça</button>' +
       '<button class="btn" id="btImportar" onclick="importarPecasCompressores()">Trazer do Compressores</button>' +
@@ -168,6 +170,7 @@ function formPeca(){
   $("tela").innerHTML =
     '<div class="card">' +
       '<h2>' + (editando.id ? "Editar peça" : "Nova peça") + '</h2>' +
+      '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
       '<div class="muted">O preço aqui é o de venda: é ele que entra no orçamento, e dá para ' +
         'mudar em cada orçamento sem mexer no cadastro.</div>' +
 
@@ -181,8 +184,8 @@ function formPeca(){
 
       '<div class="lin">' +
         '<div><label>Código</label><input id="p_cod" value="' + esc(d.codigo) + '"></div>' +
-        '<div style="flex:0 0 100px"><label>Unidade</label><input id="p_un" value="' +
-          esc(d.unidade || "un") + '"></div>' +
+        '<div style="flex:0 0 100px"><label>Unidade</label><input id="p_un" list="unidadesPeca" value="' +
+          esc(d.unidade || "un") + '"><datalist id="unidadesPeca"><option value="un"><option value="m"><option value="kg"><option value="l"><option value="par"><option value="kit"></datalist></div>' +
       '</div>' +
       '<label>Preço de venda</label>' +
       '<input id="p_preco" inputmode="decimal" value="' +
@@ -199,44 +202,78 @@ function formPeca(){
     '</div>';
 }
 
+function codigoPeca(v){return String(v||"").trim().toLowerCase();}
+function validarPeca(d){
+  if(!d.descricao)return "Falta a descrição da peça.";
+  if(!d.unidade)return "Informe a unidade (un, m, kg, l, par, kit ou outra).";
+  if(d.precoVenda===null)return "Informe o preço válido com até duas casas decimais. Para zero, digite 0.";
+  if(d.codigo.length>150||d.descricao.length>300||d.unidade.length>40||d.aplicacao.length>2500||d.observacoes.length>10000)
+    return "Texto acima do limite do cadastro. Reduza o campo antes de salvar.";
+  return "";
+}
 async function salvarPeca(){
-  const d = {
-    codigo: $("p_cod").value.trim(),
-    descricao: $("p_desc").value.trim(),
-    unidade: $("p_un").value.trim() || "un",
-    precoVenda: decimalCadastro($("p_preco").value,2),
-    aplicacao: $("p_aplic").value.trim(),
-    observacoes: $("p_obs").value.trim()
+  if(!EU.admin||editando?.tipo!=="peca")return;
+  const d={
+    codigo:$("p_cod").value.trim(),descricao:$("p_desc").value.trim(),
+    unidade:$("p_un").value.trim(),precoVenda:decimalCadastro($("p_preco").value,2),
+    aplicacao:$("p_aplic").value.trim(),observacoes:$("p_obs").value.trim()
   };
-  if(!d.descricao) return toast("Falta a descrição da peça.", "err");
-  if(d.precoVenda===null) return toast("Informe o preço válido com até duas casas decimais. Para zero, digite 0.","err");
-
-  $("btPeca").disabled = true;
-  try{
-    if(editando.id) await db.collection("pecas").doc(editando.id).update(d);
-    else {
-      d.criadoEm = firebase.firestore.FieldValue.serverTimestamp();
-      await db.collection("pecas").add(d);
-    }
-    await recarregar();
-    irPara("pecas");
-    toast("Peça salva.", "ok");
-  }catch(e){
-    toast("Não deu para salvar: " + (e.message || e), "err");
-    const b = $("btPeca"); if(b) b.disabled = false;
-  }
+  const erro=validarPeca(d);if(erro)return toast(erro,"err");
+  return gravarPecaConferida(d);
 }
-
 async function apagarPeca(){
-  if(!confirm("Apagar esta peça do cadastro? Os orçamentos já feitos não mudam.")) return;
-  try{
-    await db.collection("pecas").doc(editando.id).delete();
-    await recarregar();
-    irPara("pecas");
-    toast("Peça apagada.", "ok");
-  }catch(e){ toast("Não deu para apagar: " + (e.message || e), "err"); }
+  if(!EU.admin||editando?.tipo!=="peca"||!editando.id)return;
+  if(!confirm("Apagar esta peça do catálogo? Orçamentos e históricos já registrados não mudam. Confira o código e a descrição antes de continuar."))return;
+  return gravarPecaConferida(null);
 }
-
+async function gravarPecaConferida(d){
+  const ficha=editando,conta=chaveCarga(),chave=chaveEnvioFicha(),banco=db;
+  const vigente=()=>EU.admin&&editando===ficha&&chaveCarga()===conta;
+  if(!vigente()||ficha.tipo!=="peca"||ficha.gravando||conferindoEnvioFicha)return;
+  if(lerEnvioFicha(chave))return toast("Confira a edição anterior antes de repetir.","err");
+  if(lerDiarioImportacao()?.pendenteHash)return toast("Confira a importação pendente antes de editar o catálogo.","err");
+  if(!navigator.onLine&&!window.__demoLoja)return toast("Sem internet. Preserve o formulário até a conexão voltar.","err");
+  ficha.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,button")].map(el=>({el,disabled:el.disabled}));
+  controles.forEach(x=>x.el.disabled=true);
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
+  let recibo=null;
+  try{
+    const snap=await banco.collection("pecas").get({source:"server"});
+    if(!vigente())return;
+    if(snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))throw erro("Catálogo não confirmado no servidor.");
+    const lista=snap.docs.map(x=>({...x.data(),id:x.id}));
+    if(d&&codigoPeca(d.codigo)&&lista.some(x=>x.id!==ficha.id&&codigoPeca(x.codigo)===codigoPeca(d.codigo)))
+      throw erro("Já existe outra peça com este código no servidor.");
+    const atual=ficha.id?lista.find(x=>x.id===ficha.id):null;
+    // Comparar campos relevantes, inclusive campos adicionais na exclusão.
+    const campos=d?Object.keys(d).sort():[...new Set([...Object.keys(atual||{}),...Object.keys(ficha.dados||{})])].filter(x=>x!=="id"&&x!=="criadoEm").sort();
+    if(ficha.id&&(!atual||await provaImportacao(atual,campos)!==await provaImportacao(ficha.dados,campos)))
+      throw erro("O cadastro mudou desde que foi aberto. Atualize e confira.");
+    const id=ficha.id||((d&&codigoPeca(d.codigo))?"manual-"+await hashImportacao(codigoPeca(d.codigo)):undefined);
+    const ref=banco.collection("pecas").doc(id);
+    const antes=await provaImportacao(atual,campos),depois=await provaImportacao(d?{...atual,...d}:null,campos);
+    if(!vigente())return;
+    recibo={colecao:"pecas",id:ref.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar o recibo. Nenhuma gravação iniciada.");}
+    await banco.runTransaction(async tx=>{
+      const s=await tx.get(ref);
+      if(!vigente()||await provaImportacao(s.exists?s.data():null,campos)!==antes)
+        throw erro("O cadastro mudou durante o envio. Confira antes de repetir.");
+      if(!vigente())throw erro("A conta ou cadastro mudou durante o envio.");
+      if(d){if(s.exists)tx.update(ref,d);else tx.set(ref,{...d,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});}
+      else tx.delete(ref);
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
+    await recarregar();
+    if(vigente()){irPara("pecas");toast(d?"Peça salva e confirmada.":"Exclusão confirmada. Orçamentos preservados.","ok");}
+  }catch(err){
+    if(recibo&&["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))retirarEnvioFicha(chave,recibo.id);
+    if(vigente()){toast((lerEnvioFicha(chave)?"Gravação sem confirmação. Confira o recibo antes de repetir. ":"Não deu: ")+(err.message||err),"err");
+      if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();}
+  }finally{ficha.gravando=false;if(vigente())controles.forEach(x=>x.el.disabled=x.disabled);}
+}
 /* ═══════════════ ORÇAMENTO ═══════════════ */
 
 function valorOrcTexto(v){

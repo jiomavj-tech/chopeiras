@@ -1,0 +1,54 @@
+const assert=require('node:assert/strict');
+const fs=require('fs');
+const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
+ try{
+  const pg=await b.newPage({viewport:{width:390,height:844}});
+  pg.on('dialog',d=>d.accept());
+  await pg.addInitScript(fs.readFileSync(__dirname+'/firestore-de-mentira.js','utf8'));
+  await pg.route(/gstatic\.com|googleapis\.com|accounts\.google\.com|\/sw\.js(\?|$)/,r=>r.abort());
+  await pg.goto(process.env.URL_TESTE);await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{
+   __LOJA.pecas={p1:{codigo:'FIC-01',descricao:'Peça fictícia',unidade:'un',precoVenda:17,aplicacao:'',observacoes:''}};
+   __LOJA.ordens={o1:{numero:'OS-FICTICIA',status:'orcamento_aprovado',orcamento:{itens:[{pecaId:'p1',descricao:'Peça fictícia',valorUnit:17,qtd:1,tipo:'peca'}],total:17}}};
+   __salvarLoja();
+  });
+  await pg.reload();await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{irPara('pecas');novaPeca();});
+  await pg.fill('#p_desc','Outra peça');await pg.fill('#p_cod',' fic-01 ');await pg.fill('#p_preco','19');
+  await pg.fill('#p_un','');await pg.click('#btPeca');
+  assert((await pg.textContent('#toast')).includes('unidade'));
+  await pg.fill('#p_un','un');await pg.click('#btPeca');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('código'));
+  assert.equal(await pg.evaluate(()=>Object.keys(__LOJA.pecas).length),1);
+  await pg.evaluate(()=>editarPeca('p1'));
+  await pg.fill('#p_preco','25');
+  await pg.evaluate(()=>{__LOJA.pecas.p1.precoVenda=22;__salvarLoja();});
+  await pg.click('#btPeca');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('mudou'));
+  assert.equal(await pg.evaluate(()=>__LOJA.pecas.p1.precoVenda),22);
+  await pg.reload();await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{irPara('pecas');editarPeca('p1');});
+  await pg.fill('#p_preco','23');await pg.evaluate(()=>__modoLote='rejeitar');
+  await pg.click('#btPeca');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('falha sintética'));
+  assert.equal(await pg.evaluate(()=>__LOJA.pecas.p1.precoVenda),22);
+  await pg.evaluate(()=>__modoLote='resposta-perdida');
+  await pg.click('#btPeca');await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('sem confirmação'));
+  assert.equal(await pg.evaluate(()=>__LOJA.pecas.p1.precoVenda),23);
+  await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>irPara('pecas'));
+  await pg.click('button:has-text("Conferir edição anterior")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('confirmada'));
+  assert.equal(await pg.evaluate(()=>Object.keys(__LOJA.pecas).length),1);
+  const ordem=await pg.evaluate(()=>JSON.stringify(__LOJA.ordens.o1));
+  await pg.evaluate(()=>editarPeca('p1'));await pg.evaluate(()=>__modoLote='resposta-perdida');
+  await pg.click('button:has-text("Apagar")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('sem confirmação'));
+  assert.equal(await pg.evaluate(()=>__LOJA.pecas.p1),undefined);
+  await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>irPara('pecas'));
+  await pg.click('button:has-text("Conferir edição anterior")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('confirmada'));
+  assert.equal(await pg.evaluate(()=>JSON.stringify(__LOJA.ordens.o1)),ordem);
+  assert(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('Catálogo manual: unidade, código duplicado, concorrência, rejeição, confirmação incerta e exclusão preservando orçamento.');
+ }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

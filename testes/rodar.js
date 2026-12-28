@@ -137,7 +137,7 @@ servidor.listen(PORTA, '127.0.0.1', async () => {
 
   if(!await correr('unidade.js', ambiente)) falhou++;
 
-  for (const suite of ['1-cadastros.js', '2-chamados.js', '3-orcamento.js', '4-laudo-e-semana.js', '5-cache.js', '6-sincronia.js', '7-agenda.js', '8-carga.js', '9-fotos.js', '10-fichas.js', '11-etiqueta.js', '12-precos.js', '13-orcamento-seguro.js', '14-avulso.js', '15-lote-chamado.js', '16-importacao-confirmada.js', '17-ficha-confirmada.js', '18-componentes.js', '19-servico-preciso.js', '20-fotos-ordem.js', '21-status-confirmado.js', '22-laudo-revisao.js']) {
+  for (const suite of ['1-cadastros.js', '2-chamados.js', '3-orcamento.js', '4-laudo-e-semana.js', '5-cache.js', '6-sincronia.js', '7-agenda.js', '8-carga.js', '9-fotos.js', '10-fichas.js', '11-etiqueta.js', '12-precos.js', '13-orcamento-seguro.js', '14-avulso.js', '15-lote-chamado.js', '16-importacao-confirmada.js', '17-ficha-confirmada.js', '18-componentes.js', '19-servico-preciso.js', '20-fotos-ordem.js', '21-status-confirmado.js', '22-laudo-revisao.js', '23-peca-confirmada.js']) {
     if (!await correr(suite, ambiente)) falhou++;
   }
 
