@@ -30,63 +30,28 @@ function textoConvite(c){
     "pedir para buscar, ver o orçamento, aprovar e acompanhar até a entrega. " +
     "Não precisa instalar nada.\n\n" +
     enderecoDoApp() + "\n\n" +
-    "Para liberar o seu acesso, me manda:\n" +
-    "1) CNPJ da empresa (ou CPF, se for em seu nome)\n" +
-    "2) o e-mail que você vai usar para entrar\n\n" +
+    "Para solicitar seu acesso, me informa o nome da empresa e o e-mail Google que você usa. " +
+    "Se for necessário conferir CPF/CNPJ, combinamos um canal adequado. Não envie senhas.\n\n" +
     "Precisa ser um e-mail do Google (gmail), porque é por ele que o " +
     "aplicativo reconhece você. Assim que mandar, eu libero e já dá para usar.";
 }
 
-/* Partilhar abre o menu do telemóvel (WhatsApp, mensagem, e-mail).
-   Onde não houver, copia — e onde nem isso houver, mostra o texto para
-   copiar à mão, que é sempre melhor do que um botão que não faz nada. */
+/* Prévia local antes de qualquer canal. Cancelar ou falhar no
+   compartilhamento não copia nem abre outro aplicativo automaticamente. */
 async function convidarCliente(clienteId){
-  const c = clienteId ? CLIENTES.find(x => x.id === clienteId) : null;
-  const texto = textoConvite(c);
-
-  /* Com o WhatsApp do cliente no cadastro, vai direto para a conversa
-     dele — é um toque a menos e não erra o contacto. */
-  const numero = whatsDo(c);
-  if(numero){
-    window.open("https://wa.me/" + numero + "?text=" + encodeURIComponent(texto), "_blank");
-    return;
-  }
-
-  if(navigator.share){
-    try{ await navigator.share({title:"Chopeiras — Giba Soluções", text:texto}); return; }
-    catch(e){ if(e && e.name === "AbortError") return; }
-  }
+  const contexto=contextoMensagem();
+  if(!contexto()||VISTA!=="clientes")return;
+  const c=clienteId?CLIENTES.find(x=>x.id===clienteId):null;
+  if(clienteId&&!c)return toast("Cadastro não disponível. Confira o destinatário.","err");
   try{
-    await navigator.clipboard.writeText(texto);
-    toast("Convite copiado. É só colar no WhatsApp.", "ok");
-    return;
-  }catch(e){ /* sem área de transferência: mostra para copiar à mão */ }
-
-  mostrarConvite(texto);
-}
-
-function mostrarConvite(texto){
-  $("tela").innerHTML =
-    '<div class="card">' +
-      '<h2>Convite para o cliente</h2>' +
-      '<div class="muted">Copie este texto e mande para ele.</div>' +
-      '<textarea aria-label="Texto do convite para copiar" id="txtConvite" style="min-height:230px">' + esc(texto) + '</textarea>' +
-      '<div class="btns">' +
-        '<button class="btn pri" onclick="copiarConvite()">Copiar</button>' +
-        '<button class="btn" onclick="irPara(\'clientes\')">Voltar</button>' +
-      '</div>' +
-    '</div>';
-}
-
-function copiarConvite(){
-  const t = $("txtConvite");
-  t.select(); t.setSelectionRange(0, 99999);
-  try{
-    document.execCommand("copy");
-    toast("Copiado.", "ok");
-  }catch(e){
-    toast("Selecione o texto e copie à mão.", "err");
-  }
+    const atual=c?await confirmarContatoMensagem(c):null;
+    if(!contexto())return;
+    const assinatura=JSON.stringify(dadosContatoMensagem(atual));
+    const vigente=()=>contexto()&&(!c||CLIENTES.some(x=>x.id===c.id&&JSON.stringify(dadosContatoMensagem(x))===assinatura));
+    previaMensagem({titulo:"Convite para o cliente",destinatario:atual?dadosContatoMensagem(atual).nome:"Convite geral (escolha o destinatário)",
+      numero:whatsDo(atual),texto:textoConvite(atual),vigente,
+      origem:atual?"Contato conferido no servidor. "+origemNumeroMensagem(atual):"Convite sem destinatário associado."});
+  }catch(e){if(contexto())toast(e.message||"Não foi possível conferir o contato.","err");}
 }
 
 function corpoClientes(){

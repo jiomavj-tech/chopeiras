@@ -58,6 +58,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.selectOption('#filtroSemana','proximos');assert.equal(await pg.locator('#listaSemana .reg').count(),2);
   await pg.selectOption('#filtroSemana','orcAConferir');assert.equal(await pg.locator('#listaSemana .reg').count(),3);
   await pg.selectOption('#filtroSemana','dataInvalida');
+  await pg.selectOption('#perfilCsv','conferencia');
   const espera=pg.waitForEvent('download');await pg.getByRole('button',{name:'Baixar lista CSV'}).click();
   const dl=await espera,txt=fs.readFileSync(await dl.path(),'utf8');
   assert(dl.suggestedFilename().includes('Roteiro_2026-12-31'));

@@ -36,6 +36,11 @@ errado('CPF curto cai',                N.cpfValido('5299822472'));
 eq('WhatsApp ganha o 55',        N.soWhats('48 99999-1234'), '5548999991234');
 eq('WhatsApp que já tem 55 fica', N.soWhats('5548999991234'), '5548999991234');
 eq('telefone curto demais vira vazio', N.soWhats('1234'), '');
+eq('ramal não vira outro destinatário',N.soWhats('48 99999-1234 ramal 567'),'');
+eq('dois telefones não se juntam',N.soWhats('48 99999-1234 / 48 3333-1111'),'');
+eq('internacional explícito permitido',N.soWhats('+1 (202) 555-0123'),'12025550123');
+eq('prefixo brasileiro incorreto não vira outro número',N.soWhats('+55 48 123'),'');
+eq('número longo sem país explícito é recusado',N.soWhats('123456789012'),'');
 
 /* ── dinheiro ─────────────────────────────────────────────── */
 eq('vírgula é decimal, não milhar', N.paraNumero('1.234,56'), 1234.56);
@@ -194,12 +199,20 @@ eq('neutraliza sinal +',N.celulaCsv('+123'),'"\'+123"');
 eq('neutraliza sinal -',N.celulaCsv('-123'),'"\'-123"');
 eq('neutraliza @',N.celulaCsv('@SUM(1)'),'"\'@SUM(1)"');
 eq('neutraliza tabulação e nova linha',N.celulaCsv('\t=1\n2'),'"\' =1 2"');
+eq('neutraliza controle antes de fórmula',N.celulaCsv('\u0001=1+1'),'"\' =1+1"');
+certo('neutraliza fórmula após zero-width',N.celulaCsv('\u200b=1+1').startsWith('"\''));
+const linhaPrivada={numero:'OS-FIC',cliente:'NOME-PRIVADO',referencia:'ID-PRIVADO',statusOriginal:'ORIGINAL-PRIVADO'};
+certo('CSV mínimo exclui campos administrativos',!N.csvSemana([linhaPrivada]).includes('PRIVADO'));
+certo('CSV conferência opt-in mantém campos permitidos',N.csvSemana([linhaPrivada],'conferencia').includes('NOME-PRIVADO'));
 certo('CSV preserva zeros e sai com BOM',N.csvSemana([{etiqueta:'0069'}]).startsWith('\uFEFF') && N.csvSemana([{etiqueta:'0069'}]).includes('"0069"'));
 
 /* ── texto ────────────────────────────────────────────────── */
 eq('esc fecha as tags', N.esc('<b>&"'), '&lt;b&gt;&amp;&quot;');
 eq('esc aceita nulo', N.esc(null), '');
-eq('nome de arquivo sem acento nem espaço', N.limparNome('Bar do Zé & Cia'), 'bar-do-z-cia');
+eq('nome de arquivo sem acento nem espaço', N.limparNome('Bar do Zé & Cia'), 'bar-do-ze-cia');
+eq('nome Unicode não fica vazio',N.limparNome('名字 零'),'名字-零');
+eq('nome só de separadores ganha fallback',N.limparNome('... / \\'),'documento');
+certo('nome longo Unicode limitado em bytes',Buffer.byteLength(N.limparNome('名字 '.repeat(100)))<=96);
 
 certo('busca ignora acentos e combina termos', N.combinaBusca('ZE 0069',['Bar do Zé','0069']));
 errado('busca preserva zeros de etiqueta', N.combinaBusca('0069',['69']));

@@ -373,7 +373,7 @@ function painelAdmin(o){
 /* Integrações explícitas e somente com estado confirmado. Não usa
    valores ainda digitados no formulário de mudança. */
 function ordemParaIntegracao(id){
-  if(!EU.admin || lerEnvioFicha() || editando?.movendo || !navigator.onLine ||
+  if(!EU.admin || !acessoLiberadoNaTela() || lerEnvioFicha() || editando?.movendo || !navigator.onLine ||
     !CARGA.temDados || !["servidor","carregado"].includes(CARGA.estado)){
     toast("Confirme a alteração e atualize o cadastro antes de usar a integração.","err");return null;
   }
@@ -430,24 +430,38 @@ function botaoWhats(o){
   if(!numero)return '<button class="btn" disabled title="Sem WhatsApp no cadastro">Sem WhatsApp</button>';
   return '<button class="btn" data-id="'+esc(o.id)+'" onclick="avisarWhats(this.dataset.id)">Avisar no WhatsApp</button>';
 }
-function avisarWhats(id){
-  const o=ordemParaIntegracao(id);if(!o)return;
-  const c=CLIENTES.find(x=>x.id===o.clienteId),numero=whatsDo(c);
-  if(!numero)return toast("Esta empresa não tem WhatsApp no cadastro.","err");
-
-  /* Nada de número de OS nem de subtotais: o cliente não sabe o que é
-     OS, e a decomposição peças/serviço só convida a negociar item a
-     item. Ele precisa de saber o quê, quando, quanto e o que decidir. */
-  const ultima = (o.historico || [])[(o.historico || []).length - 1] || {};
-  const passo = proximoPassoCliente(o);
-  const texto =
-    (c.contato ? "Oi, " + c.contato + "! " : "Oi! ") +
+function textoAvisoWhats(o,c){
+  const h=Array.isArray(o.historico)?o.historico:[],ultima=h[h.length-1]||{};
+  const passo=proximoPassoCliente(o);
+  return (c.contato ? "Oi, " + c.contato + "! " : "Oi! ") +
     "Sobre a sua chopeira " + (o.chopeiraCodigo || "") + ":\n\n" +
-    recadoCliente(o) +
-    (ultima.nota ? "\n" + ultima.nota : "") +
-    (passo ? "\n\n" + passo : "") +
-    "\n\nQualquer dúvida é só chamar.";
-  window.open("https://wa.me/" + numero + "?text=" + encodeURIComponent(texto), "_blank");
+    recadoCliente(o) + (ultima.nota ? "\n" + ultima.nota : "") +
+    (passo ? "\n\n" + passo : "") + "\n\nQualquer dúvida é só chamar.";
+}
+async function avisarWhats(id){
+  const contexto=contextoMensagem(),o=ordemParaIntegracao(id);
+  if(!o||!contexto()||VISTA!=="chamados"||editando?.id!==id)return;
+  const c=CLIENTES.find(x=>x.id===o.clienteId),numero=whatsDo(c);
+  if(!numero)return toast("Número de contato não informado ou inválido. Confira o cadastro.","err");
+  const texto=textoAvisoWhats(o,c),empresa=o.clienteId,maquina=o.chopeiraId,estado=o.status;
+  try{
+    const [atual,snap]=await Promise.all([confirmarContatoMensagem(c),db.collection("ordens").doc(id).get({source:"server"})]);
+    if(!contexto())return;
+    const ordem=snap.exists?{...snap.data(),id:snap.id}:null;
+    if(!ordem||ordem.id!==id||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||
+      ordem.clienteId!==empresa||ordem.chopeiraId!==maquina||ordem.status!==estado||textoAvisoWhats(ordem,atual)!==texto)
+      throw new Error("O chamado mudou no servidor. Atualize e confira o texto; nenhuma mensagem foi aberta.");
+    const assinatura=JSON.stringify(dadosContatoMensagem(atual));
+    const vigente=()=>{
+      if(!contexto()||editando?.id!==id||lerEnvioFicha()||editando.movendo||!navigator.onLine||
+        !["servidor","carregado"].includes(CARGA.estado))return false;
+      const os=ordensDaConta().find(x=>x.id===id),cli=CLIENTES.find(x=>x.id===empresa);
+      return !!os&&!!cli&&os.clienteId===empresa&&os.chopeiraId===maquina&&os.status===estado&&
+        JSON.stringify(dadosContatoMensagem(cli))===assinatura&&textoAvisoWhats(os,cli)===texto;
+    };
+    previaMensagem({titulo:"Aviso do chamado",destinatario:dadosContatoMensagem(atual).nome,numero,texto,vigente,
+      origem:"Contato e situação conferidos no servidor. "+origemNumeroMensagem(atual)});
+  }catch(e){if(contexto())toast(e.message||"Não foi possível conferir a mensagem.","err");}
 }
 
 async function moverOrdem(){

@@ -45,6 +45,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   assert((await pg.locator('#tela').innerText()).includes('4 com situação a conferir'));
   await pg.selectOption('#filtroSemana','atrasados');assert.equal(await pg.locator('#listaSemana .reg').count(),1);
   await pg.selectOption('#filtroSemana','conferir');assert.equal(await pg.locator('#listaSemana .reg').count(),4);
+  await pg.selectOption('#perfilCsv','conferencia');
   const espera=pg.waitForEvent('download');await pg.getByRole('button',{name:'Baixar lista CSV'}).click();
   const csv=fs.readFileSync(await (await espera).path(),'utf8');
   assert(csv.includes('OS-LEGADO')&&csv.includes('OS-AUSENTE')&&csv.includes('Situação a conferir')&&csv.includes('Status original'));

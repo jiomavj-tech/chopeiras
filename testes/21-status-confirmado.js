@@ -44,6 +44,8 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Agenda sincronizada'));
   const ag=await pg.evaluate(()=>__agendaMock[0]);assert.equal(ag.status,'recolha_agendada');assert.equal(ag.c.data,'2027-01-02');
   await pg.locator('button:has-text("Avisar no WhatsApp")').click();
+  await pg.waitForSelector("#previaMensagem");assert.equal(await pg.evaluate(()=>__whatsMock.length),0);
+  await pg.getByRole("button",{name:"Abrir WhatsApp",exact:true}).click();
   assert.equal(await pg.evaluate(()=>__whatsMock.length),1);
   // Rejeição atômica, sem histórico/integrações.
   await pg.selectOption('#os_status','recebido');await pg.evaluate(()=>{window.__modoLote='rejeitar';});

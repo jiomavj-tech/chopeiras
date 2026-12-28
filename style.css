@@ -159,3 +159,8 @@ ol.passos li{margin-bottom:7px}
 button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{
   outline:2px solid var(--copperhi);outline-offset:2px
 }
+
+.previaMensagem{overflow-wrap:anywhere}
+.previaMensagem textarea{white-space:pre-wrap;min-width:0}
+.previaMensagem .btn{white-space:normal;min-height:44px;max-width:100%}
+#perfilCsv{min-width:0;max-width:100%}
