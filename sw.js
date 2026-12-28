@@ -1,10 +1,10 @@
 /* Shell público de uma única versão. Nunca cachear Firebase/Auth/API,
    credenciais, registros, ou recursos de outros aplicativos. */
-const VERSAO = 'chopeiras-v64';
+const VERSAO = 'chopeiras-v65';
 const MANIFESTO = {
-  "version": "chopeiras-v64",
+  "version": "chopeiras-v65",
   "assets": {
-    "index.html": "2606ce0b3a29e9be5cc2d3c0ce8bfb562f32988da3dc9dc7ef0cf4667c912696",
+    "index.html": "0f994596803e1acaf594cac144f0631c41c1e59695dbb8d1f85751ab31fd0f96",
     "style.css": "03139556fac8693fc544f54daa62b90583c3f6c4b80949cd67bf05037eb51826",
     "nucleo.js": "c2bf6871fd52af55e5ff46848934574528cdf3d3ff653707d3cc4959a249c874",
     "arranque.js": "33c7242adcb3586f5f0318c34ff1f79285684daf522a74228f313a430bd2f242",
@@ -30,48 +30,78 @@ const MANIFESTO = {
     "vendor/firebase-10.14.1/LICENSE.txt": "065e45b5674f9bf76670496e5472611b3fbd87fbeaf99336725430a9909cb687"
   }
 };
-const MANIFESTO_SHA256 = '625a52aaf8ca6fe3c90488d7d109e110f17139f01463d78b5058eefca18316a4';
+const MANIFESTO_SHA256 = 'b04cd9f2ce5b6641fbfc7240dffc852b0afddfefa45427239eca92bfc97187ab';
 const CACHE=VERSAO+"-"+MANIFESTO_SHA256.slice(0,12);
-const TEMP=CACHE+"-instalando";
+const TEMP=CACHE+"-instalando",REPARO=CACHE+"-reparando";
 const NUMERO=VERSAO.slice("chopeiras-v".length);
 const ESCOPO=self.registration.scope;
 const PAGINA=new URL("index.html",ESCOPO).href,RAIZ=ESCOPO;
 const URLS=new Map(Object.entries(MANIFESTO.assets||{}).map(([p,hash])=>[new URL(p,ESCOPO).href,hash]));
-const proprio=k=>/^chopeiras-v\d+(?:-[a-f0-9]{12}(?:-instalando)?)?$/.test(k);
+const proprio=k=>/^chopeiras-v\d+(?:-[a-f0-9]{12}(?:-instalando|-reparando)?)?$/.test(k);
+async function respostaConfere(r,hash){
+  if(!r?.ok||r.redirected)return false;
+  try{
+    const bytes=await r.clone().arrayBuffer();
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+    return digest===hash;
+  }catch(_){return false;}
+}
 async function respostaVerificada(url,hash){
   const busca=new URL(url);busca.searchParams.set("v",NUMERO);
   const r=await fetch(new Request(busca.href,{cache:"reload",credentials:"same-origin"}));
-  if(!r.ok||r.redirected)throw new Error("Arquivo indisponível: "+url);
-  const bytes=await r.clone().arrayBuffer();
-  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
-  if(digest!==hash)throw new Error("Outra versão do arquivo: "+url);
+  if(!await respostaConfere(r,hash))throw new Error("Arquivo indisponível ou outra versão: "+url);
   return r;
+}
+async function auditarCache(c){
+  const exames=await Promise.allSettled([...URLS].map(async([url,hash])=>respostaConfere(await c.match(url),hash)));
+  return exames.every(r=>r.status==="fulfilled"&&r.value===true);
+}
+/* Instala ou recompõe a release inteira em cache temporária. Bytes
+   íntegros já existentes são reaproveitados; faltas ou corrupção só
+   podem ser reparadas por bytes da mesma release. Falha não apaga
+   nenhum cache válido anterior nem copia um conjunto incompleto. */
+async function completarCache(nomeTemporario,reutilizar){
+  const existia=(await caches.keys()).includes(CACHE);
+  const base=existia&&reutilizar?await caches.open(CACHE):null;
+  const temporario=await caches.open(nomeTemporario);
+  try{
+    const resultados=await Promise.allSettled([...URLS].map(async([url,hash])=>{
+      const anterior=base&&await base.match(url);
+      await temporario.put(url,await respostaConfere(anterior,hash)?anterior:await respostaVerificada(url,hash));
+    }));
+    if(resultados.some(r=>r.status!=="fulfilled")||!await auditarCache(temporario))throw new Error("Conjunto da versão incompleto.");
+    const destino=await caches.open(CACHE);
+    for(const url of URLS.keys()){
+      const r=await temporario.match(url);if(!r)throw new Error("Arquivo verificado desapareceu.");
+      await destino.put(url,r);
+    }
+    // O cache pode ter sido removido por outra aba/origem durante a
+    // cópia. Confere o cache nomeado atual, não só a referência antiga.
+    if(!(await caches.keys()).includes(CACHE)||!await auditarCache(await caches.open(CACHE)))throw new Error("Cache removido durante a reparação.");
+  }catch(err){
+    if(!existia)await caches.delete(CACHE);
+    throw err;
+  }finally{await caches.delete(nomeTemporario);}
+}
+let reparando=null;
+async function repararCache(){
+  if(!reparando){
+    reparando=completarCache(REPARO,true).then(()=>true,()=>false).finally(()=>{reparando=null;});
+  }
+  return reparando;
 }
 self.addEventListener("install",e=>{
   e.waitUntil((async()=>{
     if(MANIFESTO.version!==VERSAO||!URLS.has(PAGINA)||URLS.size<10)throw new Error("Manifesto inválido.");
-    const existia=(await caches.keys()).includes(CACHE);
-    const temporario=await caches.open(TEMP);
-    try{
-      const resultados=await Promise.allSettled([...URLS].map(async([url,hash])=>temporario.put(url,await respostaVerificada(url,hash))));
-      if(resultados.some(r=>r.status!=="fulfilled"))throw new Error("Conjunto da versão incompleto.");
-      const destino=await caches.open(CACHE);
-      for(const url of URLS.keys()){
-        const r=await temporario.match(url);if(!r)throw new Error("Arquivo verificado desapareceu.");
-        await destino.put(url,r);
-      }
-      // Atualizações aguardam consentimento explícito em uma única aba
-      // ou fechamento natural dos clientes da versão anterior.
-    }catch(err){
-      if(!existia)await caches.delete(CACHE);
-      throw err;
-    }finally{await caches.delete(TEMP);}
+    await completarCache(TEMP,false);
+    // Atualizações aguardam consentimento explícito em uma única aba
+    // ou fechamento natural dos clientes da versão anterior.
   })());
 });
 self.addEventListener("activate",e=>{
   e.waitUntil((async()=>{
     const c=await caches.open(CACHE);
-    for(const url of URLS.keys())if(!await c.match(url))throw new Error("Versão incompleta.");
+    if(!await auditarCache(c)&&!await repararCache())throw new Error("Versão incompleta; caches anteriores mantidos.");
     await Promise.all((await caches.keys()).filter(k=>proprio(k)&&k!==CACHE).map(k=>caches.delete(k)));
     await self.clients.claim();
   })());
@@ -85,18 +115,37 @@ self.addEventListener("message",e=>{
   })());
 });
 function indisponivel(pagina){
-  return pagina?new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chopeiras</title><h1>Versão indisponível</h1><p>Reconecte e tente novamente. Seus dados não foram apagados.</p><button onclick="location.reload()">Tentar novamente</button>',{status:503,headers:{"Content-Type":"text/html; charset=utf-8"}}):
-    new Response("Arquivo da versão indisponível.",{status:503});
+  return pagina?new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chopeiras — versão incompleta</title><style>body{font:16px system-ui,sans-serif;margin:24px;line-height:1.5}button{margin:6px;padding:12px;border:1px solid #999;border-radius:8px}</style></head><body><h1>Versão indisponível</h1><p>Alguns arquivos desta versão estão ausentes ou não puderam ser verificados. Nenhum cadastro ou dado local foi apagado.</p><p>Reconecte à internet e tente novamente. Se houver uma versão mais nova, procure atualização sem misturar os arquivos.</p><button onclick="location.reload()">Tentar novamente</button><button onclick="atualizar()">Procurar atualização</button><p id="estado" role="status"></p><script>
+async function atualizar(){
+ const e=document.getElementById("estado");
+ if(!navigator.onLine||!("serviceWorker" in navigator)){e.textContent="Sem conexão ou atualização disponível.";return;}
+ try{
+  e.textContent="Verificando versão completa…";
+  const r=await navigator.serviceWorker.getRegistration();
+  if(!r)throw Error();
+  await r.update();
+  if(r.installing)await new Promise((resolve,reject)=>{const w=r.installing,t=setTimeout(()=>reject(Error()),15000);function mudou(){if(w.state==="installed"||w.state==="activated"){clearTimeout(t);resolve();}else if(w.state==="redundant"){clearTimeout(t);reject(Error());}}w.addEventListener("statechange",mudou);mudou();});
+  if(!r.waiting){e.textContent="Nenhuma versão nova completa disponível. Tente novamente.";return;}
+  const canal=new MessageChannel(),antigo=navigator.serviceWorker.controller;
+  canal.port1.onmessage=a=>{if(a.data?.ok===false)e.textContent="Feche outras abas do aplicativo e tente novamente.";};
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(navigator.serviceWorker.controller!==antigo)location.reload();},{once:true});
+  r.waiting.postMessage({tipo:"ATIVAR_VERSAO"},[canal.port2]);
+ }catch(_){e.textContent="Não foi possível confirmar a atualização. Os dados não foram apagados.";}
+}
+</script></body></html>`,{status:503,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}}):new Response("Arquivo da versão indisponível.",{status:503});
 }
 async function arquivoDaVersao(url,pagina=false){
-  const hash=URLS.get(url);
-  if(!hash)return indisponivel(pagina);
+  const hash=URLS.get(url);if(!hash)return indisponivel(pagina);
   try{
-    const c=await caches.open(CACHE),cached=await c.match(url);
-    if(cached)return cached;
-    // Repara apenas com bytes exatos da MESMA release, nunca com a
-    // versão que por acaso está sendo publicada no servidor.
-    const r=await respostaVerificada(url,hash);await c.put(url,r.clone());return r;
+    let c=await caches.open(CACHE),cached=await c.match(url);
+    if(pagina){
+      if(!await auditarCache(c)&&!await repararCache())return indisponivel(true);
+      c=await caches.open(CACHE);cached=await c.match(url);
+    }else if(!await respostaConfere(cached,hash)){
+      if(!await repararCache())return indisponivel(false);
+      c=await caches.open(CACHE);cached=await c.match(url);
+    }
+    return await respostaConfere(cached,hash)?cached:indisponivel(pagina);
   }catch(_){return indisponivel(pagina);}
 }
 self.addEventListener("fetch",e=>{

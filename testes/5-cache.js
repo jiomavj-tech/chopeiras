@@ -89,6 +89,22 @@ const server=http.createServer((req,res)=>{
   },{k:cacheNovo,base:base+'/chopeiras/'});
   assert.deepEqual(reparados,Object.keys(m.assets).sort(),'purge seguido de reparo deve recompor toda a release, incluindo catálogo e licença não solicitados');
   assert((await pg.evaluate(()=>caches.keys())).includes('outro-app-v1'),'purge/reparo do app não toca cache irmã');
+  // Corrompe um byte apenas no cache ativo fictício. Servidor entrega
+  // temporariamente o núcleo de outra release; a resposta não pode ser
+  // usada, nem a reparação incompleta pode alterar os bytes preservados.
+  await pg.evaluate(async k=>{
+    const c=await caches.open(k);await c.put(new URL('./nucleo.js',location.href),new Response('CORRUPCAO-FICTICIA'));
+    await (await caches.open('chopeiras-v1')).put('/seed',new Response('versao antiga preservada no reparo'));
+  },cacheNovo);
+  parcial=true;await pg.reload({waitUntil:'domcontentloaded'});
+  await pg.getByRole('heading',{name:'Versão indisponível'}).waitFor();
+  assert.equal(await pg.locator('#nav button').count(),0);
+  assert.equal(await pg.evaluate(async k=>(await(await caches.open(k)).match(new URL('./nucleo.js',location.href))).text(),cacheNovo),'CORRUPCAO-FICTICIA');
+  assert((await pg.evaluate(()=>caches.keys())).includes('chopeiras-v1'));
+  assert((await pg.evaluate(()=>caches.keys())).includes('outro-app-v1'));
+  parcial=false;await pg.getByRole('button',{name:'Tentar novamente'}).click();await pg.waitForSelector('#nav button');
+  assert((await pg.evaluate(v=>fetch('./nucleo.js?v='+v).then(r=>r.text()),n+1)).includes('FIXTURE-RELEASE-NOVA'));
+  assert((await pg.evaluate(()=>caches.keys())).includes('chopeiras-v1'),'reparo não limpa versões antigas');
   semRede=true;await ctx.setOffline(true);
   await pg.reload({waitUntil:'domcontentloaded'});await pg.waitForSelector('#nav button');
   assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+(n+1));
@@ -98,12 +114,24 @@ const server=http.createServer((req,res)=>{
   assert.equal(await pg3.evaluate(()=>firebase.SDK_VERSION),'10.14.1');
   assert.equal(await pg3.locator('#nav button').count(),0);
   assert(await pg3.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  // Simula perda de um asset APENAS no perfil de teste; falha sem fingir demo.
+  // Perda de asset offline gera tela honesta, sem abrir shell parcial.
   await pg3.evaluate(async k=>{const c=await caches.open(k);await c.delete(new URL('./vendor/firebase-10.14.1/firebase-app-compat.js',location.href));},cacheNovo);
-  await pg3.reload({waitUntil:'domcontentloaded'});await pg3.waitForSelector('#agSDK:not([style*="display: none"])');
+  await pg3.reload({waitUntil:'domcontentloaded'});await pg3.getByRole('heading',{name:'Versão indisponível'}).waitFor();
   assert.equal(await pg3.locator('#nav button').count(),0);
-  assert((await pg3.locator('#agSDK').innerText()).includes('Nenhum cadastro foi apagado'));
-  console.log('Cache: manifesto, deploy parcial, duas abas, cache irmã, offline demo, SDK estático e perfil limpo, aviso se asset ausente em 390px.');
+  assert((await pg3.locator('body').innerText()).includes('Nenhum cadastro ou dado local foi apagado'));
+  // Purge integral offline: não simula sessão ou página. Reconecta e
+  // restaura todos os recursos da mesma release sem limpar cache alheio.
+  await pg3.evaluate(k=>caches.delete(k),cacheNovo);
+  await pg3.reload({waitUntil:'domcontentloaded'});await pg3.getByRole('heading',{name:'Versão indisponível'}).waitFor();
+  semRede=false;await ctx.setOffline(false);await pg3.getByRole('button',{name:'Tentar novamente'}).click();
+  await pg3.waitForSelector('#agLogin:not([style*="display: none"])');
+  assert.equal(await pg3.evaluate(()=>firebase.SDK_VERSION),'10.14.1');
+  assert.equal(await pg3.locator('#nav button').count(),0);
+  assert((await pg3.evaluate(()=>caches.keys())).includes('outro-app-v1'));
+  assert((await pg3.evaluate(()=>caches.keys())).includes('chopeiras-v1'));
+  const completo=await pg3.evaluate(async ({k,base})=>(await(await caches.open(k)).keys()).map(r=>r.url.slice(base.length)).sort(),{k:cacheNovo,base:base+'/chopeiras/'});
+  assert.deepEqual(completo,Object.keys(m.assets).sort());
+  console.log('Cache: deploy parcial, duas abas, purge integral, reparo completo, corrupção/versão divergente bloqueada, caches irmãos/antigos preservados, offline e retry em 390px.');
   await ctx.close();
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exit(1);});
