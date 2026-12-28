@@ -217,10 +217,11 @@ async function salvarServico(){
 
 /* O que já foi feito neste chamado — o cliente também vê. */
 function blocoServicos(o){
+  if(o.servicos!=null&&!Array.isArray(o.servicos))return '<h3>Serviços executados</h3><div class="alert yel">Histórico de serviços não estruturado. Registro preservado, quantidade e execução a conferir.</div>';
   const lista = o.servicos || [];
   if(!lista.length) return "";
   return '<h3>Serviços executados</h3>' +
-    lista.slice().reverse().map(s =>
+    lista.slice().reverse().map(s => !s||typeof s!=="object"?'<div class="itemOrc esc">Registro de serviço incompleto; confira o original.</div>':
       '<div class="itemOrc">' +
         '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">' +
           '<b>' + esc(s.tipo) + '</b>' +
@@ -240,7 +241,8 @@ function verOrdem(){
   const s=status(o.status);
   const cho = CHOPEIRAS.find(c => c.id === o.chopeiraId && c.clienteId===o.clienteId);
 
-  const linhaTempo = (o.historico || []).slice().reverse().map((h,i) => {
+  const linhaTempo = (Array.isArray(o.historico)?o.historico:[]).slice().reverse().map((h,i) => {
+    if(!h||typeof h!=="object")return '<div class="esc">Registro de andamento incompleto; confira o original.</div>';
     const hs = status(h.status);
     return '<div class="passo' + (i===0 ? " agora" : "") + '">' +
       '<div class="bola"><i class="p-' + (hs.pill||"neutro") + '"></i></div>' +
@@ -258,7 +260,7 @@ function verOrdem(){
   $("tela").innerHTML =
     '<div class="card">' +
       '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">' +
-        '<div><div class="brand" style="letter-spacing:2px">' + esc(o.numero) + '</div>' +
+        '<div style="min-width:0;overflow-wrap:anywhere"><div class="brand" style="letter-spacing:2px">' + esc(o.numero||"OS sem número") + '</div>' + avisoIdentidadeOS(o) +
         '<h2 class="mono" style="font-size:22px">' + esc(o.chopeiraCodigo) + '</h2>' +
         '<div class="muted">' + (cho ? esc([cho.marca, cho.modelo].filter(Boolean).join(" ") ||
           "ficha ainda por completar") : "chopeira não encontrada") +
@@ -294,7 +296,7 @@ function verOrdem(){
       blocoServicos(o) +
       blocoLaudo(o) +
 
-      '<h3>Andamento</h3><div class="linha">' + linhaTempo + '</div>' +
+      '<h3>Andamento</h3>'+(o.historico!=null&&!Array.isArray(o.historico)?'<div class="alert yel">Histórico não estruturado, preservado para conferência.</div>':'')+'<div class="linha">' + linhaTempo + '</div>' +
 
       (EU.admin
         ? (editando.modo === "orcamento" ? editorOrcamento()
@@ -312,13 +314,14 @@ function painelAdmin(o){
   const seguintes = STATUS.filter(s => s.id !== o.status);
   const proximoSugerido = proximoStatusSugerido(o.status);
   const temOrca = o.orcamento && Object.keys(o.orcamento).length > 1;
+  const quantServ=Array.isArray(o.servicos)?o.servicos.filter(s=>s&&typeof s==="object"&&typeof s.tipo==="string"&&s.tipo.trim()).length:0;
 
   return '<h3>Serviço executado</h3>' +
     '<div class="btns" style="margin-top:0">' +
       '<button class="btn" onclick="montarServico()">+ Registrar serviço</button>' +
-      ((o.servicos && o.servicos.length)
-        ? '<span class="muted" style="align-self:center">' + o.servicos.length +
-          ' registado' + (o.servicos.length===1?"":"s") + '</span>'
+      (quantServ
+        ? '<span class="muted" style="align-self:center">' + quantServ +
+          ' registado' + (quantServ===1?"":"s") + '</span>'
         : '') +
     '</div>' +
     '<div class="esc">Limpeza, ajuste, carga de gás, troca de peça — o que foi feito na máquina.</div>' +
@@ -328,7 +331,7 @@ function painelAdmin(o){
       (orcamentoProtegido(o)?'<span class="esc">Orçamento aprovado, preservado.</span>':!orcamentoPodeEditar(o)?'<span class="esc">Confira a situação da OS antes de montar orçamento.</span>':'<button class="btn" onclick="montarOrcamento()">' +
         (temOrca ? "Editar orçamento" : "Montar o orçamento") + '</button>') +
       (temOrca ? '<span class="muted" style="align-self:center">' +
-        esc(reais(o.orcamento.total)) + '</span>' : '') +
+        'Total registrado: '+esc(valorOrcTexto(o.orcamento.total)) + (orcamentoConferido(o.orcamento)?"":" (a conferir)") + '</span>' : '') +
     '</div>' +
 
     '<h3>Mover o chamado</h3>' +
@@ -474,7 +477,7 @@ async function moverOrdem(){
     const q=$("os_entrega_real"),l=$("os_entrega_local");
     if(q?.value)mudanca.entrega={quando:q.value,local:l?.value||""};
   }
-  if(ETAPAS.fechando.includes(novo)&&!(o.servicos||[]).length &&
+  if(ETAPAS.fechando.includes(novo)&&(!Array.isArray(o.servicos)||!o.servicos.some(s=>s&&typeof s==="object"&&typeof s.tipo==="string"&&s.tipo.trim())) &&
     !confirm("Nenhum serviço registado neste chamado. Seguir assim mesmo?"))return;
   const campos=["status","agenda","historico","entrega"].filter(k=>k!=="entrega"||mudanca.entrega);
   const conferencia=["clienteId","chopeiraId","status","agenda","entrega","historico","orcamento","decisaoCliente","servicos"];

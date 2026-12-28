@@ -13,6 +13,7 @@ const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
     const faixa = pg.locator('#faixaRede');
     await pg.waitForFunction(()=>SINCRONIA.pendentes===0);
     await pg.evaluate(()=>{seguirSincronia(new Promise(r=>{window.__confirmarTeste=r;}));});
+    assert(await faixa.isVisible(),'faixa de confirmação realmente visível com CSS');
     assert((await faixa.innerText()).includes('aguarda confirmação do servidor'));
     await pg.evaluate(()=>window.__confirmarTeste());
     await pg.waitForFunction(()=>document.querySelector('#faixaRede').style.display==='none');

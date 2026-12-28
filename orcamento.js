@@ -419,9 +419,12 @@ function aplicarMudancaOrc(o,mudanca){
 /* O que os dois lados veem, depois de o orçamento estar na mesa. */
 function blocoOrcamento(o){
   const orc = o.orcamento;
-  if(!orc || !(orc.itens || []).length) return "";
+  const ativo=o.status==="orcamento_enviado";
+  if(!orc||!Array.isArray(orc.itens)||!orc.itens.length)
+    return ativo||orc?'<h3>Orçamento</h3><div class="alert yel">Registro ausente ou incompleto. Orçamento a conferir; nenhuma resposta ou cobrança presumida.</div>':"";
+  const operacional=situacaoOrcamentoOperacional(o);
 
-  const linhas = tipo => (orc.itens || []).filter(i => i.tipo === tipo).map(i =>
+  const linhas = tipo => orc.itens.filter(i => i&&typeof i==="object"&&i.tipo === tipo).map(i =>
     '<tr><td style="padding:7px 8px 7px 0">' + esc(i.descricao) +
       '<div class="dt">' + esc(i.qtd) + ' × ' + esc(valorOrcTexto(i.valorUnit)) + '</div></td>' +
     '<td style="padding:7px 0;text-align:right;white-space:nowrap;font-weight:700">' +
@@ -441,23 +444,24 @@ function blocoOrcamento(o){
         'text-transform:uppercase;letter-spacing:1.2px">Serviço</td></tr>' + servicos +
         '<tr><td class="muted" style="padding:6px 0">Subtotal serviço</td>' +
         '<td style="text-align:right;padding:6px 0">' + esc(valorOrcTexto(orc.totalServico)) + '</td></tr>' : '') +
-      '<tr><td style="padding:11px 0 0;font-weight:800;border-top:1px solid var(--line)">Total</td>' +
+      '<tr><td style="padding:11px 0 0;font-weight:800;border-top:1px solid var(--line)">'+(conferido?"Total":"Total registrado (a conferir)")+'</td>' +
       '<td style="padding:11px 0 0;text-align:right;font-weight:800;font-size:17px;' +
         'color:var(--copperhi);border-top:1px solid var(--line)">' + esc(valorOrcTexto(orc.total)) + '</td></tr>' +
     '</table>' +
     (prazo!==null&&prazo>0&&somaDias(hojeISO(),prazo)?'<div class="alert blu" style="margin-top:10px"><b>Prazo informado: '+esc(prazo)+' dia'+(prazo===1?"":"s")+'</b> após aprovação.</div>':'') +
-    (estado==="vencido"?'<div class="alert red" style="margin-top:10px"><b>Este orçamento venceu</b> em '+esc(formatoDataRelatorio(ate))+'. Confira uma proposta atualizada.</div>':
-      estado==="aguardando"?'<div class="esc">Responda até <b>'+esc(formatoDataRelatorio(ate))+'</b>.'+(diasAte(ate)<=3?' Falta pouco.':'')+'</div>':
+    (operacional==="vencido"?'<div class="alert red" style="margin-top:10px"><b>Este orçamento venceu</b> em '+esc(formatoDataRelatorio(ate))+'. Confira uma proposta atualizada.</div>':
+      operacional==="aguardando"?'<div class="esc">Responda até <b>'+esc(formatoDataRelatorio(ate))+'</b>.'+(diasAte(ate)<=3?' Falta pouco.':'')+'</div>':
       estado==="validade_a_conferir"?'<div class="alert yel">Validade do orçamento não confirmada. Resposta indisponível até conferência.</div>':
       estado==="historico"&&ate?'<div class="esc">Validade registrada na proposta: '+esc(formatoDataRelatorio(ate))+'. Não é um pedido de resposta atual.</div>':'') +
     (estado==="respondido"?'<div class="alert '+(d.valor==="aprovado"?"grn":"red")+'" style="margin-top:12px"><b>'+(d.valor==="aprovado"?"Aprovado":"Não aprovado")+'</b> por '+esc(d.por)+' em '+esc(quando(d.quando))+(d.motivo?'<br>'+esc(d.motivo):'')+'</div>':
       estado==="decisao_a_conferir"?'<div class="alert yel">Registro de decisão não reconhecido. Não foi inferida aprovação ou recusa.</div>':
       o.status==="orcamento_aprovado"||orcamentoProtegido(o)?'<div class="alert yel">Aprovação consta na situação/histórico; decisão do cliente não registrada. Orçamento preservado.</div>':'') +
 
-    (!conferido ? '<div class="alert yel">Valores precisam de conferência. Registro original preservado.</div>' : '') +
+    (operacional==="conferir"&&conferido?'<div class="alert yel">Orçamento a conferir: a situação e a validade/decisão não confirmam um pedido atual de resposta.</div>':'') +
+    (!conferido ? '<div class="alert yel">Valores precisam de conferência. Registro original preservado; não é confirmação de pagamento ou serviço.</div>' : '') +
     (conferido && !EU.admin && estado==="aguardando"&&!lerEnvioFicha()
       ? botoesDecisao() : '') +
-    (EU.admin && estado==="aguardando"
+    (EU.admin && operacional==="aguardando"
       ? '<div class="esc">Esperando a resposta do cliente. Se ele responder por telefone, ' +
         'registre por ele em <b>Mover o chamado</b>.</div>' : '');
 }
@@ -507,6 +511,8 @@ function montarOrcamento(){
   const o = editando.dados;
   const orc = o.orcamento;
   if(!EU.admin||lerEnvioFicha()||conferindoEnvioFicha||!ordemVisivel(o)||!orcamentoPodeEditar(o))return toast(orcamentoProtegido(o)?"Orçamento aprovado fica preservado. Abra outra OS para nova proposta.":"Confira a situação da OS antes de montar uma proposta.","err");
+  if(orc&&(typeof orc!=="object"||(orc.itens!=null&&!Array.isArray(orc.itens))||(Array.isArray(orc.itens)&&orc.itens.some(i=>!i||typeof i!=="object"||!["peca","servico"].includes(i.tipo)))))
+    return toast("Orçamento antigo não estruturado. Confira o registro original; nenhuma linha será substituída.","err");
   editando.orc = {
     itens: orc ? JSON.parse(JSON.stringify(orc.itens || [])) : [],
     validadeDias: orc ? (orc.validadeDias??"") : 15,

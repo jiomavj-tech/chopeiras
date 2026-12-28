@@ -72,18 +72,34 @@ function filtrarFichas(v){
   trocarLista("listaChopeiras",corpoChopeiras());
 }
 
+function indiceEtiquetasPorEmpresa(lista){
+  const m=new Map();
+  for(const c of lista){
+    const k=chaveEtiquetaFicha(c);if(k)m.set(k,(m.get(k)||0)+1);
+  }
+  return m;
+}
+function chaveEtiquetaFicha(c){
+  const etiqueta=String(c.codigo??"").normalize("NFC").trim().toLowerCase();
+  return c.clienteId&&etiqueta?JSON.stringify([c.clienteId,etiqueta]):"";
+}
+function avisoIdentidadeEquipamento(c,indice){
+  if(!EU.admin)return "";
+  const k=chaveEtiquetaFicha(c),falta=!c.clienteId?"Empresa não informada":!k?"Etiqueta ausente":(indice.get(k)||0)>1?"Etiqueta repetida nesta empresa":"";
+  return falta?'<div class="esc identificador"><b>'+esc(falta)+'</b> · referência: '+esc(c.id)+'</div>':"";
+}
 function corpoChopeiras(){
   const busca=window.__buscaCho || "";
   const visiveis=CHOPEIRAS.filter(c=>EU.admin || (EU.clienteId && c.clienteId===EU.clienteId));
-  const filtro=EU.admin?(window.__filtroFichas||"todas"):"todas";
+  const filtro=EU.admin?(window.__filtroFichas||"todas"):"todas",indice=indiceEtiquetasPorEmpresa(visiveis);
   const lista=visiveis.filter(c=>{
     const p=pendenciasFicha(c);
     return (filtro==="todas" || (filtro==="ativas"?c.desativada!==true:filtro==="desativadas"?c.desativada===true:filtro==="pendentes"?p.length>0:
       p.some(x=>x.chave===filtro || (filtro==="desconhecido" && x.estado===filtro)))) &&
-      combinaBusca(busca,[...camposBuscaChopeira(c),EU.admin ? nomeCliente(c.clienteId) : ""]);
+      combinaBusca(busca,[...camposBuscaChopeira(c),...(EU.admin?[nomeCliente(c.clienteId),c.id]:[])]);
   });
   return (EU.admin || termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+visiveis.length+' equipamentos</div>' : '') +
-    (lista.length ? lista.map(cartaoChopeira).join("") :
+    (lista.length ? lista.map(c=>cartaoChopeira(c,indice)).join("") :
       '<div class="vazio">'+(visiveis.length ? "Nada encontrado." :
         (EU.admin ? "Nenhuma chopeira cadastrada ainda." : "Nenhuma chopeira cadastrada na sua empresa ainda."))+'</div>');
 }
@@ -93,13 +109,13 @@ function filtrarChopeiras(v){
   trocarLista("listaChopeiras", corpoChopeiras());
 }
 
-function cartaoChopeira(c){
+function cartaoChopeira(c,indice=indiceEtiquetasPorEmpresa(CHOPEIRAS)){
   return '<div class="reg"><div class="top">' +
     '<div style="display:flex;gap:11px;min-width:0">' +
       (miniaturaLocal(c.thumb) ? '<img class="th" src="'+esc(c.thumb)+'" alt="">' : '') +
       '<div style="min-width:0">' +
         '<div class="dt">Etiqueta cadastrada</div><div class="nm mono">'+esc(c.codigo || "sem número")+'</div>' +
-        seriesBuscaChopeira(c,window.__buscaCho || "") +
+        avisoIdentidadeEquipamento(c,indice) + seriesBuscaChopeira(c,window.__buscaCho || "") +
         '<div class="dt">'+esc([c.marca, c.modelo].filter(Boolean).join(" ") || "sem marca")+'</div>' +
         (EU.admin ? '<div class="dt">'+esc(nomeCliente(c.clienteId))+'</div>' : '') +
         (c.local ? '<div class="dt">'+esc(c.local)+'</div>' : '') +

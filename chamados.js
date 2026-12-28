@@ -102,12 +102,35 @@ function telaChamados(){
       botao("todos","Ver todos ("+todas.length+")") +
     '</div><label for="buscaChamados">Buscar chamados</label>' +
     '<div class="busca"><input id="buscaChamados" type="search" value="'+esc(window.__buscaChamados||"")+'" placeholder="'+
-      (EU.admin ? "Etiqueta, cliente, OS, status ou problema" : "Etiqueta, status ou problema")+'" oninput="filtrarChamados(this.value)"></div>' +
+      (EU.admin ? "Etiqueta, cliente, OS, referência ou problema" : "Etiqueta, status ou problema")+'" oninput="filtrarChamados(this.value)"></div>' +
     '<div id="listaChamados">'+corpoChamados()+'</div>';
 }
 
 function ordemVisivel(o){return !!(o && (EU.admin || (!!EU.clienteId && o.clienteId===EU.clienteId)));}
 function ordensDaConta(){return ORDENS.filter(ordemVisivel);}
+const chaveNumeroOS=v=>String(v??"").normalize("NFC").trim().toLowerCase();
+function indiceNumerosOS(){
+  const m=new Map();
+  for(const o of ordensDaConta()){
+    const k=chaveNumeroOS(o.numero);if(k)m.set(k,(m.get(k)||0)+1);
+  }
+  return m;
+}
+function identidadeOS(o,indice=indiceNumerosOS()){
+  const k=chaveNumeroOS(o.numero);
+  const falta=!k?"Número ausente":(indice.get(k)||0)>1?"Número repetido":"";
+  return {falta,referencia:falta?String(o.id??""):""};
+}
+function avisoIdentidadeOS(o,indice){
+  if(!EU.admin)return "";
+  const i=identidadeOS(o,indice);
+  return i.falta?'<div class="esc identificador"><b>'+esc(i.falta)+'</b> · confira o registro.<br>Referência: '+esc(i.referencia)+'</div>':"";
+}
+function etiquetaAtualDaOrdem(o){
+  const c=maquinaDoHistorico(o);
+  return c&&String(c.codigo??"")!==String(o.chopeiraCodigo??"")&&c.codigo?
+    '<div class="dt">Etiqueta atual no cadastro: '+esc(c.codigo)+'</div>':"";
+}
 function verNovidadesChamados(){
   window.__filtroChamados="todos";window.__buscaChamados="";
   irPara("chamados");
@@ -120,20 +143,20 @@ function modoChamados(v){
 function filtrarChamados(v){window.__buscaChamados=v;trocarLista("listaChamados",corpoChamados());}
 function corpoChamados(){
   const filtro=window.__filtroChamados || "abertos",busca=window.__buscaChamados || "";
-  const todas=ordensDaConta(),grupo=todas.filter(o=>filtro==="todos" || (filtro==="abertos"?ehAberto(o):filtro==="encerrados"?ehEncerrado(o):situacaoAConferir(o)));
+  const todas=ordensDaConta(),indice=indiceNumerosOS(),grupo=todas.filter(o=>filtro==="todos" || (filtro==="abertos"?ehAberto(o):filtro==="encerrados"?ehEncerrado(o):situacaoAConferir(o)));
   const lista=grupo.filter(o=>{
     const c=maquinaDoHistorico(o);
     return combinaBusca(busca,[o.chopeiraCodigo,status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",o.problemaRelatado,
-      ...(EU.admin ? [o.numero,nomeCliente(o.clienteId)] : []),...(c ? camposBuscaChopeira(c) : [])]);
+      ...(EU.admin ? [o.numero,o.id,nomeCliente(o.clienteId),c?.id,identidadeOS(o,indice).falta] : []),...(c ? camposBuscaChopeira(c) : [])]);
   });
   return (termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+grupo.length+' chamados nesta situação</div>' : '') +
-    (lista.length ? lista.map(cartaoOrdem).join("") :
+    (lista.length ? lista.map(o=>cartaoOrdem(o,indice)).join("") :
       '<div class="vazio">'+(termosBusca(busca).length ? "Nenhum chamado encontrado com esta busca." :
       (filtro==="conferir"?"Nenhum chamado com situação a conferir.":filtro==="encerrados" ? "Nenhum chamado encerrado." : filtro==="abertos" && todas.length ? "Nenhum chamado aberto." :
        EU.admin ? "Nenhum chamado ainda." : "Nenhum chamado ainda. Quando uma chopeira der problema, abra por aqui."))+'</div>');
 }
 
-function cartaoOrdem(o){
+function cartaoOrdem(o,indice){
   const s = status(o.status);
   const novo = EU.admin ? o.naoLidoAdmin : o.naoLidoCliente;
   return '<div class="reg' + (novo ? " pend" : "") + '"><div class="top">' +
@@ -141,8 +164,9 @@ function cartaoOrdem(o){
       (miniaturaLocal(o.thumb) ? '<img class="th" src="' + esc(o.thumb) + '" alt="">' : '') +
       '<div style="min-width:0">' +
         '<div class="dt">Etiqueta da ordem</div><div class="nm mono">' + esc(o.chopeiraCodigo || "sem número") + '</div>' +
+        etiquetaAtualDaOrdem(o) +
         (maquinaDoHistorico(o) ? seriesBuscaChopeira(maquinaDoHistorico(o),window.__buscaChamados||"") : "") +
-        (EU.admin ? '<div class="dt">' + esc(o.numero) + '</div>' +
+        (EU.admin ? '<div class="dt">OS: ' + esc(o.numero||"sem número") + '</div>' + avisoIdentidadeOS(o,indice) +
                     '<div class="dt">' + esc(nomeCliente(o.clienteId)) + '</div>' : '') +
         '<div class="dt">' + esc(quando(o.dataAtendimento||o.abertoEm)) + '</div>' +
       '</div>' +
@@ -158,7 +182,7 @@ function cartaoOrdem(o){
     (o.agenda && o.agenda.entregaPrevista &&
      ETAPAS.aEntregar.includes(o.status)
       ? '<span class="pill cold">entregar ' + esc(dataAgendaCurta(o.agenda.entregaPrevista)) + '</span>' : '') +
-    (!situacaoAConferir(o)&&orcamentoVencido(o) ? '<span class="pill dg">orçamento vencido</span>' : '') +
+    (situacaoOrcamentoOperacional(o)==="vencido" ? '<span class="pill dg">orçamento vencido</span>' : situacaoOrcamentoOperacional(o)==="conferir"?'<span class="pill pend">orçamento a conferir</span>':'') +
   '</div></div>';
 }
 

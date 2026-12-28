@@ -275,15 +275,22 @@ function estadoRespostaOrcamento(o,agora=new Date()){
   const ate=validoAte(o,agora),d=diasAte(ate,agora);
   return d===null?"validade_a_conferir":d<0?"vencido":"aguardando";
 }
-function orcamentoVencido(o){return estadoRespostaOrcamento(o)==="vencido";}
+/* Classificação operacional comum a painel, lista e recado: validade
+   isolada não torna uma proposta incompleta apta para resposta. */
+function situacaoOrcamentoOperacional(o,agora=new Date()){
+  if(o?.status!=="orcamento_enviado")return "";
+  const e=estadoRespostaOrcamento(o,agora);
+  return orcamentoConferido(o.orcamento)&&["aguardando","vencido"].includes(e)?e:"conferir";
+}
+function orcamentoVencido(o){return situacaoOrcamentoOperacional(o)==="vencido";}
 function orcamentoPodeEditar(o){return ehAberto(o)&&!ETAPAS.aEntregar.includes(o.status)&&!orcamentoProtegido(o)&&estadoRespostaOrcamento(o)!=="decisao_a_conferir";}
-function diasEsperandoResposta(o){
-  if(!["vencido","aguardando"].includes(estadoRespostaOrcamento(o)))return null;
-  const d=diasAte(dataEnvioOrcamento(o.orcamento.enviadoEm));return d===null?null:-d;
+function diasEsperandoResposta(o,agora=new Date()){
+  if(!["vencido","aguardando"].includes(situacaoOrcamentoOperacional(o,agora)))return null;
+  const d=diasAte(dataEnvioOrcamento(o.orcamento.enviadoEm,agora),agora);return d===null?null:-d;
 }
 
 function diasNoStatus(o){
-  const h = (o.historico || []).filter(x => x.status === o.status);
+  const h = (Array.isArray(o.historico)?o.historico:[]).filter(x => x?.status === o.status);
   const ult = h[h.length - 1];
   const iso = ult && ult.quando ? ult.quando : "";
   if(!iso) return null;
@@ -312,7 +319,8 @@ function recadoCliente(o){
   if(o.status === "aberto" && diaCivilValido(recolha)){
     t = "Recebemos o seu pedido. Passamos para buscar dia " + dataFalada(recolha) + ".";
   }
-  if(o.status==="orcamento_enviado"&&o.orcamento){
+  if(o.status==="orcamento_enviado"){
+    if(!orcamentoConferido(o.orcamento))return "O orçamento precisa de conferência antes de responder.";
     const estado=estadoRespostaOrcamento(o),prazo=inteiroPrazo(o.orcamento.prazoDias);
     if(estado==="validade_a_conferir"||estado==="decisao_a_conferir")return "O orçamento precisa de conferência antes de responder.";
     if(estado==="respondido"||estado==="historico")return "O registro do orçamento já tem resposta ou situação anterior. Confira o atendimento.";
@@ -323,6 +331,7 @@ function recadoCliente(o){
     t+=" Responda até "+dataFalada(validoAte(o))+".";
   }
   if(o.status==="orcamento_aprovado"){
+    if(o.decisaoCliente?.valor==="aprovado"&&!orcamentoConferido(o.orcamento))return "Aprovação registrada; valores do orçamento precisam de conferência.";
     if(o.decisaoCliente?.valor!=="aprovado")return "O atendimento está com situação de orçamento aprovado. A confirmação do cliente precisa ser conferida.";
     const prazo=inteiroPrazo(o.orcamento?.prazoDias);
     if(prazo!==null&&prazo>0&&somaDias(hojeISO(),prazo))t="Aprovado. Prazo registrado: "+prazo+" dia"+(prazo===1?"":"s")+".";
@@ -336,10 +345,10 @@ function recadoCliente(o){
 
 function proximoPassoCliente(o){
   if(o.status==="orcamento_enviado"){
-    const estado=estadoRespostaOrcamento(o);
+    const estado=situacaoOrcamentoOperacional(o);
     if(estado==="vencido")return "Este orçamento venceu. Peça um novo para seguir.";
     if(estado==="aguardando")return "Você precisa aprovar ou recusar para eu seguir.";
-    if(["validade_a_conferir","decisao_a_conferir","sem_orcamento"].includes(estado))return "Confira o orçamento e a validade antes de responder.";
+    if(estado==="conferir")return "Confira o orçamento e a validade antes de responder.";
   }
   return "";
 }
@@ -429,7 +438,7 @@ function calcularOrcamento(itens){
   return {valido:!erros.length,erros,itens:limpos,totalPecas:pecas/100,totalServico:servico/100,total:(pecas+servico)/100};
 }
 function orcamentoProtegido(o){
-  return !!(o && o.orcamento && (o.status==="orcamento_aprovado" ||
+  return !!(o && (o.status==="orcamento_aprovado" ||
     o.decisaoCliente?.valor==="aprovado" ||
     (Array.isArray(o.historico) && o.historico.some(x=>x?.status==="orcamento_aprovado"))));
 }
@@ -591,8 +600,8 @@ function celulaCsv(v){
 }
 
 function csvSemana(linhas){
-  const cab=["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista","Status original","Janela do roteiro","Data original a conferir","Orçamento"];
-  return "\uFEFF"+[cab,...linhas.map(x=>[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data,x.statusOriginal,x.janela,x.dataOriginal,x.orcamento])]
+  const cab=["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista","Status original","Janela do roteiro","Data original a conferir","Orçamento","Identificação da OS","Referência interna se número a conferir"];
+  return "\uFEFF"+[cab,...linhas.map(x=>[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data,x.statusOriginal,x.janela,x.dataOriginal,x.orcamento,x.identificacao,x.referencia])]
     .map(l=>l.map(celulaCsv).join(";")).join("\r\n")+"\r\n";
 }
 
@@ -624,7 +633,7 @@ if(typeof module !== "undefined" && module.exports){
     numeroLaudo,
     numeroOS,
     dataCurta,
-    somaDias,inteiroPrazo,dataEnvioOrcamento,estadoRespostaOrcamento,orcamentoPodeEditar,
+    somaDias,inteiroPrazo,dataEnvioOrcamento,estadoRespostaOrcamento,situacaoOrcamentoOperacional,orcamentoPodeEditar,
     validoAte,
     orcamentoVencido,
     diasEsperandoResposta,

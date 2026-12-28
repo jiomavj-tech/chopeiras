@@ -65,7 +65,7 @@ fs.writeFileSync(path.join(temporaria,'cru.html'),htmlFixture.replace('./arranqu
  'nucleo.js', 'base.js', 'clientes.js', 'chopeiras.js', 'acessos.js', 'chamados.js', 'integracoes.js', 'servicos.js', 'orcamento.js', 'documentos.js', 'demo.js', 'importar.js']
   .forEach(f => fs.copyFileSync(path.join(RAIZ, f), path.join(temporaria, f)));
 
-const TIPOS = {'.html':'text/html; charset=utf-8', '.png':'image/png',
+const TIPOS = {'.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.png':'image/png',
                '.webmanifest':'application/manifest+json', '.js':'text/javascript',
                '.json':'application/json'};
 
@@ -139,7 +139,7 @@ servidor.listen(PORTA, '127.0.0.1', async () => {
 
   if(!await correr('unidade.js', ambiente)) falhou++;
 
-  for (const suite of ['1-cadastros.js', '2-chamados.js', '3-orcamento.js', '4-laudo-e-semana.js', '5-cache.js', '6-sincronia.js', '7-agenda.js', '8-carga.js', '9-fotos.js', '10-fichas.js', '11-etiqueta.js', '12-precos.js', '13-orcamento-seguro.js', '14-avulso.js', '15-lote-chamado.js', '16-importacao-confirmada.js', '17-ficha-confirmada.js', '18-componentes.js', '19-servico-preciso.js', '20-fotos-ordem.js', '21-status-confirmado.js', '22-laudo-revisao.js', '23-peca-confirmada.js','24-desativacao.js','25-arquivo-cliente.js','26-cliente-confirmado.js','27-catalogo-referencia.js','28-importacao-componentes.js','29-ref-os.js','30-identidade-equipamento.js','31-rascunho-identificacao.js','32-protecao-rascunho.js','33-relatorio-historico.js','34-laudo-pecas.js','35-laudo-vinculo.js','36-avulso-destinatario.js','37-pdf-entrega.js','38-pdf-identidade.js','39-status-conferir.js','40-validade-orcamento.js','41-admissao.js','42-recibo-orcamento.js','43-roteiro.js','44-previa-agenda.js','45-dom-local.js','46-snapshots.js','47-revalidacao.js','48-fuso-negocio.js']) {
+  for (const suite of ['1-cadastros.js', '2-chamados.js', '3-orcamento.js', '4-laudo-e-semana.js', '5-cache.js', '6-sincronia.js', '7-agenda.js', '8-carga.js', '9-fotos.js', '10-fichas.js', '11-etiqueta.js', '12-precos.js', '13-orcamento-seguro.js', '14-avulso.js', '15-lote-chamado.js', '16-importacao-confirmada.js', '17-ficha-confirmada.js', '18-componentes.js', '19-servico-preciso.js', '20-fotos-ordem.js', '21-status-confirmado.js', '22-laudo-revisao.js', '23-peca-confirmada.js','24-desativacao.js','25-arquivo-cliente.js','26-cliente-confirmado.js','27-catalogo-referencia.js','28-importacao-componentes.js','29-ref-os.js','30-identidade-equipamento.js','31-rascunho-identificacao.js','32-protecao-rascunho.js','33-relatorio-historico.js','34-laudo-pecas.js','35-laudo-vinculo.js','36-avulso-destinatario.js','37-pdf-entrega.js','38-pdf-identidade.js','39-status-conferir.js','40-validade-orcamento.js','41-admissao.js','42-recibo-orcamento.js','43-roteiro.js','44-previa-agenda.js','45-dom-local.js','46-snapshots.js','47-revalidacao.js','48-fuso-negocio.js','49-metricas.js']) {
     if (!await correr(suite, ambiente)) falhou++;
   }
 
