@@ -88,6 +88,7 @@ function telaChamados(){
   const abertos=todas.filter(ehAberto).length, fechados=todas.length-abertos;
   const botao=(valor,rot)=>'<button class="btn sm'+(filtro===valor?' pri':'')+'" aria-pressed="'+(filtro===valor)+'" onclick="modoChamados(\''+valor+'\')">'+esc(rot)+'</button>';
   $("tela").innerHTML =
+    (lerEnvioChamado()?'<div class="alert yel">Há um envio de chamado por conferir nesta aba. <button class="btn sm" onclick="novoChamado()">Conferir envio</button></div>':'') +
     '<div class="btns" style="margin:0 0 12px">' +
       (EU.admin
         ? '<button class="btn pri" onclick="novoChamado()">+ Abrir chamado</button>'
@@ -158,6 +159,70 @@ function cartaoOrdem(o){
 }
 
 /* ── abrir chamado (cliente) ──────────────────────────────────────── */
+/* Recibo mínimo na sessão: não guarda descrição, foto nem endereço.
+   Uma tentativa incerta não é repetida automaticamente após recarga. */
+function chaveEnvioChamado(){
+  return "chopeiras.envioChamado."+encodeURIComponent(chaveCarga());
+}
+function lerEnvioChamado(chave=chaveEnvioChamado()){
+  try{
+    const raw=sessionStorage.getItem(chave);
+    if(!raw) return null;
+    const x=JSON.parse(raw);
+    if(typeof x.id!=="string" || typeof x.numero!=="string" || typeof x.clienteId!=="string")
+      throw new Error("recibo inválido");
+    return x;
+  }catch(_){return {inacessivel:true};}
+}
+function guardarEnvioChamado(chave,recibo){
+  try{sessionStorage.setItem(chave,JSON.stringify(recibo));return true;}
+  catch(_){return false;}
+}
+function retirarEnvioChamado(chave,id){
+  const x=lerEnvioChamado(chave);
+  if(!x || x.id!==id) return;
+  try{sessionStorage.removeItem(chave);}catch(_){}
+}
+function avisoEnvioChamado(){
+  const x=lerEnvioChamado();
+  if(!x) return "";
+  if(x.inacessivel) return '<div class="alert red">Não foi possível ler o recibo de envio desta sessão. Confira os chamados antes de tentar novamente.</div>';
+  return '<div class="alert yel"><b>Envio anterior a conferir: '+esc(x.numero)+'</b><br>Não envie outra vez até verificar no servidor. O recibo vale nesta aba.</div>'+
+    '<button class="btn" onclick="conferirEnvioChamado()">Conferir envio anterior</button>';
+}
+async function conferirEnvioChamado(){
+  const chave=chaveEnvioChamado(),conta=chaveCarga(),x=lerEnvioChamado(chave),tela=editando;
+  if(!x || x.inacessivel || tela?.enviando || tela?.conferindoEnvio) return;
+  tela.conferindoEnvio=true;
+  const vigente=()=>editando===tela && chaveCarga()===conta;
+  const painel=$("ch_envio");
+  if(painel) painel.textContent="Conferindo gravações e recibo no servidor…";
+  try{
+    if(!navigator.onLine && !window.__demoLoja) throw new Error("Sem internet. Aguarde a conexão.");
+    await db.aguardarGravacoes();
+    if(!vigente()) return;
+    const snap=await db.collection("ordens").where("clienteId","==",x.clienteId).get({source:"server"});
+    if(!vigente()) return;
+    if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))
+      throw new Error("Não foi possível confirmar o recibo no servidor.");
+    const achado=snap.docs.find(d=>d.id===x.id);
+    if(achado){
+      const o=achado.data();
+      if(o.numero!==x.numero || o.clienteId!==x.clienteId || o.abertoPor?.uid!==EU.uid)
+        throw new Error("Recibo não coincide com a ordem. Confira manualmente.");
+      retirarEnvioChamado(chave,x.id);
+      toast("Envio anterior confirmado: "+x.numero+". Não precisa repetir.","ok");
+      await recarregar();
+      if(vigente()) irPara("chamados");
+      return;
+    }
+    if(confirm("Após aguardar a fila, o servidor não encontrou "+x.numero+". Confira se não houve outro chamado para o mesmo serviço. Liberar nova tentativa?")){
+      retirarEnvioChamado(chave,x.id);
+      toast("Nova tentativa liberada. Revise os dados antes de enviar.","ok");
+    }
+  }catch(err){if(vigente())toast("Não foi possível conferir: "+(err.message||err),"err");}
+  finally{tela.conferindoEnvio=false;if(vigente() && $("ch_envio"))$("ch_envio").innerHTML=avisoEnvioChamado();}
+}
 function novoChamado(){
   editando = {tipo:"novoChamado", chopeira:null, provisoria:false, fotos:[], thumb:null,
     /* O cliente só pode abrir para a empresa dele; o administrador
@@ -188,7 +253,8 @@ function formChamado(){
       '<div class="muted">' + (EU.admin
         ? "Chamado que chegou por telefone ou na rua. Escolha a empresa e a chopeira."
         : "Diga qual chopeira é, mande uma foto e conte o que está acontecendo. " +
-          "O Giba recebe na hora.") + '</div>' +
+          "O Giba recebe depois da confirmação.") + '</div>' +
+      '<div id="ch_envio">'+avisoEnvioChamado()+'</div>' +
 
       (EU.admin ?
         '<h3>De quem é</h3>' +
@@ -315,12 +381,14 @@ async function fotoChamado(input){
   const f = input.files && input.files[0];
   input.value = "";
   if(!f) return;
-  if(editando.fotos.length >= 3) return toast("Três fotos já dizem bastante.", "err");
+  const tela=editando,conta=chaveCarga();
+  if(tela.enviando || tela.fotos.length >= 3) return toast("Três fotos já dizem bastante.", "err");
   try{
     toast("Preparando a foto…");
     const grande = await reduzirImagem(f, 1280, 0.72);
     const th = await reduzirImagem(f, 200, 0.6);
-    editando.fotos.push({grande:grande, thumb:th});
+    if(editando!==tela || chaveCarga()!==conta || tela.enviando || tela.fotos.length>=3) return;
+    tela.fotos.push({grande:grande, thumb:th});
     if(!editando.thumb) editando.thumb = th;
     desenharFotosChamado();
     toast("Foto pronta.", "ok");
@@ -345,13 +413,19 @@ function tirarFoto(i){
 async function enviarChamado(){
   pararDitado();
   const e = editando;
-  if(!e || e.tipo!=="novoChamado" || e.enviando) return;
+  if(!e || e.tipo!=="novoChamado" || e.enviando || e.conferindoEnvio) return;
+  const chave=chaveEnvioChamado();
+  if(lerEnvioChamado(chave)) return toast("Confira o envio anterior antes de repetir.","err");
+  if(!navigator.onLine && !window.__demoLoja) return toast("Sem internet. Preserve o formulário e tente quando a conexão voltar.","err");
   const codigo = String($("ch_busca").value || "").trim();
   const problema = $("ch_problema").value.trim();
   const clienteId = empresaDoChamado();
   if(!clienteId) return toast("Escolha de qual empresa é o chamado.", "err");
   if(!codigo)   return toast("Falta o número da chopeira.", "err");
   if(!problema) return toast("Conte o que está acontecendo.", "err");
+  if(codigo.length>60 || problema.length>4000) return toast("Etiqueta ou descrição excede o limite de cadastro.","err");
+  if(e.fotos.length>3 || e.fotos.some(f=>!f || typeof f.grande!=="string" || f.grande.length>800000 || typeof f.thumb!=="string" || f.thumb.length>20000))
+    return toast("Confira as fotos: uma imagem excede o limite de cadastro.","err");
 
   // Confere a fonte no servidor antes de criar uma provisória ou vincular
   // uma ficha. Falha de leitura não significa equipamento inexistente.
@@ -363,6 +437,7 @@ async function enviarChamado(){
   const controles=[...$("tela").querySelectorAll("input,textarea,select,button")];
   controles.forEach(x=>x.disabled=true);
   const vigente=()=>editando===e && chaveCarga()===conta;
+  let recibo=null;
   try{
     let consulta=db.collection("chopeiras");
     if(!admin) consulta=consulta.where("clienteId","==",clienteId);
@@ -375,54 +450,57 @@ async function enviarChamado(){
     if(!["existente","nova"].includes(resolvida.tipo)) throw new Error(avisoEtiqueta(resolvida.tipo));
     if(local.tipo==="existente" && (resolvida.tipo!=="existente" || resolvida.id!==local.id))
       throw new Error("O cadastro mudou. Atualize e confira a etiqueta antes de enviar.");
+    const writes=[];
     let chopeiraId=resolvida.tipo==="existente"?resolvida.id:null;
-
-    /* Chopeira que o cliente não tinha cadastrada entra provisória: o
-       chamado não pode esperar o cadastro ficar perfeito. */
     if(!chopeiraId){
-      const ref = await db.collection("chopeiras").add({
-        codigo: codigo, clienteId: clienteId, provisorio: true,
-        local:"", marca:"", modelo:"", tipo:"", torneiras:"",
-        compressorMarca:"", compressorModelo:"", compressorHp:"",
-        compressorGas:"", compressorAplicacao:"",
-        observacoes: EU.admin ? "Cadastrada ao abrir um chamado."
-                             : "Cadastrada pelo cliente ao abrir um chamado.",
-        thumb: thumb || null, fotoId: null,
-        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      chopeiraId = ref.id;
-      if(!vigente()) return;
+      const ref=db.collection("chopeiras").doc();
+      chopeiraId=ref.id;
+      writes.push([ref,{
+        codigo,clienteId,provisorio:true,local:"",marca:"",modelo:"",tipo:"",torneiras:"",
+        compressorMarca:"",compressorModelo:"",compressorHp:"",compressorGas:"",compressorAplicacao:"",
+        observacoes:admin?"Cadastrada ao abrir um chamado.":"Cadastrada pelo cliente ao abrir um chamado.",
+        thumb:thumb||null,fotoId:null,criadoEm:firebase.firestore.FieldValue.serverTimestamp()
+      }]);
     }
-
-    const fotoIds = [];
+    const fotoIds=[];
     for(const f of fotos){
-      const r = await db.collection("fotos").add({
-        dataUrl: f.grande, clienteId: clienteId, de:"ordem",
-        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      fotoIds.push(r.id);
-      if(!vigente()) return;
+      const ref=db.collection("fotos").doc();
+      fotoIds.push(ref.id);
+      writes.push([ref,{dataUrl:f.grande,clienteId,de:"ordem",criadoEm:firebase.firestore.FieldValue.serverTimestamp()}]);
     }
-
-    const agora = new Date().toISOString();
-    await db.collection("ordens").add({
-      numero: numeroOS(),
-      clienteId: clienteId,
-      chopeiraId: chopeiraId,
-      chopeiraCodigo: codigo,
-      status: "aberto",
-      problemaRelatado: problema,
-      fotos: fotoIds,
-      thumb: thumb || null,
-      historico: [{status:"aberto", quando:agora, quem: EU.nome || EU.email, nota:""}],
-      agenda: {recolhaPrevista:"", entregaPrevista:""},
-      abertoPor: {uid: EU.uid, nome: EU.nome || "", email: EU.email},
-      naoLidoAdmin: !EU.admin,
-      naoLidoCliente: EU.admin,
-      abertoEm: firebase.firestore.FieldValue.serverTimestamp(),
-      atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
-    });
-
+    const refOrdem=db.collection("ordens").doc(),numero=numeroOS(),agora=new Date().toISOString();
+    writes.push([refOrdem,{
+      numero,clienteId,chopeiraId,chopeiraCodigo:codigo,status:"aberto",problemaRelatado:problema,
+      fotos:fotoIds,thumb:thumb||null,
+      historico:[{status:"aberto",quando:agora,quem:EU.nome||EU.email,nota:""}],
+      agenda:{recolhaPrevista:"",entregaPrevista:""},
+      abertoPor:{uid:EU.uid,nome:EU.nome||"",email:EU.email},
+      naoLidoAdmin:!admin,naoLidoCliente:admin,
+      abertoEm:firebase.firestore.FieldValue.serverTimestamp(),
+      atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()
+    }]);
+    recibo={id:refOrdem.id,numero,clienteId};
+    if(!guardarEnvioChamado(chave,recibo)){
+      recibo=null;throw new Error("Não foi possível guardar o recibo desta sessão. Nenhum envio foi iniciado.");
+    }
+    if(resolvida.tipo==="existente" && !window.__demoLoja){
+      // Valida o vínculo dentro da transação e grava ordem/fotos juntas.
+      const refMaq=db.collection("chopeiras").doc(chopeiraId);
+      await db.runTransaction(async tx=>{
+        const s=await tx.get(refMaq);
+        if(!vigente() || !s.exists || s.data().clienteId!==clienteId ||
+          String(s.data().codigo||"").trim().toLowerCase()!==codigo.toLowerCase())
+          throw Object.assign(new Error("O vínculo da máquina mudou. Confira novamente."),{code:"invalid-argument"});
+        writes.forEach(([ref,dados])=>tx.set(ref,dados));
+      },true);
+    }else{
+      // Provisória, fotos e ordem: todas criadas juntas, ou nenhuma.
+      // Não há unicidade global por etiqueta entre dispositivos.
+      const lote=db.loteConfirmado();
+      writes.forEach(([ref,dados])=>lote.set(ref,dados));
+      await lote.commit();
+    }
+    retirarEnvioChamado(chave,recibo.id);
     if(!vigente()) return;
     await recarregar();
     if(!vigente()) return;
@@ -434,9 +512,14 @@ async function enviarChamado(){
       confirmarChamadoAberto();
     }
   }catch(err){
+    // Rejeições definitivas de um lote/transação não deixam gravações parciais.
+    // Resultado incerto conserva o recibo e exige conferência explícita.
+    if(recibo && ["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))
+      retirarEnvioChamado(chave,recibo.id);
     if(vigente()){
-      toast("Não deu para enviar: " + (err.message || err), "err");
+      toast((lerEnvioChamado(chave)?"Envio sem confirmação. Confira o recibo antes de repetir. ":"Não deu para enviar: ")+(err.message||err),"err");
       controles.forEach(x=>x.disabled=false);
+      if($("ch_envio"))$("ch_envio").innerHTML=avisoEnvioChamado();
     }
   }finally{ e.enviando=false; }
 }

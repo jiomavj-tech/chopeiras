@@ -137,7 +137,7 @@ servidor.listen(PORTA, '127.0.0.1', async () => {
 
   if(!await correr('unidade.js', ambiente)) falhou++;
 
-  for (const suite of ['1-cadastros.js', '2-chamados.js', '3-orcamento.js', '4-laudo-e-semana.js', '5-cache.js', '6-sincronia.js', '7-agenda.js', '8-carga.js', '9-fotos.js', '10-fichas.js', '11-etiqueta.js', '12-precos.js', '13-orcamento-seguro.js', '14-avulso.js']) {
+  for (const suite of ['1-cadastros.js', '2-chamados.js', '3-orcamento.js', '4-laudo-e-semana.js', '5-cache.js', '6-sincronia.js', '7-agenda.js', '8-carga.js', '9-fotos.js', '10-fichas.js', '11-etiqueta.js', '12-precos.js', '13-orcamento-seguro.js', '14-avulso.js', '15-lote-chamado.js']) {
     if (!await correr(suite, ambiente)) falhou++;
   }
 

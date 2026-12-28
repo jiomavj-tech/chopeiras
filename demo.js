@@ -48,7 +48,7 @@ function ligarDemo(){
 
   function docRef(col, id){
     return {
-      id: id,
+      id: id, _col:col,
       get: () => {
         const d = LOJA[col] && LOJA[col][id];
         return Promise.resolve({exists: !!d, id: id,
@@ -96,7 +96,14 @@ function ligarDemo(){
   }
 
   window.__demoLoja = LOJA;
-  db = {collection: colRef, enablePersistence: () => Promise.resolve()};
+  db = {collection: colRef, enablePersistence: () => Promise.resolve(),aguardarGravacoes:()=>Promise.resolve(),
+    loteConfirmado(){
+      const escritas=[];
+      return {set:(ref,v)=>escritas.push([ref,clonar(v)]),commit:async()=>{
+        for(const [ref,v] of escritas){LOJA[ref._col]=LOJA[ref._col]||{};LOJA[ref._col][ref.id]=v;}
+        salvar();
+      }};
+    }};
   window.firebase = window.firebase || {};
   firebase.firestore = firebase.firestore || {};
   firebase.firestore.FieldValue = {
