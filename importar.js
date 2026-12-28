@@ -521,6 +521,12 @@ function oQueMuda(linha, atual){
 /* Nunca escolher o primeiro registro com etiqueta repetida.
    Comparação preserva zeros e aceita apenas a própria etiqueta, não série. */
 const chaveEtiqueta = v => String(v == null ? "" : v).trim().toLowerCase();
+/* Novo cadastro apenas. ID antigo não muda, zeros e acentos não são
+   removidos; a série de componente nunca participa da identidade. */
+async function idEquipamentoNovo(clienteId,codigo){
+  if(!clienteId||!chaveEtiqueta(codigo))throw new Error("Empresa e etiqueta são necessárias.");
+  return "equip-"+await hashImportacao(JSON.stringify([String(clienteId),chaveEtiqueta(codigo)]));
+}
 function equipamentosPeloCodigo(codigo){
   const chave = chaveEtiqueta(codigo);
   return CHOPEIRAS.filter(c => chaveEtiqueta(c.codigo) === chave);
@@ -1203,14 +1209,18 @@ async function gravarLista(){
         lista.some(x=>Array.isArray(x.componentes) && x.componentes.some(c=>c?.serie && chaveEtiqueta(c.serie)===chaveEtiqueta(e.codigo))))
         throw erroConferencia("A etiqueta já consta no servidor ou coincide com série. Confira novamente.");
       const fotos=prepararFotosImportacao(e.fotos,d.clienteId),ids=fotos.map(([r])=>r.id);
-      const ref=db.collection("chopeiras").doc();
+      const ref=db.collection("chopeiras").doc(await idEquipamentoNovo(d.clienteId,e.codigo));
       const dados={codigo:e.codigo,clienteId:d.clienteId,local:e.local,marca:e.marca,modelo:e.modelo,
         tipo:e.tipo,torneiras:e.torneiras,compressorMarca:e.compressorMarca,compressorModelo:e.compressorModelo,
         compressorHp:e.compressorHp,compressorGas:e.compressorGas,compressorAplicacao:e.compressorAplicacao,
         observacoes:e.observacoes,componentes:e.componentes,provisorio:e.provisorio,
         thumb:e.thumb||null,fotoId:ids[0]||null,fotos:ids,criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
       if(e.componentes.length)dados.fichaOriginal={quando:new Date().toISOString(),quem:EU.nome||EU.email||"Giba",itens:e.componentes};
-      await gravarPasso(e.passo,"chopeiras",ref,["codigo","clienteId","fotos","componentes","fichaOriginal"],null,dados,()=>loteCriacao([...fotos,[ref,dados]]));
+      await gravarPasso(e.passo,"chopeiras",ref,["codigo","clienteId","fotos","componentes","fichaOriginal"],null,dados,()=>db.runTransaction(async tx=>{
+        const s=await tx.get(ref);conferirVigencia();
+        if(s.exists)throw erroConferencia("Identificador de novo equipamento já ocupado. Confira a etiqueta; nenhum cadastro será substituído.");
+        fotos.forEach(([f,v])=>tx.set(f,v));tx.set(ref,dados);
+      },true));
       criadasAgora.push({id:ref.id,...dados});feitos++;fotosFeitas+=ids.length;
     }
     for(const e of [...comFotos,...paraAtualizar]){
