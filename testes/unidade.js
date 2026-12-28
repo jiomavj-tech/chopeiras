@@ -444,6 +444,16 @@ eq("resumo desconhecido não inferido da ficha",N.pendenciasFicha(ficha),[
 eq("ficha não muda após conferência",ficha.compressorModelo,"não sei");
 eq("referência de foto legada conta",N.pendenciasFicha({...ficha,fotos:[],fotoId:"ref"}).some(x=>x.chave==="foto"),false);
 eq("componentes vazios não contam",N.pendenciasFicha({...ficha,componentes:[{}]}).some(x=>x.chave==="componentes"),true);
+const eqs=[{id:"a",clienteId:"c1",codigo:"0007",componentes:[{serie:"S-2"}]},
+  {id:"b",clienteId:"c2",codigo:"X"},{id:"c",clienteId:"c1",codigo:"DUP"},
+  {id:"d",clienteId:"c1",codigo:"dup"}];
+eq("sem empresa não resolve",N.resolverEtiqueta(eqs,"","0007",true).tipo,"incompleto");
+eq("zeros preservados",N.resolverEtiqueta(eqs,"c1","7",true).tipo,"nova");
+eq("etiqueta repetida bloqueia",N.resolverEtiqueta(eqs,"c1","DuP",true).tipo,"ambigua");
+eq("empresa divergente bloqueia admin",N.resolverEtiqueta(eqs,"c1","X",true).tipo,"divergente");
+eq("cliente não recebe informação externa",N.resolverEtiqueta(eqs,"c1","X",false).tipo,"nova");
+eq("série não vira etiqueta",N.resolverEtiqueta(eqs,"c1","S-2",true).tipo,"serie");
+eq("consulta exata preserva vínculo",N.resolverEtiqueta(eqs,"c1"," 0007 ",true),{tipo:"existente",id:"a"});
 /* ── resultado ────────────────────────────────────────────── */
 console.log('');
 if(falhas.length){
