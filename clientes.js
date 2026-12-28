@@ -91,15 +91,17 @@ function copiarConvite(){
 
 function corpoClientes(){
   const busca = (window.__buscaCli || "").toLowerCase();
+  const filtro=window.__filtroClientes||"todos";
   const lista = CLIENTES.filter(c=>{
+    if(filtro==="ativos"&&c.arquivadaAdmin===true || filtro==="arquivados"&&c.arquivadaAdmin!==true)return false;
     if(!busca) return true;
     return [c.nomeFantasia, c.razaoSocial, c.cnpj, c.cpf, c.cidade]
       .map(x => x || "").join(" ").toLowerCase().includes(busca);
   });
 
-  return lista.length ? lista.map(cartaoCliente).join("") :
+  return '<div class="esc" role="status">'+lista.length+' de '+CLIENTES.length+' cadastros</div>'+ (lista.length ? lista.map(cartaoCliente).join("") :
     '<div class="vazio">' + (CLIENTES.length ? "Nada encontrado." :
-      "Nenhuma empresa cadastrada ainda. Comece pela primeira.") + '</div>';
+      "Nenhuma empresa cadastrada ainda. Comece pela primeira.") + '</div>');
 }
 
 function filtrarClientes(v){
@@ -107,10 +109,15 @@ function filtrarClientes(v){
   trocarLista("listaClientes", corpoClientes());
 }
 
+function filtrarArquivoClientes(v){
+  if(!["todos","ativos","arquivados"].includes(v))return;
+  window.__filtroClientes=v;trocarLista("listaClientes",corpoClientes());
+}
 function telaClientes(){
   if(editando && editando.tipo === "cliente") return formCliente();
 
   $("tela").innerHTML =
+    '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
     '<div class="btns" style="margin:0 0 12px">' +
       '<button class="btn pri" onclick="novoCliente()">+ Nova empresa</button>' +
       '<button class="btn" onclick="convidarCliente()">Convidar cliente</button>' +
@@ -118,6 +125,9 @@ function telaClientes(){
     '</div>' +
     '<div class="busca"><input placeholder="Buscar por nome, CNPJ, CPF ou cidade" value="'+esc(window.__buscaCli||"")+
       '" oninput="filtrarClientes(this.value)"></div>' +
+    '<label for="filtroClientes">Organização administrativa</label><select id="filtroClientes" onchange="filtrarArquivoClientes(this.value)">'+
+      [["todos","Todos os cadastros"],["ativos","Não arquivados"],["arquivados","Arquivados"]].map(([v,t])=>'<option value="'+v+'"'+(v===(window.__filtroClientes||"todos")?' selected':'')+'>'+t+'</option>').join("")+'</select>'+
+    '<div class="esc">Arquivar organiza o cadastro, sem revogar acesso, convites ou atendimento.</div>'+
     '<div id="listaClientes">' + corpoClientes() + '</div>';
 }
 
@@ -137,7 +147,8 @@ function cartaoCliente(c){
     '</div></div>' +
     '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap">' +
       '<span class="pill cold">'+n+' chopeira'+(n===1?"":"s")+'</span>' +
-      '<span class="pill">'+convidados+' e-mail'+(convidados===1?"":"s")+' liberado'+(convidados===1?"":"s")+'</span>' +
+      '<span class="pill">'+convidados+' e-mail'+(convidados===1?"":"s")+' na lista de convites</span>' +
+      (c.arquivadaAdmin===true?'<span class="pill pend">Arquivado administrativamente</span>':'') +
     '</div></div>';
 }
 
@@ -178,6 +189,8 @@ function formCliente(){
   $("tela").innerHTML =
     '<div class="card">' +
       '<h2>'+(editando.id ? "Editar cliente" : "Novo cliente")+'</h2>' +
+      '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
+      (d.arquivadaAdmin===true?'<div class="alert yel">Cadastro arquivado administrativamente. Acesso e atendimento não foram modificados.</div>':'') +
       '<div class="muted">Identifique se é pessoa jurídica (CNPJ) ou pessoa física (CPF).</div>' +
 
       '<h3>Tipo de Cliente</h3>' +
@@ -230,7 +243,7 @@ function formCliente(){
       '<div class="btns">' +
         '<button class="btn pri" id="btSalvar" onclick="salvarCliente()">Salvar</button>' +
         '<button class="btn" onclick="irPara(\'clientes\')">Cancelar</button>' +
-        (editando.id ? '<button class="btn dg" onclick="apagarCliente()">Apagar</button>' : '') +
+        (editando.id ? '<button class="btn" onclick="alterarArquivoCliente()">'+(d.arquivadaAdmin===true?'Desarquivar cadastro':'Arquivar cadastro')+'</button>' : '') +
       '</div>' +
     '</div>';
   if(ehPessoaFisica){
@@ -321,6 +334,8 @@ function removerEmail(i){
 }
 
 async function salvarCliente(){
+  if(!EU.admin||editando?.tipo!=="cliente"||editando.gravando||conferindoEnvioFicha)return;
+  if(lerEnvioFicha()?.colecao==="clientes"||lerEnvioFicha()?.inacessivel)return toast("Confira a alteração anterior do cadastro.","err");
   const ehPessoaFisica = document.querySelector('input[name="tipo"]:checked').value === "fisica";
 
   const dados = {
@@ -424,23 +439,46 @@ async function salvarCliente(){
   }
 }
 
-async function apagarCliente(){
-  const id = editando.id;
-  const n = CHOPEIRAS.filter(c=>c.clienteId === id).length;
-  if(n){
-    return toast("Esta empresa tem " + n + " chopeira" + (n===1?"":"s") +
-      ". Mova ou apague antes.", "err");
-  }
-  if(!confirm("Apagar esta empresa? Não dá para desfazer.")) return;
+/* Arquivo exclusivamente administrativo, sem revogar credenciais,
+   alterar convites ou esconder a empresa de quem tem acesso. */
+async function alterarArquivoCliente(){
+  if(!EU.admin||editando?.tipo!=="cliente"||!editando.id||editando.gravando||conferindoEnvioFicha||$("btSalvar")?.disabled)return;
+  const ficha=editando,conta=chaveCarga(),chave=chaveEnvioFicha(),banco=db;
+  const vigente=()=>EU.admin&&editando===ficha&&chaveCarga()===conta;
+  if(lerEnvioFicha(chave))return toast("Confira a edição anterior antes de arquivar.","err");
+  if(!navigator.onLine&&!window.__demoLoja)return toast("Sem internet. Preserve o cadastro até a conexão voltar.","err");
+  const arquivar=ficha.dados.arquivadaAdmin!==true;
+  if(!confirm(arquivar?"Arquivar este cadastro apenas para organização administrativa? Convites, contas, equipamentos e atendimentos continuarão disponíveis. Outros campos alterados no formulário não serão gravados por esta ação.":"Desarquivar este cadastro administrativo? Acesso e atendimento não serão alterados."))return;
+  ficha.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")].map(el=>({el,disabled:el.disabled}));controles.forEach(x=>x.el.disabled=true);
+  let recibo=null;
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
   try{
-    const emails = (editando.dados.emailsAutorizados || []).map(e => String(e).toLowerCase());
-    await Promise.all(emails.map(e =>
-      db.collection("convites").doc(e).delete().catch(()=>{})));
-    await db.collection("clientes").doc(id).delete();
+    const ref=banco.collection("clientes").doc(ficha.id),s=await ref.get({source:"server"});
+    if(!vigente())return;
+    if(!s.exists||s.metadata&&(s.metadata.fromCache||s.metadata.hasPendingWrites))throw erro("Cadastro não confirmado no servidor.");
+    const atual=s.data(),campos=["arquivadaAdmin","historicoArquivoAdmin"],conferencia=["tipoPessoa","cpf","cnpj","nome","razaoSocial","nomeFantasia",...campos];
+    const base=await provaImportacao(atual,conferencia);
+    if(base!==await provaImportacao(ficha.dados,conferencia))throw erro("Identificação ou estado do cadastro mudou. Atualize antes de continuar.");
+    if(atual.historicoArquivoAdmin!=null&&!Array.isArray(atual.historicoArquivoAdmin))throw erro("Histórico de arquivo precisa de conferência. Nenhum dado será alterado.");
+    const mudanca={arquivadaAdmin:arquivar,historicoArquivoAdmin:[...(atual.historicoArquivoAdmin||[]),{arquivadaAdmin:arquivar,quando:new Date().toISOString(),quem:EU.uid}]};
+    const antes=await provaImportacao(atual,campos),depois=await provaImportacao({...atual,...mudanca},campos);
+    if(!vigente())return;
+    recibo={colecao:"clientes",id:ref.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar o recibo. Nenhuma alteração iniciada.");}
+    await banco.runTransaction(async tx=>{
+      const d=await tx.get(ref);
+      if(!vigente()||!d.exists||await provaImportacao(d.data(),conferencia)!==base)throw erro("Identificação ou estado mudou durante o envio.");
+      if(!vigente())throw erro("A conta ou cadastro mudou durante o envio.");
+      tx.update(ref,mudanca);
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
     await recarregar();
-    irPara("clientes");
-    toast("Empresa apagada.", "ok");
-  }catch(e){
-    toast("Não deu para apagar: " + (e.message || e), "err");
-  }
+    if(vigente()){irPara("clientes");toast(arquivar?"Cadastro arquivado. Acesso e histórico preservados.":"Cadastro desarquivado. Acesso preservado.","ok");}
+  }catch(err){
+    if(recibo&&["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))retirarEnvioFicha(chave,recibo.id);
+    if(vigente()){toast((lerEnvioFicha(chave)?"Alteração sem confirmação. Confira o recibo. ":"Não deu: ")+(err.message||err),"err");if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();}
+  }finally{ficha.gravando=false;if(vigente())controles.forEach(x=>x.el.disabled=x.disabled);}
 }
+function apagarCliente(){return toast("Exclusão física indisponível para preservar vínculos. Use Arquivar cadastro; para bloquear uma conta, use Acessos.","err");}
