@@ -185,21 +185,29 @@ function seguirSincronia(promessa){
 
 /* Mesma cara do Firestore, mas as escritas não esperam a rede. */
 function semEsperarRede(fs){
-  const doc = d => ({
+  const refs=new WeakMap();
+  const doc = d => {
+    const ref={
     id: d.id,
-    get:    ()  => d.get(),
+    get:    (...a) => d.get(...a),
     set:    v   => seguirSincronia(d.set(v)),
     update: v   => seguirSincronia(d.update(v)),
     delete: ()  => seguirSincronia(d.delete())
-  });
+    };
+    refs.set(ref,d);return ref;
+  };
   return {
     _fs: fs,
+    // Uma transação financeira aguarda confirmação; não entra na fila otimista.
+    runTransaction:fn=>fs.runTransaction(tx=>fn({
+      get:ref=>tx.get(refs.get(ref)),update:(ref,v)=>tx.update(refs.get(ref),v)
+    })),
     collection(nome){
       const col = fs.collection(nome);
       return {
         doc: id => doc(id ? col.doc(id) : col.doc()),
         add: v => { const d = col.doc(); return seguirSincronia(d.set(v)).then(() => ({id: d.id})); },
-        get: () => col.get(),
+        get: (...a) => col.get(...a),
         where: (...a) => col.where(...a),
         orderBy: (...a) => col.orderBy(...a)
       };

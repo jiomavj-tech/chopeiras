@@ -263,8 +263,8 @@ function painelAdmin(o){
 
     '<h3>Orçamento</h3>' +
     '<div class="btns" style="margin-top:0">' +
-      '<button class="btn" onclick="montarOrcamento()">' +
-        (temOrca ? "Editar orçamento" : "Montar o orçamento") + '</button>' +
+      (orcamentoProtegido(o)?'<span class="esc">Orçamento aprovado, preservado.</span>':'<button class="btn" onclick="montarOrcamento()">' +
+        (temOrca ? "Editar orçamento" : "Montar o orçamento") + '</button>') +
       (temOrca ? '<span class="muted" style="align-self:center">' +
         esc(reais(o.orcamento.total)) + '</span>' : '') +
     '</div>' +
@@ -353,6 +353,9 @@ async function moverOrdem(){
   if(novo === "orcamento_enviado" && !(o.orcamento && (o.orcamento.itens||[]).length)){
     return toast("Monte o orçamento antes de mandar para o cliente.", "err");
   }
+  if(["orcamento_enviado","orcamento_aprovado"].includes(novo) && !orcamentoConferido(o.orcamento))
+    return toast("Confira os itens e totais do orçamento antes de registrar este status.","err");
+  if(novo==="orcamento_enviado" && orcamentoProtegido(o)) return toast("O orçamento aprovado fica preservado.","err");
   const agenda = {
     recolhaPrevista: $("os_recolha").value || "",
     entregaPrevista: $("os_entrega").value || ""
@@ -391,7 +394,16 @@ async function moverOrdem(){
 
   $("btMover").disabled = true;
   try{
-    await db.collection("ordens").doc(o.id).update(updateObj);
+    const ref=db.collection("ordens").doc(o.id);
+    if(["orcamento_enviado","orcamento_aprovado"].includes(novo)){
+      const assinatura=assinaturaOrc(o),tela=editando,conta=chaveCarga();
+      await atualizarOrcamentoConferido(ref,atual=>{
+        if(editando!==tela || chaveCarga()!==conta || assinaturaOrc(atual)!==assinatura ||
+          !orcamentoConferido(atual.orcamento) || (novo==="orcamento_enviado" && orcamentoProtegido(atual)))
+          throw new Error("O orçamento mudou. Atualize e confira.");
+      },updateObj);
+      if(editando!==tela || chaveCarga()!==conta) return;
+    }else await ref.update(updateObj);
     o.status = novo;
     o.agenda = agenda;
     if(updateObj.entrega) o.entrega = updateObj.entrega;

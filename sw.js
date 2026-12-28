@@ -2,7 +2,7 @@
    O mesmo domínio hospeda outros apps GIBA: nunca limpar caches alheios.
    Dados do Firebase não passam pelo service worker.
    Cada versão deve ter o conjunto completo antes de ficar ativa. */
-const VERSAO = 'chopeiras-v29';
+const VERSAO = 'chopeiras-v30';
 const ESSENCIAIS = [
   './',
   './index.html',

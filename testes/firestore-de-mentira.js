@@ -91,6 +91,12 @@
 
   const firestore = () => ({
     collection: colRef,
+    runTransaction: async fn=>{
+      const escritas=[];
+      const resultado=await fn({get:ref=>ref.get(),update:(ref,v)=>{escritas.push([ref,v]);}});
+      for(const [ref,v] of escritas) await ref.update(v);
+      return resultado;
+    },
     enablePersistence: () => Promise.resolve()
   });
   /* serverTimestamp devolve um carimbo com toDate(), como o de verdade,

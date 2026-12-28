@@ -134,6 +134,10 @@ function telaPecas(){
     '<div id="listaPecas">' + listaPecas() + '</div>';
 }
 
+function precoCatalogoTexto(v){
+  if(typeof v!=="number" || decimalCadastro(v,2)===null) return "Preço não confirmado";
+  return v===0?"R$ 0,00 · conferir":reais(v);
+}
 function cartaoPeca(p){
   return '<div class="reg"><div class="top"><div style="min-width:0">' +
     '<div class="nm">' + esc(p.descricao) + '</div>' +
@@ -141,7 +145,7 @@ function cartaoPeca(p){
     (p.aplicacao ? '<div class="dt">' + esc(p.aplicacao) + '</div>' : '') +
     '</div>' +
     '<div style="text-align:right"><div class="nm" style="color:var(--copperhi);white-space:nowrap">' +
-      esc(reais(p.precoVenda)) + '</div>' +
+      esc(precoCatalogoTexto(p.precoVenda)) + '</div>' +
       '<div class="dt">' + esc(p.unidade || "un") + '</div>' +
       '<button class="btn sm" style="margin-top:6px" onclick="editarPeca(\'' + p.id + '\')">Abrir</button>' +
     '</div></div></div>';
@@ -149,7 +153,7 @@ function cartaoPeca(p){
 
 function novaPeca(){
   editando = {tipo:"peca", id:null, dados:{codigo:"", descricao:"", unidade:"un",
-    precoVenda:0, aplicacao:"", observacoes:""}};
+    precoVenda:"", aplicacao:"", observacoes:""}};
   telaPecas();
 }
 function editarPeca(id){
@@ -182,7 +186,7 @@ function formPeca(){
       '</div>' +
       '<label>Preço de venda</label>' +
       '<input id="p_preco" inputmode="decimal" value="' +
-        esc(d.precoVenda ? String(d.precoVenda).replace(".", ",") : "") + '" placeholder="0,00">' +
+        esc(d.precoVenda==null?"":String(d.precoVenda).replace(".", ",")) + '" placeholder="0,00">' +
       '<label>Serve em</label>' +
       '<input id="p_aplic" placeholder="Embraco 1/5 HP, chopeira Beertec" value="' + esc(d.aplicacao) + '">' +
       '<label>Observações</label><textarea id="p_obs">' + esc(d.observacoes || "") + '</textarea>' +
@@ -200,11 +204,12 @@ async function salvarPeca(){
     codigo: $("p_cod").value.trim(),
     descricao: $("p_desc").value.trim(),
     unidade: $("p_un").value.trim() || "un",
-    precoVenda: paraNumero($("p_preco").value),
+    precoVenda: decimalCadastro($("p_preco").value,2),
     aplicacao: $("p_aplic").value.trim(),
     observacoes: $("p_obs").value.trim()
   };
   if(!d.descricao) return toast("Falta a descrição da peça.", "err");
+  if(d.precoVenda===null) return toast("Informe o preço válido com até duas casas decimais. Para zero, digite 0.","err");
 
   $("btPeca").disabled = true;
   try{
@@ -234,6 +239,25 @@ async function apagarPeca(){
 
 /* ═══════════════ ORÇAMENTO ═══════════════ */
 
+function valorOrcTexto(v){
+  return typeof v==="number" && Number.isFinite(v) && v>=0?reais(v):"Não informado";
+}
+function assinaturaOrc(o){
+  const canon=v=>v && typeof v==="object"?Array.isArray(v)?v.map(canon):
+    Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;
+  return JSON.stringify(canon([o.status,o.orcamento||null,o.decisaoCliente||null]));
+}
+async function atualizarOrcamentoConferido(ref,verificar,mudanca){
+  const validar=snap=>{
+    if(!snap.exists || (snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites)))
+      throw new Error("Não foi possível confirmar o orçamento no servidor.");
+    verificar(snap.data());
+  };
+  if(typeof db.runTransaction==="function")
+    return db.runTransaction(async tx=>{validar(await tx.get(ref));tx.update(ref,mudanca);});
+  if(window.__demoLoja){validar(await ref.get());return ref.update(mudanca);}
+  throw new Error("Conexão não permite confirmar o orçamento de forma segura.");
+}
 /* O que os dois lados veem, depois de o orçamento estar na mesa. */
 function blocoOrcamento(o){
   const orc = o.orcamento;
@@ -241,26 +265,27 @@ function blocoOrcamento(o){
 
   const linhas = tipo => (orc.itens || []).filter(i => i.tipo === tipo).map(i =>
     '<tr><td style="padding:7px 8px 7px 0">' + esc(i.descricao) +
-      '<div class="dt">' + esc(i.qtd) + ' × ' + esc(reais(i.valorUnit)) + '</div></td>' +
+      '<div class="dt">' + esc(i.qtd) + ' × ' + esc(valorOrcTexto(i.valorUnit)) + '</div></td>' +
     '<td style="padding:7px 0;text-align:right;white-space:nowrap;font-weight:700">' +
-      esc(reais((Number(i.qtd)||0) * (Number(i.valorUnit)||0))) + '</td></tr>').join("");
+      esc((centavosLinha(i)===null?"Não informado":reais(centavosLinha(i)/100))) + '</td></tr>').join("");
 
   const pecas = linhas("peca"), servicos = linhas("servico");
   const d = o.decisaoCliente;
+  const conferido=orcamentoConferido(orc);
 
   return '<h3>Orçamento</h3>' +
     '<table style="width:100%">' +
       (pecas ? '<tr><td colspan="2" class="muted" style="padding-top:6px;font-size:11px;' +
         'text-transform:uppercase;letter-spacing:1.2px">Peças</td></tr>' + pecas +
         '<tr><td class="muted" style="padding:6px 0">Subtotal peças</td>' +
-        '<td style="text-align:right;padding:6px 0">' + esc(reais(orc.totalPecas)) + '</td></tr>' : '') +
+        '<td style="text-align:right;padding:6px 0">' + esc(valorOrcTexto(orc.totalPecas)) + '</td></tr>' : '') +
       (servicos ? '<tr><td colspan="2" class="muted" style="padding-top:12px;font-size:11px;' +
         'text-transform:uppercase;letter-spacing:1.2px">Serviço</td></tr>' + servicos +
         '<tr><td class="muted" style="padding:6px 0">Subtotal serviço</td>' +
-        '<td style="text-align:right;padding:6px 0">' + esc(reais(orc.totalServico)) + '</td></tr>' : '') +
+        '<td style="text-align:right;padding:6px 0">' + esc(valorOrcTexto(orc.totalServico)) + '</td></tr>' : '') +
       '<tr><td style="padding:11px 0 0;font-weight:800;border-top:1px solid var(--line)">Total</td>' +
       '<td style="padding:11px 0 0;text-align:right;font-weight:800;font-size:17px;' +
-        'color:var(--copperhi);border-top:1px solid var(--line)">' + esc(reais(orc.total)) + '</td></tr>' +
+        'color:var(--copperhi);border-top:1px solid var(--line)">' + esc(valorOrcTexto(orc.total)) + '</td></tr>' +
     '</table>' +
     (orc.prazoDias ? '<div class="alert blu" style="margin-top:10px">' +
       '<b>Fica pronto em ' + esc(orc.prazoDias) + ' dia' +
@@ -280,7 +305,8 @@ function blocoOrcamento(o){
       '<b>' + (d.valor === "aprovado" ? "Aprovado" : "Não aprovado") + '</b> por ' + esc(d.por) +
       ' em ' + esc(quando(d.quando)) + (d.motivo ? '<br>' + esc(d.motivo) : '') + '</div>' : '') +
 
-    (!d && !EU.admin && o.status === "orcamento_enviado" && !orcamentoVencido(o)
+    (!conferido ? '<div class="alert yel">Valores precisam de conferência. Registro original preservado.</div>' : '') +
+    (conferido && !d && !EU.admin && o.status === "orcamento_enviado" && !orcamentoVencido(o)
       ? botoesDecisao() : '') +
     (!d && EU.admin && o.status === "orcamento_enviado"
       ? '<div class="esc">Esperando a resposta do cliente. Se ele responder por telefone, ' +
@@ -297,6 +323,7 @@ function botoesDecisao(){
 
 async function responderOrcamento(valor){
   const o = editando.dados;
+  if(!orcamentoConferido(o.orcamento) || o.decisaoCliente || o.status!=="orcamento_enviado" || orcamentoVencido(o)) return toast("Confira o orçamento antes de responder.","err");
   let motivo = "";
   if(valor === "reprovado"){
     motivo = prompt("Se quiser, diga por que não aprovou (ajuda o Giba a rever):") || "";
@@ -309,7 +336,11 @@ async function responderOrcamento(valor){
                    por: EU.nome || EU.email, porUid: EU.uid};
   const registro = {status:novo, quando:agora, quem: EU.nome || EU.email, nota:motivo.trim()};
   try{
-    await db.collection("ordens").doc(o.id).update({
+    const assinatura=assinaturaOrc(o),tela=editando,conta=chaveCarga();
+    await atualizarOrcamentoConferido(db.collection("ordens").doc(o.id),atual=>{
+      if(editando!==tela || chaveCarga()!==conta || assinaturaOrc(atual)!==assinatura || !orcamentoConferido(atual.orcamento) || orcamentoVencido(atual))
+        throw new Error("O orçamento mudou. Atualize e confira antes de responder.");
+    },{
       status: novo,
       decisaoCliente: decisao,
       historico: firebase.firestore.FieldValue.arrayUnion(registro),
@@ -317,6 +348,7 @@ async function responderOrcamento(valor){
       naoLidoCliente: false,
       atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
     });
+    if(editando!==tela || chaveCarga()!==conta) return;
     o.status = novo; o.decisaoCliente = decisao;
     o.historico = (o.historico || []).concat([registro]);
     o.naoLidoAdmin = true;
@@ -331,6 +363,7 @@ async function responderOrcamento(valor){
 function montarOrcamento(){
   const o = editando.dados;
   const orc = o.orcamento;
+  if(!EU.admin || orcamentoProtegido(o)) return toast("Orçamento aprovado fica preservado. Abra outra OS para nova proposta.","err");
   editando.orc = {
     itens: orc ? JSON.parse(JSON.stringify(orc.itens || [])) : [],
     validadeDias: orc ? (orc.validadeDias || 15) : 15,
@@ -342,7 +375,7 @@ function montarOrcamento(){
 
 function editorOrcamento(){
   const e = editando.orc;
-  const soma = somarOrcamento(e.itens);
+  const soma = calcularOrcamento(e.itens);
 
   const linha = (i, idx) =>
     '<div class="itemOrc">' +
@@ -355,12 +388,12 @@ function editorOrcamento(){
           '<input inputmode="decimal" value="' + esc(i.qtd) + '" ' +
           'oninput="mudarItem(' + idx + ',\'qtd\',this.value)"></div>' +
         '<div><label style="margin:0 0 4px">Valor unitário</label>' +
-          '<input inputmode="decimal" value="' + esc(String(i.valorUnit).replace(".", ",")) + '" ' +
+          '<input inputmode="decimal" value="' + esc(i.valorUnit==null?"":typeof i.valorUnit==="number"?String(i.valorUnit).replace(".", ","):i.valorUnit) + '" ' +
           'oninput="mudarItem(' + idx + ',\'valorUnit\',this.value)"></div>' +
         '<div style="flex:0 0 auto"><button class="btn dg sm" onclick="tirarItem(' + idx + ')">×</button></div>' +
       '</div>' +
-      '<div class="esc" style="text-align:right">' +
-        esc(reais((Number(i.qtd)||0) * (Number(i.valorUnit)||0))) + '</div>' +
+      '<div id="subtotalOrc'+idx+'" class="esc" style="text-align:right">' +
+        esc(centavosLinha(i)===null?"Conferir quantidade/valor":reais(centavosLinha(i)/100)) + '</div>' +
     '</div>';
 
   const grupo = (tipo, titulo) => {
@@ -374,7 +407,7 @@ function editorOrcamento(){
           ? '<select style="width:auto;flex:1 1 160px" onchange="itemDoCatalogo(this)">' +
               '<option value="">— do cadastro de peças —</option>' +
               PECAS.map(p => '<option value="' + p.id + '">' + esc(p.descricao) +
-                ' · ' + esc(reais(p.precoVenda)) + '</option>').join("") +
+                ' · ' + esc(precoCatalogoTexto(p.precoVenda)) + '</option>').join("") +
             '</select>' : '') +
       '</div>';
   };
@@ -384,13 +417,14 @@ function editorOrcamento(){
     grupo("servico", "Serviço") +
     '<h3>Totais</h3>' +
     '<table style="width:100%">' +
-      '<tr><td class="muted">Peças</td><td style="text-align:right">' + esc(reais(soma.totalPecas)) + '</td></tr>' +
-      '<tr><td class="muted">Serviço</td><td style="text-align:right">' + esc(reais(soma.totalServico)) + '</td></tr>' +
+      '<tr><td class="muted">Peças</td><td id="somaPecasViva" style="text-align:right">' + esc(soma.valido?reais(soma.totalPecas):"—") + '</td></tr>' +
+      '<tr><td class="muted">Serviço</td><td id="somaServicoViva" style="text-align:right">' + esc(soma.valido?reais(soma.totalServico):"—") + '</td></tr>' +
       '<tr><td style="font-weight:800;padding-top:8px;border-top:1px solid var(--line)">Total</td>' +
       '<td id="somaViva" style="text-align:right;font-weight:800;font-size:17px;' +
         'color:var(--copperhi);padding-top:8px;border-top:1px solid var(--line)">' +
-        esc(reais(soma.total)) + '</td></tr>' +
+        esc(soma.valido?reais(soma.total):"Conferir itens") + '</td></tr>' +
     '</table>' +
+    '<div class="esc" id="avisoOrc" role="status">'+esc(soma.erros[0]||"")+'</div>' +
     '<div class="lin">' +
       '<div><label>Validade (dias)</label>' +
         '<input id="orc_validade" inputmode="numeric" value="' + esc(e.validadeDias) + '" ' +
@@ -400,7 +434,7 @@ function editorOrcamento(){
           'oninput="editando.orc.prazoDias=this.value"></div>' +
     '</div>' +
     '<div class="esc">O prazo é o que o cliente mais pergunta depois do preço. ' +
-      'Conta a partir da aprovação.</div>' +
+      'Conta a partir da aprovação. Confirme valor zero digitando 0; preço de cadastro não confirmado fica em branco.</div>' +
     '<div class="btns">' +
       '<button class="btn pri" id="btEnviarOrc" onclick="salvarOrcamento(true)">Salvar e enviar ao cliente</button>' +
       '<button class="btn" onclick="salvarOrcamento(false)">Só salvar</button>' +
@@ -412,7 +446,7 @@ function editorOrcamento(){
 }
 
 function novoItem(tipo){
-  editando.orc.itens.push({tipo:tipo, pecaId:null, descricao:"", qtd:1, valorUnit:0});
+  editando.orc.itens.push({tipo:tipo, pecaId:null, descricao:"", qtd:1, valorUnit:""});
   verOrdem();
 }
 function itemDoCatalogo(sel){
@@ -420,17 +454,22 @@ function itemDoCatalogo(sel){
   sel.value = "";
   if(!p) return;
   editando.orc.itens.push({tipo:"peca", pecaId:p.id, descricao:p.descricao,
-                           qtd:1, valorUnit:Number(p.precoVenda)||0});
+                           qtd:1, valorUnit:(typeof p.precoVenda==="number" && p.precoVenda>0 && decimalCadastro(p.precoVenda,2)!==null)?p.precoVenda:""});
   verOrdem();
 }
 function mudarItem(idx, campo, valor){
   const i = editando.orc.itens[idx];
   if(!i) return;
-  i[campo] = (campo === "descricao") ? valor : paraNumero(valor);
+  i[campo] = valor;
   /* Só o total é redesenhado: refazer a tela inteira tiraria o cursor do
      campo no meio da digitação. */
   const alvo = $("somaViva");
-  if(alvo) alvo.textContent = reais(somarOrcamento(editando.orc.itens).total);
+  const soma=calcularOrcamento(editando.orc.itens),cent=centavosLinha(i);
+  if(alvo) alvo.textContent=soma.valido?reais(soma.total):"Conferir itens";
+  if($("somaPecasViva")) $("somaPecasViva").textContent=soma.valido?reais(soma.totalPecas):"—";
+  if($("somaServicoViva")) $("somaServicoViva").textContent=soma.valido?reais(soma.totalServico):"—";
+  if($("avisoOrc")) $("avisoOrc").textContent=soma.erros[0]||"";
+  if($("subtotalOrc"+idx)) $("subtotalOrc"+idx).textContent=cent===null?"Conferir quantidade/valor":reais(cent/100);
 }
 function tirarItem(idx){
   editando.orc.itens.splice(idx, 1);
@@ -438,48 +477,40 @@ function tirarItem(idx){
 }
 
 async function salvarOrcamento(enviar){
-  const e = editando.orc, o = editando.dados;
-  const itens = e.itens
-    .filter(i => i.descricao.trim())
-    .map(i => ({tipo:i.tipo, pecaId:i.pecaId || null, descricao:i.descricao.trim(),
-                qtd:Number(i.qtd)||0, valorUnit:Number(i.valorUnit)||0}));
-  if(!itens.length) return toast("O orçamento está vazio.", "err");
-  if(itens.some(i => !i.qtd)) return toast("Alguma linha está sem quantidade.", "err");
-
-  const soma = somarOrcamento(itens);
-  const orc = {
-    itens: itens,
-    totalPecas: soma.totalPecas, totalServico: soma.totalServico, total: soma.total,
-    validadeDias: Number(paraNumero(e.validadeDias)) || 15,
-    prazoDias: Number(paraNumero(e.prazoDias)) || 0,
-    enviadoEm: enviar ? new Date().toISOString() : (o.orcamento ? o.orcamento.enviadoEm : null)
-  };
-
-  const b = $("btEnviarOrc"); if(b) b.disabled = true;
+  const tela=editando,e=tela.orc,o=tela.dados,conta=chaveCarga();
+  if(!EU.admin || !e || e.gravando || orcamentoProtegido(o)) return;
+  if(!enviar && o.orcamento?.enviadoEm)
+    return toast("Este orçamento já foi enviado. Para revisar, envie a proposta atualizada; não altere em silêncio.","err");
+  const soma=calcularOrcamento(e.itens);
+  if(!soma.valido) return toast(soma.erros[0],"err");
+  const dias=(v,vazio)=>String(v??"").trim()===""?vazio:
+    (/^\d+$/.test(String(v).trim()) && Number.isSafeInteger(Number(v))?Number(v):null);
+  const validade=dias(e.validadeDias,null),prazo=dias(e.prazoDias,0);
+  if(validade===null || validade<=0 || prazo===null) return toast("Informe validade positiva e prazo em dias inteiros.","err");
+  const orc={itens:soma.itens,totalPecas:soma.totalPecas,totalServico:soma.totalServico,total:soma.total,
+    validadeDias:validade,prazoDias:prazo,enviadoEm:enviar?new Date().toISOString():null};
+  e.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")];
+  controles.forEach(x=>x.disabled=true);
+  const vigente=()=>editando===tela && chaveCarga()===conta;
   try{
-    const mudanca = {orcamento: orc,
-                     atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()};
+    const ref=db.collection("ordens").doc(o.id),assinatura=assinaturaOrc(o);
+    const mudanca={orcamento:orc,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+    const registro={status:"orcamento_enviado",quando:orc.enviadoEm,quem:EU.nome||"Giba",nota:"Orçamento de "+reais(orc.total)+"."};
     if(enviar){
-      const agora = new Date().toISOString();
-      const registro = {status:"orcamento_enviado", quando:agora, quem: EU.nome || "Giba",
-                        nota:"Orçamento de " + reais(orc.total) + "."};
-      mudanca.status = "orcamento_enviado";
-      mudanca.decisaoCliente = null;
-      mudanca.historico = firebase.firestore.FieldValue.arrayUnion(registro);
-      mudanca.naoLidoCliente = true;
-      o.status = "orcamento_enviado";
-      o.decisaoCliente = null;
-      o.historico = (o.historico || []).concat([registro]);
-      o.naoLidoCliente = true;
+      mudanca.status="orcamento_enviado";mudanca.decisaoCliente=null;
+      mudanca.historico=firebase.firestore.FieldValue.arrayUnion(registro);mudanca.naoLidoCliente=true;
     }
-    await db.collection("ordens").doc(o.id).update(mudanca);
-    o.orcamento = orc;
-    editando.modo = null;
-    verOrdem();
-    desenharSino();
-    toast(enviar ? "Orçamento enviado. Avise no WhatsApp." : "Orçamento guardado.", "ok");
+    await atualizarOrcamentoConferido(ref,atual=>{
+      if(!vigente() || orcamentoProtegido(atual) || assinaturaOrc(atual)!==assinatura)
+        throw new Error("O orçamento ou situação mudou. Atualize e confira antes de gravar.");
+    },mudanca);
+    if(!vigente()) return;
+    if(enviar){o.status="orcamento_enviado";o.decisaoCliente=null;o.naoLidoCliente=true;
+      o.historico=(o.historico||[]).concat([registro]);}
+    o.orcamento=orc;editando.modo=null;verOrdem();desenharSino();
+    toast(enviar?"Orçamento enviado. Avise no WhatsApp.":"Orçamento guardado.","ok");
   }catch(err){
-    toast("Não deu para salvar: " + (err.message || err), "err");
-    if(b) b.disabled = false;
-  }
+    if(vigente()){toast("Não deu para salvar: "+(err.message||err),"err");controles.forEach(x=>x.disabled=false);}
+  }finally{e.gravando=false;}
 }
