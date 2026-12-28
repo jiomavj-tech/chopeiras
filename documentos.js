@@ -1740,9 +1740,7 @@ function limparFiltrosSemana(){buscaSemana="";filtroSemana="";vistaSemana="etapa
 function classificarSemana(o){return agendaPendenteClassificada(o,referenciaSemana);}
 function mudarVistaSemana(v){if(!["etapas","roteiro"].includes(v))return;vistaSemana=v;telaSemana();}
 function situacaoOrcamentoSemana(o){
-  if(o.status!=="orcamento_enviado")return "";
-  const e=estadoRespostaOrcamento(o,instanteSemana);
-  return orcamentoConferido(o.orcamento)&&(e==="aguardando"||e==="vencido")?e:"conferir";
+  return situacaoOrcamentoOperacional(o,instanteSemana);
 }
 const JANELAS_ROTEIRO={atrasados:"Agenda atrasada",hoje:"Hoje",proximos:"Próximos 7 dias",alem:"Além dos próximos 7 dias",semData:"Sem data",dataInvalida:"Data inválida a conferir",oficina:"Na oficina, sem atividade externa prevista nesta etapa",conferir:"Situação a conferir"};
 const ROT_ORC_SEMANA={aguardando:"Aguardando resposta",vencido:"Orçamento vencido",conferir:"Orçamento a conferir"};
@@ -1754,12 +1752,12 @@ function dadosSemana(o){
   return {c,cliente,series};
 }
 
-function combinaSemana(o){
+function combinaSemana(o,indice=indiceNumerosOS()){
   const {c,cliente,series} = dadosSemana(o);
-  const campos = [o.numero,o.chopeiraCodigo,c.codigo,c.marca,c.modelo,c.local,
-    cliente.nomeFantasia,cliente.razaoSocial,status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)],
-    ...series.flatMap(x => [x.serie,x.tipo,x.modelo])].map(normalSemana);
+  const campos = [o.chopeiraCodigo,...camposBuscaChopeira(c),status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)],
+    ...(EU.admin?[o.numero,o.id,c.id,cliente.nomeFantasia,cliente.razaoSocial,identidadeOS(o,indice).falta]:[])].map(normalSemana);
   if(!normalSemana(buscaSemana).split(/\s+/).filter(Boolean).every(t=>campos.some(x=>x.includes(t)))) return false;
+  if(filtroSemana==="numeroAConferir")return EU.admin&&!!identidadeOS(o,indice).falta;
   if(situacaoAConferir(o))return filtroSemana===""||filtroSemana==="conferir";
   if(filtroSemana==="conferir")return false;
   const a=classificarSemana(o);
@@ -1794,7 +1792,8 @@ function telaSemana(){
   const esperando=abertas.filter(o=>situacaoOrcamentoSemana(o)==="aguardando").length,
     aConferir=abertas.filter(o=>situacaoOrcamentoSemana(o)==="conferir").length,
     vencidos=abertas.filter(o=>situacaoOrcamentoSemana(o)==="vencido").length,
-    atrasados=abertas.filter(o=>classificarSemana(o).janela==="atrasados").length;
+    atrasados=abertas.filter(o=>classificarSemana(o).janela==="atrasados").length,indice=indiceNumerosOS(),
+    numerosAConferir=EU.admin?[...abertas,...conferir].filter(o=>!!identidadeOS(o,indice).falta).length:0;
 
   $("tela").innerHTML =
     '<div class="btns" style="margin:0 0 12px"><button class="btn" onclick="atualizar()">Atualizar</button>' +
@@ -1810,16 +1809,17 @@ function telaSemana(){
         (parados ? '<span class="pill pend">' + parados + ' esperando peça</span>' : '') +
         (esperando ? '<span class="pill orc">' + esperando + ' esperando resposta</span>' : '') +
         (aConferir?'<span class="pill pend">'+aConferir+' orçamento(s) a conferir</span>':'') +
+        (numerosAConferir?'<span class="pill pend">'+numerosAConferir+' OS com número a conferir</span>':'') +
       '</div>' +
     '</div>' +
     '<div class="card semanaFiltros">' +
       '<div class="btns" style="margin-top:0">'+
         [["etapas","Por etapa"],["roteiro","Roteiro por dia"]].map(([v,t])=>'<button class="btn sm'+(vistaSemana===v?' pri':'')+'" aria-pressed="'+(vistaSemana===v)+'" onclick="mudarVistaSemana(\''+v+'\')">'+t+'</button>').join("")+
       '</div><label for="buscaSemana">Buscar chamados abertos ou a conferir</label>' +
-      '<input id="buscaSemana" type="search" placeholder="Cliente, patrimônio/etiqueta, OS ou série de componente" value="' + esc(buscaSemana) + '" oninput="filtrarSemana()">' +
+      '<input id="buscaSemana" type="search" placeholder="Cliente, etiqueta, OS, referência ou componente" value="' + esc(buscaSemana) + '" oninput="filtrarSemana()">' +
       '<div class="semanaLinha"><div><label for="filtroSemana">Filtrar por situação</label>' +
       '<select id="filtroSemana" onchange="filtrarSemana()">' +
-      [["","Todos (abertos e a conferir)"],["conferir","Situação a conferir"],["atrasados","Agenda atrasada"],["hoje","Agenda de hoje"],["proximos","Próximos 7 dias"],["alem","Além da janela"],["semData","Buscar/entregar sem data"],["dataInvalida","Data inválida a conferir"],["orcAguardando","Orçamento aguardando resposta"],["vencidos","Orçamento vencido"],["orcAConferir","Orçamento a conferir"],
+      [["","Todos (abertos e a conferir)"],["conferir","Situação a conferir"],["atrasados","Agenda atrasada"],["hoje","Agenda de hoje"],["proximos","Próximos 7 dias"],["alem","Além da janela"],["semData","Buscar/entregar sem data"],["dataInvalida","Data inválida a conferir"],["orcAguardando","Orçamento aguardando resposta"],["vencidos","Orçamento vencido"],["orcAConferir","Orçamento a conferir"],...(EU.admin?[["numeroAConferir","Número de OS a conferir"]]:[]),
         ...STATUS.filter(st => ABERTOS.includes(st.id)).map(st=>[st.id,st.rot])]
         .map(([id,rot])=>'<option value="'+esc(id)+'"'+(filtroSemana===id?' selected':'')+'>'+esc(rot)+'</option>').join("") +
       '</select></div><button class="btn" onclick="limparSemana()">Limpar</button></div>' +
@@ -1862,14 +1862,14 @@ function itensPlanoSemana(grupo){
 }
 function grupoCartaoSemana(o){return GRUPOS.find(x=>x.status.includes(o.status))||{id:"conferir",data:null};}
 function corpoSemana(){
-  const todas=ordensSemanaVisiveis(),itens=todas.filter(combinaSemana),filtrando=!!(buscaSemana.trim()||filtroSemana);
+  const todas=ordensSemanaVisiveis(),indice=indiceNumerosOS(),itens=todas.filter(o=>combinaSemana(o,indice)),filtrando=!!(buscaSemana.trim()||filtroSemana);
   const render=grupo=>{
     if(!grupo.itens.length&&!grupo.exibirVazio)return "";
     const conteudo=grupo.itens.length?(grupo.sub?
       ["recolha","entrega"].map(acao=>{
         const lista=grupo.itens.filter(o=>classificarSemana(o).acao===acao);
-        return lista.length?'<div class="esc"><b>'+(acao==="recolha"?"Recolhas":"Entregas")+' ('+lista.length+')</b></div>'+lista.map(o=>cartaoSemana(o,grupoCartaoSemana(o))).join(""):"";
-      }).join(""):grupo.itens.map(o=>cartaoSemana(o,grupoCartaoSemana(o))).join("")):
+        return lista.length?'<div class="esc"><b>'+(acao==="recolha"?"Recolhas":"Entregas")+' ('+lista.length+')</b></div>'+lista.map(o=>cartaoSemana(o,grupoCartaoSemana(o),indice)).join(""):"";
+      }).join(""):grupo.itens.map(o=>cartaoSemana(o,grupoCartaoSemana(o),indice)).join("")):
       '<div class="esc">'+esc(filtrando?"Nenhum chamado com os filtros.":grupo.vazio||"Nenhum registro nesta janela.")+'</div>';
     return '<section aria-label="'+esc(grupo.rot)+'"><h3>'+esc(grupo.rot)+' ('+grupo.itens.length+')</h3>'+conteudo+'</section>';
   };
@@ -1879,11 +1879,12 @@ function corpoSemana(){
 }
 function baixarSemanaCsv(){
   if(!EU.admin)return;
-  const linhas=planoSemana(ordensSemanaVisiveis().filter(combinaSemana)).flatMap(itensPlanoSemana).map(o=>{
-    const grupo=grupoCartaoSemana(o),a=classificarSemana(o);
+  const indice=indiceNumerosOS();
+  const linhas=planoSemana(ordensSemanaVisiveis().filter(o=>combinaSemana(o,indice))).flatMap(itensPlanoSemana).map(o=>{
+    const grupo=grupoCartaoSemana(o),a=classificarSemana(o),i=identidadeOS(o,indice);
     return {numero:o.numero,etiqueta:o.chopeiraCodigo,cliente:nomeCliente(o.clienteId),situacao:status(o.status).rot,
       etapa:grupo.rot||"A conferir",data:a.data,statusOriginal:statusOriginalTexto(o.status),janela:JANELAS_ROTEIRO[a.janela],
-      dataOriginal:a.janela==="dataInvalida"?statusOriginalTexto(a.original):"",orcamento:ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)]||""};
+      dataOriginal:a.janela==="dataInvalida"?statusOriginalTexto(a.original):"",orcamento:ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)]||"",identificacao:i.falta,referencia:i.referencia};
   });
   if(!linhas.length)return toast("Nenhum chamado com estes filtros.","err");
   const blob=new Blob([csvSemana(linhas)],{type:"text/csv;charset=utf-8"});
@@ -1893,7 +1894,7 @@ function baixarSemanaCsv(){
   toast("Lista CSV preparada no aparelho.","ok");
 }
 
-function cartaoSemana(o, g){
+function cartaoSemana(o, g,indice){
   const s = status(o.status);
   const a=classificarSemana(o),iso=a.data,d=a.dias;
   let selo = "";
@@ -1907,7 +1908,7 @@ function cartaoSemana(o, g){
   /* O que empacou dentro da oficina não tem data de agenda, e por isso
      não aparecia em lado nenhum — um chamado podia ficar três semanas
      parado sem nada a assinalá-lo. Estes selos são essa cobrança. */
-  const estadoOrc=situacaoOrcamentoSemana(o),espera=estadoOrc==="aguardando"?diasEsperandoResposta(o):null;
+  const estadoOrc=situacaoOrcamentoSemana(o),espera=estadoOrc==="aguardando"?diasEsperandoResposta(o,instanteSemana):null;
   if(espera!==null&&espera>0){
     selo += '<span class="pill ' + (espera > 7 ? "dg" : "orc") + '">sem resposta há ' +
             espera + ' dia' + (espera === 1 ? "" : "s") + '</span>';
@@ -1926,7 +1927,8 @@ function cartaoSemana(o, g){
   return '<div class="reg' + (urgente ? " pend" : "") + '"><div class="top">' +
     '<div style="min-width:0">' +
       '<div class="nm mono">Etiqueta: ' + esc(o.chopeiraCodigo || "sem número") + '</div>' +
-      (o.numero ? '<div class="dt">OS: '+esc(o.numero)+'</div>' : '') +
+      (EU.admin ? '<div class="dt">OS: '+esc(o.numero||"sem número")+'</div>' + avisoIdentidadeOS(o,indice) : '') +
+      etiquetaAtualDaOrdem(o) +
       series.map(x=>'<div class="dt">Série do componente '+esc(x.tipo||"não identificado")+': '+esc(x.serie)+'</div>').join("") +
       '<div class="dt">' + esc(nomeCliente(o.clienteId)) + '</div>' +
       (a.acao?'<div class="dt">'+(a.acao==="recolha"?"Recolha prevista":"Entrega prevista")+(iso?": "+esc(formatoDataRelatorio(iso)):"")+'</div>':'')+

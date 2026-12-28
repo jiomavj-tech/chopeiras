@@ -85,7 +85,7 @@ eq('soma que vira o ano',  N.somaDias('2026-12-30T10:00:00.000Z', 3), '2027-01-0
 
 /* ── orçamento que vence ──────────────────────────────────── */
 const orc = d => ({ status:'orcamento_enviado',
-  orcamento:{ total:100, validadeDias:15,
+  orcamento:{ total:100,totalPecas:0,totalServico:100,itens:[{tipo:"servico",descricao:"Teste",qtd:1,valorUnit:100}], validadeDias:15,
               enviadoEm:new Date(Date.now() - d*864e5).toISOString() } });
 
 errado('orçamento de 3 dias não venceu',  N.orcamentoVencido(orc(3)));
@@ -115,7 +115,7 @@ certo('recado de recolha traz a data', recolha.includes('10/09'));
 certo('recado de recolha não fala em status', !recolha.toLowerCase().includes('agendad'));
 
 const comOrc = N.recadoCliente({ status:'orcamento_enviado',
-  orcamento:{ total:469.9, prazoDias:5, validadeDias:15, enviadoEm:new Date().toISOString() } });
+  orcamento:{ total:469.9,totalPecas:0,totalServico:469.9,itens:[{tipo:"servico",descricao:"Teste",qtd:1,valorUnit:469.9}], prazoDias:5, validadeDias:15, enviadoEm:new Date().toISOString() } });
 certo('recado de orçamento traz o valor', /469,90/.test(comOrc));
 certo('recado de orçamento traz o prazo', comOrc.includes('5 dias'));
 certo('recado de orçamento traz até quando responder', /Responda at/.test(comOrc));
@@ -132,6 +132,14 @@ certo('orçamento vencido manda pedir outro',
    N.proximoPassoCliente(orc(40)).includes('venceu'));
 eq('sem orçamento não há passo nenhum',
    N.proximoPassoCliente({status:'em_teste'}), '');
+const invalido={...orc(40),orcamento:{...orc(40).orcamento,itens:[null],total:999}};
+eq('proposta inválida antiga não conta vencida',N.situacaoOrcamentoOperacional(invalido),'conferir');
+errado('proposta inválida não recebe selo vencido',N.orcamentoVencido(invalido));
+eq('sem proposta não conta aguardando resposta',N.situacaoOrcamentoOperacional({status:'orcamento_enviado'}),'conferir');
+certo('recado inválido não divulga valor ou pede aprovação',N.recadoCliente(invalido).includes('conferência')&&!N.recadoCliente(invalido).includes('999'));
+certo('aprovação registrada sem proposta ainda protege revisão',N.orcamentoProtegido({status:'orcamento_aprovado'})&&!N.orcamentoPodeEditar({status:'orcamento_aprovado'}));
+eq('histórico não estruturado não quebra métrica de espera',N.diasNoStatus({status:'aguardando_peca',historico:{antigo:true}}),null);
+
 
 /* ── componentes da chopeira ──────────────────────────────── */
 const comp = {tipo:'Compressor', marca:'Embraco', modelo:'EMIS80HER', serie:'SN-55', spec:'1/5 HP', obs:''};

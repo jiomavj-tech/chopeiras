@@ -137,3 +137,19 @@ ol.passos li{margin-bottom:7px}
 .chamadosFiltros .btn{min-height:40px}
 
 #faixaRascunho{padding:8px 14px;text-align:center;font-size:12px;line-height:1.4;color:var(--warn);background:#E0B34122}#faixaRascunho[hidden]{display:none}
+
+/* Listas operacionais: códigos externos ou referências longas não
+   empurram o botão para fora da tela estreita. O foco permanece visível. */
+#listaSemana .reg .nm,#listaSemana .reg .dt,#listaSemana .reg .esc,
+#listaChamados .reg .nm,#listaChamados .reg .dt,#listaChamados .reg .esc,
+#listaChopeiras .reg .nm,#listaChopeiras .reg .dt,#listaChopeiras .reg .esc,
+.identificador{overflow-wrap:anywhere}
+#listaSemana .reg .top>div,#listaChamados .reg .top>div,#listaChopeiras .reg .top>div{min-width:0}
+#listaSemana .reg .btn,#listaChamados .reg .btn,#listaChopeiras .reg .btn,
+.semanaFiltros .btn,.chamadosFiltros .btn{min-height:44px}
+#listaSemana .btn:focus-visible,#listaChamados .btn:focus-visible,#listaChopeiras .btn:focus-visible,
+.semanaFiltros button:focus-visible,.chamadosFiltros button:focus-visible,
+.semanaFiltros :is(input,select):focus-visible,#buscaChamados:focus-visible,#buscaChopeiras:focus-visible{
+  outline:2px solid var(--copperhi);outline-offset:2px
+}
+@media(max-width:360px){.semanaLinha{grid-template-columns:minmax(0,1fr)}.semanaLinha .btn{justify-self:start}}
