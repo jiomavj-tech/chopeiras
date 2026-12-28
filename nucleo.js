@@ -132,7 +132,7 @@ function whatsDo(quem){
 
 const ABERTOS = ["aberto","recolha_agendada","recebido","em_teste","em_manutencao",
                  "aguardando_peca","orcamento_enviado","orcamento_aprovado",
-                 "orcamento_reprovado","concluido","entrega_agendada"];
+                 "orcamento_reprovado","concluido","entrega_agendada","saiu_pra_entrega"];
 
 function status(id){ return STATUS.find(s => s.id === id) || {id:id, rot:id, pill:"", cli:""}; }
 
@@ -179,9 +179,10 @@ function dataCurta(s){
 
 function somaDias(iso, dias){
   if(!iso) return "";
-  const d = new Date(iso);
-  if(isNaN(d)) return "";
-  d.setDate(d.getDate() + (Number(dias) || 0));
+  const dia = dataCivil(iso);
+  if(!dia) return "";
+  const d = new Date(dia + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + (Number(dias) || 0));
   return d.toISOString().slice(0,10);
 }
 
@@ -202,14 +203,14 @@ function orcamentoVencido(o){
 function diasEsperandoResposta(o){
   const orc = o && o.orcamento;
   if(!orc || !orc.enviadoEm || o.status !== "orcamento_enviado") return null;
-  const d = diasAte(String(orc.enviadoEm).slice(0,10));
+  const d = diasAte(orc.enviadoEm);
   return d === null ? null : -d;
 }
 
 function diasNoStatus(o){
   const h = (o.historico || []).filter(x => x.status === o.status);
   const ult = h[h.length - 1];
-  const iso = ult && ult.quando ? String(ult.quando).slice(0,10) : "";
+  const iso = ult && ult.quando ? ult.quando : "";
   if(!iso) return null;
   const d = diasAte(iso);
   return d === null ? null : -d;
@@ -334,18 +335,33 @@ function limparNome(s){
   return String(s || "documento").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-function hojeISO(){
-  const d = new Date(), p = n => String(n).padStart(2,"0");
+/* Datas do formulário são dias civis; instantes ISO de histórico precisam
+   primeiro ser convertidos à data local. Nunca cortar um timestamp UTC. */
+function dataCivil(valor){
+  if(!valor) return "";
+  if(typeof valor === "string" && /^\d{4}-\d{2}-\d{2}$/.test(valor)){
+    const d = new Date(valor + "T00:00:00Z");
+    return !isNaN(d) && d.toISOString().slice(0,10) === valor ? valor : "";
+  }
+  const d = valor instanceof Date ? valor : new Date(valor);
+  if(isNaN(d)) return "";
+  const p = n => String(n).padStart(2,"0");
   return d.getFullYear() + "-" + p(d.getMonth()+1) + "-" + p(d.getDate());
 }
 
-function diasAte(iso){
-  if(!iso) return null;
-  const [a,m,d] = String(iso).split("-").map(Number);
-  if(!a || !m || !d) return null;
-  const alvo = new Date(a, m-1, d), hoje = new Date();
-  hoje.setHours(0,0,0,0); alvo.setHours(0,0,0,0);
-  return Math.round((alvo - hoje) / 86400000);
+function hojeISO(){ return dataCivil(new Date()); }
+
+function diasAte(iso, referencia = new Date()){
+  const alvo = dataCivil(iso), hoje = dataCivil(referencia);
+  if(!alvo || !hoje) return null;
+  return (Date.parse(alvo + "T00:00:00Z") - Date.parse(hoje + "T00:00:00Z")) / 86400000;
+}
+
+function dataAgendaPendente(o){
+  const a = o.agenda || {};
+  if(ETAPAS.aBuscar.includes(o.status)) return a.recolhaPrevista || "";
+  if(ETAPAS.aEntregar.includes(o.status)) return a.entregaPrevista || "";
+  return "";
 }
 
 /* Em Node vira módulo, para os testes; no navegador esta parte não roda
@@ -395,6 +411,8 @@ if(typeof module !== "undefined" && module.exports){
     diaDaOrdem,
     limparNome,
     hojeISO,
+    dataCivil,
+    dataAgendaPendente,
     diasAte
   };
 }

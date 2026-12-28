@@ -19,7 +19,7 @@ const errado = (rot, v) => eq(rot, !!v, false);
 const HOJE = new Date();
 const dia = n => {
   const d = new Date(HOJE); d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+  return N.dataCivil(d);
 };
 
 /* ── documentos ───────────────────────────────────────────── */
@@ -58,6 +58,13 @@ eq('hoje dá zero dias',        N.diasAte(dia(0)), 0);
 eq('amanhã dá um',             N.diasAte(dia(1)), 1);
 eq('ontem dá menos um',        N.diasAte(dia(-1)), -1);
 eq('data vazia não dá número', N.diasAte(''), null);
+eq('dia civil inválido rejeitado', N.diasAte('2026-02-30'), null);
+eq('data local à noite não vira amanhã UTC', N.diasAte(new Date(2026,11,27,23,45).toISOString(),new Date(2026,11,27,18)), 0);
+eq('prazo conta dia civil local no fim do mês', N.somaDias(new Date(2026,11,31,23,45).toISOString(),1), '2027-01-01');
+eq('data civil sem conversão UTC', N.somaDias('2026-12-31',1), '2027-01-01');
+eq('entrega usa data de entrega e ignora recolha antiga', N.dataAgendaPendente({status:'saiu_pra_entrega',agenda:{recolhaPrevista:'2026-12-01',entregaPrevista:'2026-12-30'}}),'2026-12-30');
+eq('serviço na oficina não cobra recolha concluída', N.dataAgendaPendente({status:'em_teste',agenda:{recolhaPrevista:'2026-12-01'}}),'');
+certo('saiu para entrega continua aberto', N.ehAberto({status:'saiu_pra_entrega'}));
 eq('soma que vira o mês', N.somaDias('2026-08-28T10:00:00.000Z', 5), '2026-09-02');
 eq('soma que vira o ano',  N.somaDias('2026-12-30T10:00:00.000Z', 3), '2027-01-02');
 

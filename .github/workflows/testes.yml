@@ -1,0 +1,28 @@
+name: Testes Chopeiras
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  regressao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testes de datas em três fusos
+        run: |
+          TZ=America/Sao_Paulo node testes/unidade.js
+          TZ=UTC node testes/unidade.js
+          TZ=America/New_York node testes/unidade.js
+      - name: Navegador
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Regressão com banco fictício
+        env:
+          TZ: America/Sao_Paulo
+        run: node testes/rodar.js
