@@ -30,7 +30,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   assert((await painel.innerText()).includes('1 orçamento vencido'));
   assert((await painel.innerText()).includes('1 orçamento(s) a conferir'));
   assert((await painel.innerText()).includes('2 OS com número a conferir'));
-  const largura=await pg.evaluate(()=>({largura:innerWidth,documento:document.documentElement.scrollWidth,fora:[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&r.right>innerWidth+1;}).map(e=>[e.tagName,e.id,String(e.className).slice(0,70),Math.round(e.getBoundingClientRect().right),e.textContent.slice(0,60)]).slice(0,20)}));
+  const largura=await pg.evaluate(()=>({largura:innerWidth,documento:document.documentElement.scrollWidth,estilo:[...document.styleSheets].map(s=>[s.href,s.cssRules?.length]),textos:(()=>{const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),a=[];let n;while(n=w.nextNode()){const t=document.createRange();t.selectNodeContents(n);const r=t.getBoundingClientRect();if(r.width&&r.right>innerWidth+1){const e=n.parentElement,s=getComputedStyle(e);a.push([e.tagName,e.id,String(e.className),Math.round(r.right),s.overflowWrap,s.whiteSpace,n.textContent.slice(0,60)]);}}return a.slice(0,20);})(),fora:[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&r.right>innerWidth+1;}).map(e=>[e.tagName,e.id,String(e.className).slice(0,70),Math.round(e.getBoundingClientRect().right),e.textContent.slice(0,60)]).slice(0,20)}));
   assert(largura.documento<=largura.largura,'largura 320px '+JSON.stringify(largura));
   await pg.selectOption('#filtroSemana','numeroAConferir');
   assert.equal(await pg.locator('#listaSemana .reg').count(),2);
