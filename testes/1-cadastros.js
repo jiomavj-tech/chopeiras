@@ -575,7 +575,19 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
   const ligado = await pg.evaluate(() => window.__LOJA.usuarios.u2.clienteId);
   ligado ? ok('pendente ligado à empresa') : falha('não ligou à empresa');
 
-  pg.once('dialog', d => d.accept());
+  // Colisão visível em outro cadastro impede aprovação antes de gravar.
+  await pg.evaluate(()=>{window.__LOJA.clientes['colisao']={nomeFantasia:'Cliente fictício',emailsAutorizados:['ZE@BARDOZE.COM.BR']};window.__salvarLoja();});
+  await pg.click('button:has-text("Aprovar")');
+  await pg.waitForTimeout(250);
+  ((await pg.textContent('#toast')).includes('outra empresa') && await pg.evaluate(()=>window.__LOJA.usuarios.u2.ativo===false))
+    ? ok('colisão entre empresas bloqueada antes de aprovar') : falha('colisão não bloqueada');
+  await pg.evaluate(()=>{delete window.__LOJA.clientes.colisao;window.__salvarLoja();window.__modoLote='rejeitar';});
+  const antesAcesso=await pg.evaluate(()=>JSON.stringify({u:window.__LOJA.usuarios.u2,c:window.__LOJA.convites['ze@bardoze.com.br']}));
+  await pg.click('button:has-text("Aprovar")');
+  await pg.waitForTimeout(250);
+  (await pg.evaluate(()=>JSON.stringify({u:window.__LOJA.usuarios.u2,c:window.__LOJA.convites['ze@bardoze.com.br']}))===antesAcesso)
+    ? ok('falha transacional não altera usuário nem convite') : falha('aprovação parcial');
+    pg.once('dialog', d => d.accept());
   await pg.click('button:has-text("Aprovar")');
   await pg.waitForTimeout(400);
   const ativo = await pg.evaluate(() => window.__LOJA.usuarios.u2.ativo);

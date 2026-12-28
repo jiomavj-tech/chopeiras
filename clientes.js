@@ -222,7 +222,7 @@ function formCliente(){
 
       '<h3>Quem pode entrar no aplicativo</h3>' +
       '<div id="f_emails_lista" style="margin-bottom:15px"></div>' +
-      '<div class="esc">Clique "Liberar" para cada e-mail que pode acessar esta empresa.</div>' +
+      '<div class="esc">Clique "Liberar" para cada e-mail que pode acessar esta empresa. Retirar o e-mail desta lista não bloqueia uma conta já ativa; use Acessos para isso.</div>' +
 
       '<h3>Observações</h3>' +
       '<textarea id="f_obs">'+esc(d.observacoes||"")+'</textarea>' +
@@ -277,6 +277,20 @@ function renderizarEmails(){
   $("f_emails_lista").innerHTML = html;
 }
 
+function emailConvite(v){return String(v||"").trim().toLowerCase();}
+function emailConviteValido(v){return /^[^\s/@]+@[^\s/@.]+(?:\.[^\s/@.]+)+$/.test(v) && !ehAdminEmail(v);}
+function conflitoConvite(email,id,clientes,usuarios,uid){
+  const e=emailConvite(email);
+  return clientes.some(c=>c.id!==id&&(c.emailsAutorizados||[]).some(x=>emailConvite(x)===e)) ||
+    usuarios.some(u=>u.uid!==uid&&emailConvite(u.email)===e&&u.clienteId&&u.clienteId!==id);
+}
+async function cadastrosConviteServidor(){
+  const [cs,us]=await Promise.all([
+    db.collection("clientes").get({source:"server"}),
+    db.collection("usuarios").get({source:"server"})
+  ]);
+  return {clientes:cs.docs.map(d=>({...d.data(),id:d.id})),usuarios:us.docs.map(d=>({...d.data(),uid:d.id}))};
+}
 function liberarEmail(){
   const input = $("f_email_novo");
   const email = input.value.trim().toLowerCase();
@@ -284,7 +298,7 @@ function liberarEmail(){
   if(!email){
     return toast("Digite um e-mail", "err");
   }
-  if(!email.includes("@") || !email.includes(".")){
+  if(!emailConviteValido(email)){
     return toast("E-mail inválido", "err");
   }
 
@@ -293,6 +307,7 @@ function liberarEmail(){
     return toast("Este e-mail já foi liberado", "err");
   }
 
+  if(conflitoConvite(email,editando.id,CLIENTES,[],null)) return toast("E-mail já cadastrado em outra empresa. Confira em Acessos.","err");
   editando.dados.emailsAutorizados.push(email);
   input.value = "";
   renderizarEmails();
@@ -300,6 +315,7 @@ function liberarEmail(){
 }
 
 function removerEmail(i){
+  if(!confirm("Retirar este e-mail da lista de convites? Isso não bloqueia uma conta já ativa. Para revogar o acesso use Acessos → Bloquear.")) return;
   editando.dados.emailsAutorizados.splice(i, 1);
   renderizarEmails();
 }
@@ -357,9 +373,22 @@ async function salvarCliente(){
     }
   }
 
-  $("btSalvar").disabled = true;
+  const formulario=editando, chave=chaveCarga(), botao=$("btSalvar");
+  if(!EU.admin || !navigator.onLine) return toast("Conecte-se como administrador para conferir os convites antes de salvar.","err");
+  botao.disabled = true;
   try{
-    let id = editando.id;
+    const {clientes,usuarios}=await cadastrosConviteServidor();
+    if(!EU.admin||chave!==chaveCarga()||editando!==formulario) return;
+    const atual=clientes.find(c=>c.id===formulario.id);
+    const antigos=(atual?.emailsAutorizados||[]).map(emailConvite);
+    const emails=[...new Set([...antigos,...dados.emailsAutorizados])];
+    if(dados.emailsAutorizados.some(e=>!emailConviteValido(e))) throw new Error("E-mail inválido ou reservado ao administrador.");
+    if(emails.some(e=>conflitoConvite(e,formulario.id,clientes,usuarios,null)))
+      throw new Error("E-mail vinculado a outra empresa. Confira em Acessos antes de salvar.");
+    const orig=(formulario.id?(CLIENTES.find(c=>c.id===formulario.id)||{}).emailsAutorizados||[]:[]).map(emailConvite);
+    if(formulario.id&&(!atual||JSON.stringify(orig.slice().sort())!==JSON.stringify(antigos.slice().sort())))
+      throw new Error("A lista de e-mails mudou no servidor. Atualize o cadastro antes de salvar.");
+    let id = formulario.id;
 
     if(id){
       await db.collection("clientes").doc(id).update(dados);
@@ -369,10 +398,10 @@ async function salvarCliente(){
       id = ref.id;
     }
 
-    /* Os convites são o que permite a pessoa entrar já ligada à empresa.
-       Um documento por e-mail, que só o dono daquele e-mail consegue ler.
-       Regravar todos (e não só os novos) é de propósito: é barato, e
-       conserta sozinho qualquer convite que tenha se perdido. */
+    /* Só alterar os convites explicitamente incluídos ou removidos.
+       As regras atuais não permitem ao administrador ler o titular do
+       convite; a conferência de cadastros reduz colisões visíveis, não
+       prova titularidade de um convite legado. */
     const anteriores = editando.id
       ? ((CLIENTES.find(c=>c.id === editando.id) || {}).emailsAutorizados || [])
           .map(e => String(e).toLowerCase())
@@ -380,7 +409,7 @@ async function salvarCliente(){
     const saíram = anteriores.filter(e => !dados.emailsAutorizados.includes(e));
 
     await Promise.all([].concat(
-      dados.emailsAutorizados.map(e => db.collection("convites").doc(e).set({
+      dados.emailsAutorizados.filter(e=>!anteriores.includes(e)).map(e => db.collection("convites").doc(e).set({
         clienteId: id, criadoEm: firebase.firestore.FieldValue.serverTimestamp()
       })),
       saíram.map(e => db.collection("convites").doc(e).delete())
@@ -388,7 +417,7 @@ async function salvarCliente(){
 
     await recarregar();
     irPara("clientes");
-    toast("Empresa salva.", "ok");
+    toast("Cadastro enviado. Confira a confirmação do servidor na faixa de sincronização.", "ok");
   }catch(e){
     toast("Não deu para salvar: " + (e.message || e), "err");
     const b = $("btSalvar"); if(b) b.disabled = false;

@@ -96,7 +96,8 @@
     const copia=clonar(LOJA);
     for(const [ref,v,tipo] of escritas){
       copia[ref._col]=copia[ref._col]||{};
-      if(tipo==="set") copia[ref._col][ref.id]=clonar(v);
+      if(tipo==="delete") delete copia[ref._col][ref.id];
+      else if(tipo==="set") copia[ref._col][ref.id]=clonar(v);
       else{
         const alvo=copia[ref._col][ref.id];if(!alvo) throw new Error("documento não existe");
         Object.keys(v).forEach(k=>{const val=v[k];alvo[k]=val&&val.__arrayUnion?(alvo[k]||[]).concat(clonar(val.__arrayUnion)):clonar(val);});
@@ -114,7 +115,7 @@
     },
     runTransaction: async fn=>{
       const escritas=[];
-      const resultado=await fn({get:ref=>ref.get(),update:(ref,v)=>escritas.push([ref,v,"update"]),set:(ref,v)=>escritas.push([ref,v,"set"])});
+      const resultado=await fn({get:ref=>ref.get(),update:(ref,v)=>escritas.push([ref,v,"update"]),set:(ref,v)=>escritas.push([ref,v,"set"]),delete:ref=>escritas.push([ref,null,"delete"])});
       await aplicarLote(escritas);return resultado;
     },
     enablePersistence: () => Promise.resolve()
