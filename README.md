@@ -438,7 +438,11 @@ rodapé e manifesto SHA-256 dos arquivos públicos. O CI usa `--check` e recusa
 manifestos desatualizados. Novos arquivos necessários ao funcionamento entram na
 lista do gerador. A cache de cada versão é imutável: a nova instalação verifica
 todos os bytes antes de poder ativar, sem misturar recursos durante publicação parcial.
-O rodapé identifica o HTML efetivamente aberto. **Procurar atualização** verifica
+A navegação audita a integridade do conjunto ativo. Se outro aplicativo ou o navegador remover
+arquivos do cache, a reparação recompõe o conjunto em cache temporário, reutilizando bytes íntegros
+e aceitando da rede somente a MESMA release. Se isso falhar, mostra aviso/retry sem servir uma
+página incompleta; não apaga dados nem caches irmãos. O rodapé identifica o HTML efetivamente aberto.
+**Procurar atualização** verifica
 uma instalação completa e exige autorização para descartar rascunho; feche outras abas
 do app antes de ativar. Nenhum dado Firebase/Auth/API é guardado pelo service worker.
 Os três bundles públicos **Firebase compat 10.14.1** estão locais e intactos,

@@ -1,7 +1,7 @@
 name: SDK offline (emuladores demo)
 on:
   push:
-    branches: [revisao-chopeiras-v64]
+    branches: [revisao-chopeiras-v64, revisao-chopeiras-v65]
   workflow_dispatch:
 jobs:
   offline:
