@@ -477,7 +477,7 @@ function avisoEnvioFicha(){
 let conferindoEnvioFicha=false;
 async function conferirEnvioFicha(){
   const conta=chaveCarga(),tela=editando,vista=VISTA,chave=chaveEnvioFicha(),r=lerEnvioFicha(chave);
-  if(!EU.admin || !r || r.inacessivel || conferindoEnvioFicha || tela?.gravando || tela?.servico?.gravando)return;
+  if(!EU.admin || !r || r.inacessivel || conferindoEnvioFicha || tela?.gravando || tela?.servico?.gravando || tela?.movendo)return;
   conferindoEnvioFicha=true;
   const vigente=()=>chaveCarga()===conta && editando===tela && VISTA===vista;
   const painel=$("reciboFicha");

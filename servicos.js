@@ -361,35 +361,43 @@ function painelAdmin(o){
       botaoWhats(o) +
     '</div>' +
     botoesAgendaManual(o) +
-    '<div class="esc">Registrar acende o aviso no aplicativo do cliente. O WhatsApp é o empurrão ' +
-      'para ele ver hoje.</div>';
+    '<div class="esc">Registrar confirma o status no aplicativo. Agenda e WhatsApp só são acionados pelos botões, após a confirmação.</div>';
 }
 
-/* Quando a agenda automática não está ligada, cada compromisso da ordem
-   vira um link que abre o Google Agenda já preenchido. */
+/* Integrações explícitas e somente com estado confirmado. Não usa
+   valores ainda digitados no formulário de mudança. */
+function ordemParaIntegracao(id){
+  if(!EU.admin || lerEnvioFicha() || editando?.movendo || !navigator.onLine ||
+    !CARGA.temDados || !["servidor","carregado"].includes(CARGA.estado)){
+    toast("Confirme a alteração e atualize o cadastro antes de usar a integração.","err");return null;
+  }
+  return ordensDaConta().find(x=>x.id===id)||null;
+}
 function botoesAgendaManual(o){
-  if(agendaConfigurada()) return "";
-  const cs = compromissosDaOrdem(o);
-  if(!cs.length) return "";
-  return '<div class="btns" style="margin-top:10px">' +
-    cs.map(c => '<a class="btn sm" target="_blank" rel="noopener" href="' +
-      esc(linkAgenda(c)) + '">Pôr na agenda: ' +
-      (c.chave === "recolha" ? "retirada" : "entrega") + '</a>').join("") +
-    '</div>';
+  const cs=compromissosDaOrdem(o);
+  if(agendaConfigurada()){
+    if(!cs.length && !Object.keys(o.eventos||{}).length)return "";
+    return '<div class="btns" style="margin-top:10px"><button class="btn sm" onclick="sincronizarAgendaConfirmada(\''+esc(o.id)+'\')">Sincronizar agenda Google</button></div>'+
+      '<div class="esc">A sincronização usa somente datas já registradas e exige confirmação.</div>';
+  }
+  if(!cs.length)return "";
+  return '<div class="btns" style="margin-top:10px">'+cs.map(c=>'<button class="btn sm" onclick="abrirAgendaManual(\''+
+    esc(o.id)+'\',\''+esc(c.chave)+'\')">Pôr na agenda: '+(c.chave==="recolha"?"retirada":"entrega")+'</button>').join("")+'</div>';
 }
-
+function abrirAgendaManual(id,chave){
+  const o=ordemParaIntegracao(id);if(!o)return;
+  const c=compromissosDaOrdem(o).find(x=>x.chave===chave);
+  if(c)window.open(linkAgenda(c),"_blank","noopener");
+}
 function botaoWhats(o){
-  const c = CLIENTES.find(x => x.id === o.clienteId);
-  const numero = whatsDo(c);
-  if(!numero) return '<button class="btn" disabled title="Sem WhatsApp no cadastro">Sem WhatsApp</button>';
-  return '<button class="btn" onclick="avisarWhats(\'' + o.id + '\')">Avisar no WhatsApp</button>';
+  const c=CLIENTES.find(x=>x.id===o.clienteId),numero=whatsDo(c);
+  if(!numero)return '<button class="btn" disabled title="Sem WhatsApp no cadastro">Sem WhatsApp</button>';
+  return '<button class="btn" onclick="avisarWhats(\''+esc(o.id)+'\')">Avisar no WhatsApp</button>';
 }
-
 function avisarWhats(id){
-  const o = ORDENS.find(x => x.id === id) || editando.dados;
-  const c = CLIENTES.find(x => x.id === o.clienteId);
-  const numero = whatsDo(c);
-  if(!numero) return toast("Esta empresa não tem WhatsApp no cadastro.", "err");
+  const o=ordemParaIntegracao(id);if(!o)return;
+  const c=CLIENTES.find(x=>x.id===o.clienteId),numero=whatsDo(c);
+  if(!numero)return toast("Esta empresa não tem WhatsApp no cadastro.","err");
 
   /* Nada de número de OS nem de subtotais: o cliente não sabe o que é
      OS, e a decomposição peças/serviço só convida a negociar item a
@@ -407,84 +415,71 @@ function avisarWhats(id){
 }
 
 async function moverOrdem(){
-  const o = editando.dados;
-  const novo = $("os_status").value;
-  const nota = $("os_nota").value.trim();
-  if(novo === "orcamento_enviado" && !(o.orcamento && (o.orcamento.itens||[]).length)){
-    return toast("Monte o orçamento antes de mandar para o cliente.", "err");
-  }
-  if(["orcamento_enviado","orcamento_aprovado"].includes(novo) && !orcamentoConferido(o.orcamento))
+  if(!EU.admin || editando?.tipo!=="verOrdem" || editando.movendo || conferindoEnvioFicha)return;
+  if(sincronizandoAgendaManual)return toast("Aguarde a sincronização da agenda antes de alterar o status.","err");
+  const tela=editando,o=tela.dados,conta=chaveCarga(),chave=chaveEnvioFicha();
+  const vigente=()=>editando===tela && chaveCarga()===conta;
+  if(lerEnvioFicha(chave))return toast("Confira a alteração anterior antes de repetir.","err");
+  if(!navigator.onLine && !window.__demoLoja)return toast("Sem internet. Preserve o formulário até voltar a conexão.","err");
+  const novo=$("os_status").value,nota=$("os_nota").value.trim();
+  if(!STATUS.some(x=>x.id===novo))return toast("Escolha um status válido.","err");
+  if(novo==="orcamento_enviado" && !(o.orcamento?.itens||[]).length)
+    return toast("Monte o orçamento antes de mandar para o cliente.","err");
+  if(["orcamento_enviado","orcamento_aprovado"].includes(novo)&&!orcamentoConferido(o.orcamento))
     return toast("Confira os itens e totais do orçamento antes de registrar este status.","err");
-  if(novo==="orcamento_enviado" && orcamentoProtegido(o)) return toast("O orçamento aprovado fica preservado.","err");
-  const agenda = {
-    recolhaPrevista: $("os_recolha").value || "",
-    entregaPrevista: $("os_entrega").value || ""
-  };
-
-  const updateObj = {
-    status: novo,
-    agenda: agenda,
-    historico: firebase.firestore.FieldValue.arrayUnion({status:novo, quando:new Date().toISOString(),
-                      quem: EU.nome || "Giba", nota:nota}),
-    naoLidoCliente: true,
-    atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
-  };
-
+  if(["orcamento_enviado","orcamento_reprovado"].includes(novo)&&orcamentoProtegido(o))
+    return toast("O orçamento aprovado fica preservado.","err");
+  if(o.historico!=null && !Array.isArray(o.historico))return toast("Histórico antigo precisa de conferência manual.","err");
+  const agenda={recolhaPrevista:$("os_recolha").value||"",entregaPrevista:$("os_entrega").value||""};
+  const registro={status:novo,quando:new Date().toISOString(),quem:EU.nome||"Giba",nota};
+  const mudanca={status:novo,agenda,historico:(o.historico||[]).concat([registro]),
+    naoLidoCliente:true,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
   if(ETAPAS.naEntrega.includes(novo)){
-    const entregaQuando = $("os_entrega_real");
-    const entregaLocal = $("os_entrega_local");
-    if(entregaQuando && entregaQuando.value){
-      updateObj.entrega = {
-        quando: entregaQuando.value,
-        local: (entregaLocal && entregaLocal.value) || ""
-      };
-    }
+    const q=$("os_entrega_real"),l=$("os_entrega_local");
+    if(q?.value)mudanca.entrega={quando:q.value,local:l?.value||""};
   }
-
-  if(!novo) return;
-
-  /* Concluir sem dizer o que foi feito é o registo que faz falta seis
-     meses depois. Avisa, mas não impede: às vezes só se olhou. */
-  if(ETAPAS.fechando.includes(novo) && !((o.servicos || []).length)){
-    if(!confirm("Nenhum serviço registado neste chamado.\n\n" +
-        "Limpeza, ajuste, carga de gás, troca de peça — nada foi anotado. " +
-        "Sem isso, daqui a seis meses ninguém sabe o que foi feito nesta máquina.\n\n" +
-        "Seguir assim mesmo?")) return;
-  }
-
-  $("btMover").disabled = true;
+  if(ETAPAS.fechando.includes(novo)&&!(o.servicos||[]).length &&
+    !confirm("Nenhum serviço registado neste chamado. Seguir assim mesmo?"))return;
+  const campos=["status","agenda","historico","entrega"].filter(k=>k!=="entrega"||mudanca.entrega);
+  const conferencia=["clienteId","chopeiraId","status","agenda","entrega","historico","orcamento","decisaoCliente","servicos"];
+  tela.movendo=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")].map(el=>({el,disabled:el.disabled}));
+  controles.forEach(x=>x.el.disabled=true);
+  let recibo=null;
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
   try{
-    const ref=db.collection("ordens").doc(o.id);
-    if(["orcamento_enviado","orcamento_aprovado"].includes(novo)){
-      const assinatura=assinaturaOrc(o),tela=editando,conta=chaveCarga();
-      await atualizarOrcamentoConferido(ref,atual=>{
-        if(editando!==tela || chaveCarga()!==conta || assinaturaOrc(atual)!==assinatura ||
-          !orcamentoConferido(atual.orcamento) || (novo==="orcamento_enviado" && orcamentoProtegido(atual)))
-          throw new Error("O orçamento mudou. Atualize e confira.");
-      },updateObj);
-      if(editando!==tela || chaveCarga()!==conta) return;
-    }else await ref.update(updateObj);
-    o.status = novo;
-    o.agenda = agenda;
-    if(updateObj.entrega) o.entrega = updateObj.entrega;
-    o.historico = (o.historico || []).concat([{status:novo, quando:new Date().toISOString(),
-                      quem: EU.nome || "Giba", nota:nota}]);
-    o.naoLidoCliente = true;
-
-    /* a agenda acompanha a ordem: cria, remarca ou desmarca sozinha */
-    const cliente = CLIENTES.find(x => x.id === o.clienteId);
-    sincronizarAgenda(o);
-
-    /* notificar cliente */
-    ofereceAvisarCliente(o, cliente);
-
-    verOrdem();
-    desenharSino();
-    toast("Status registrado. Avise no WhatsApp para ele ver hoje.", "ok");
-  }catch(e){
-    toast("Não deu para registrar: " + (e.message || e), "err");
-    const b = $("btMover"); if(b) b.disabled = false;
-  }
+    const ref=db.collection("ordens").doc(o.id),base=await provaImportacao(o,conferencia);
+    const snap=await ref.get({source:"server"});
+    if(!vigente())return;
+    if(!snap.exists || (snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites)) ||
+      await provaImportacao(snap.data(),conferencia)!==base)throw erro("A OS mudou no servidor. Atualize antes de registrar.");
+    const atual=snap.data(),antes=await provaImportacao(atual,campos),depois=await provaImportacao({...atual,...mudanca},campos);
+    if(!vigente())return;
+    recibo={colecao:"ordens",id:ref.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar o recibo. Nenhuma gravação iniciada.");}
+    await db.runTransaction(async tx=>{
+      const s=await tx.get(ref);
+      if(!vigente() || !s.exists || await provaImportacao(s.data(),conferencia)!==base)
+        throw erro("A OS mudou durante a gravação. Confira novamente.");
+      if(!vigente())throw erro("Conta ou tela mudou.");
+      tx.update(ref,mudanca);
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
+    // Nenhuma integração é chamada por esta operação; os botões são ações
+    // separadas do usuário, sobre o estado já confirmado.
+    const {atualizadoEm,...local}=mudanca;Object.assign(o,local);
+    await recarregar();
+    if(vigente()){await abrirOrdem(o.id);toast("Status confirmado. Use os botões para agenda ou WhatsApp.","ok");}
+  }catch(err){
+    if(recibo&&["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))
+      retirarEnvioFicha(chave,recibo.id);
+    if(vigente()){
+      toast((lerEnvioFicha(chave)?"Status sem confirmação. Confira o recibo antes de repetir. ":"Não deu para registrar: ")+(err.message||err),"err");
+      controles.forEach(x=>x.el.disabled=x.disabled);
+      if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();
+    }
+  }finally{tela.movendo=false;}
 }
 
 /* ═══════════════════════════════════════════════════════════════════
