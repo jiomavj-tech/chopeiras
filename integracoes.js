@@ -342,20 +342,61 @@ function cartaoAgenda(){
 }
 
 /* ── ver e mover ──────────────────────────────────────────────────── */
+/* Ler uma versão antiga não confirma que uma atualização mais recente
+   foi vista. Compare toda a ficha (exceto flags de leitura) na transação
+   que baixa o aviso; nenhum campo operacional é regravado. */
+function versaoLeituraOrdem(o){
+  const normalizar=v=>{
+    if(v===null||typeof v!=="object")return v;
+    if(typeof v.toDate==="function"){
+      const ms=v.toDate().getTime();
+      return {$carimbo:ms,segundos:v.seconds??null,nanos:v.nanoseconds??null};
+    }
+    if(v instanceof Date)return {$data:v.getTime()};
+    if(Array.isArray(v))return v.map(normalizar);
+    return Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalizar(v[k])]));
+  };
+  const campos=Object.keys(o).filter(k=>!["id","naoLidoAdmin","naoLidoCliente"].includes(k)).sort();
+  return JSON.stringify(campos.map(k=>[k,normalizar(o[k])]));
+}
 async function abrirOrdem(id){
   const o=ordensDaConta().find(x=>x.id===id);
   if(!o)return;
-  const conta=chaveCarga();
-  editando={tipo:"verOrdem",id,dados:o};
+  const conta=chaveCarga(),seq=CARGA_SEQ,papel=!!EU.admin,banco=db;
+  const ficha={tipo:"verOrdem",id,dados:o,avisoLeitura:""};
+  editando=ficha;
   telaChamados();
-  const campo=EU.admin?"naoLidoAdmin":"naoLidoCliente";
-  if(o[campo]){
-    try{
-      await db.collection("ordens").doc(id).update({[campo]:false});
-      if(chaveCarga()!==conta)return;
-      o[campo]=false;desenharSino();
-    }catch(_){/* fica marcado, tenta depois */}
+  const campo=papel?"naoLidoAdmin":"naoLidoCliente";
+  if(o[campo]!==true)return;
+  const vigente=()=>editando===ficha&&chaveCarga()===conta&&CARGA_SEQ===seq&&VISTA==="chamados"&&
+    !!EU.admin===papel&&acessoLiberadoNaTela()&&ordemVisivel(o);
+  const avisar=msg=>{
+    if(!vigente())return;
+    ficha.avisoLeitura=msg;const e=$("avisoLeituraOS");
+    if(e){e.textContent=msg;e.hidden=!msg;}
+  };
+  if(!vigente())return;
+  if((!navigator.onLine&&!window.__demoLoja)||typeof banco.runTransaction!=="function"){
+    avisar("Leitura não confirmada nesta conexão. A novidade permanece até conferência no servidor.");return;
   }
+  try{
+    const versao=versaoLeituraOrdem(o),ref=banco.collection("ordens").doc(id);
+    const lido=await banco.runTransaction(async tx=>{
+      if(!vigente())return false;
+      const snap=await tx.get(ref);
+      if(!vigente()||!snap.exists||snap.id!==id||snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))return false;
+      const atual=snap.data();
+      if(!ordemVisivel(atual)||atual.clienteId!==o.clienteId||versaoLeituraOrdem(atual)!==versao)return false;
+      if(atual[campo]===true){if(!vigente())return false;tx.update(ref,{[campo]:false});}
+      else if(atual[campo]!==false)return false;
+      return true;
+    },true);
+    if(!vigente())return;
+    if(!lido||versaoLeituraOrdem(o)!==versao){
+      avisar("A OS mudou ou não pôde ser confirmada. A novidade não foi baixada nesta tela. Volte aos chamados, toque Atualizar e abra novamente.");return;
+    }
+    o[campo]=false;desenharSino();avisar("");
+  }catch(_){avisar("Leitura sem confirmação. O aviso pode permanecer; confira ao atualizar os chamados.");}
 }
 function urlFotoOrdem(dados,ordem){
   if(!dados || !ordem?.clienteId || dados.clienteId!==ordem.clienteId ||
