@@ -65,7 +65,7 @@ fs.writeFileSync(path.join(temporaria,'cru.html'),htmlFixture.replace('./arranqu
  'nucleo.js', 'base.js', 'clientes.js', 'chopeiras.js', 'acessos.js', 'chamados.js', 'integracoes.js', 'servicos.js', 'orcamento.js', 'documentos.js', 'demo.js', 'importar.js']
   .forEach(f => fs.copyFileSync(path.join(RAIZ, f), path.join(temporaria, f)));
 
-const TIPOS = {'.html':'text/html; charset=utf-8', '.png':'image/png',
+const TIPOS = {'.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.png':'image/png',
                '.webmanifest':'application/manifest+json', '.js':'text/javascript',
                '.json':'application/json'};
 
