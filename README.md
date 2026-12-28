@@ -209,6 +209,11 @@ a agenda já preenchida.
 **Trabalha sem internet.** As gravações não esperam a rede: entram na fila do aparelho e sobem
 sozinhas quando o sinal voltar, com uma faixa no topo a dizer o que falta. Dá para montar o
 orçamento inteiro dentro da carrinha e enviar depois. O catálogo de peças também fica no aparelho.
+Desde a versão 18 a faixa distingue alteração aguardando confirmação, falha e recarga com escrita
+não confirmada. Advertências ficam na sessão da aba por conta, sem guardar conteúdo de clientes ou
+erros, e só somem após conferência manual. Se a persistência não estiver disponível, não se presume
+que a escrita esteja guardada no aparelho; mantenha o app aberto. Não reenvie uma operação sem
+conferir o registro, especialmente pedidos e orçamentos.
 
 **Status e linha do tempo.** Catorze estados, de *chamado aberto* a *entregue*. Cada mudança guarda
 quem mudou, quando, e o recado escrito para o cliente — e os dois lados veem a mesma linha do
