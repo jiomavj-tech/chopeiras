@@ -207,7 +207,7 @@ async function procurarAtualizacao(){
   try{
     const reg = await navigator.serviceWorker.getRegistration(new URL("./", location.href));
     if(reg) await reg.update();   /* somente nosso app */
-    const resposta = await fetch("./index.html", {cache:"no-store"});
+    const resposta = await fetch("./index.html?verificar=" + Date.now(), {cache:"no-store"});
     if(!resposta.ok) throw new Error("Não foi possível consultar a versão");
     toast("Recarregando com a vers\u00e3o mais nova\u2026", "ok");
     setTimeout(() => location.reload(), 800);
