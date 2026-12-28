@@ -143,8 +143,8 @@ function cartaoCliente(c){
       '<div class="dt">'+esc([c.cidade, c.uf].filter(Boolean).join(" · "))+'</div>' +
     '</div>' +
     '<div style="display:flex;flex-direction:column;gap:6px;flex:0 0 auto">' +
-      '<button class="btn sm" onclick="editarCliente(\''+c.id+'\')">Abrir</button>' +
-      '<button class="btn sm" onclick="convidarCliente(\''+c.id+'\')">Convidar</button>' +
+      '<button class="btn sm" data-id="'+esc(c.id)+'" onclick="editarCliente(this.dataset.id)">Abrir</button>' +
+      '<button class="btn sm" data-id="'+esc(c.id)+'" onclick="convidarCliente(this.dataset.id)">Convidar</button>' +
     '</div></div>' +
     '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap">' +
       '<span class="pill cold">'+n+' chopeira'+(n===1?"":"s")+'</span>' +
@@ -163,7 +163,7 @@ function novoCliente(){
 }
 function editarCliente(id){
   const c = CLIENTES.find(x=>x.id === id);
-  if(!c) return;
+  if(!c || !EU.admin) return;
   editando = {tipo:"cliente", id:id, original:JSON.parse(JSON.stringify(c)), dados:JSON.parse(JSON.stringify(c))};
   telaClientes();
 }

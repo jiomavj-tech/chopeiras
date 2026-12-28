@@ -138,7 +138,7 @@ function cartaoOrdem(o){
   const novo = EU.admin ? o.naoLidoAdmin : o.naoLidoCliente;
   return '<div class="reg' + (novo ? " pend" : "") + '"><div class="top">' +
     '<div style="display:flex;gap:11px;min-width:0">' +
-      (o.thumb ? '<img class="th" src="' + esc(o.thumb) + '" alt="">' : '') +
+      (miniaturaLocal(o.thumb) ? '<img class="th" src="' + esc(o.thumb) + '" alt="">' : '') +
       '<div style="min-width:0">' +
         '<div class="dt">Etiqueta da ordem</div><div class="nm mono">' + esc(o.chopeiraCodigo || "sem número") + '</div>' +
         (maquinaDoHistorico(o) ? seriesBuscaChopeira(maquinaDoHistorico(o),window.__buscaChamados||"") : "") +
@@ -147,7 +147,7 @@ function cartaoOrdem(o){
         '<div class="dt">' + esc(quando(o.abertoEm)) + '</div>' +
       '</div>' +
     '</div>' +
-    '<button class="btn sm" onclick="abrirOrdem(\'' + o.id + '\')">Abrir</button>' +
+    '<button class="btn sm" data-id="'+esc(o.id)+'" onclick="abrirOrdem(this.dataset.id)">Abrir</button>' +
   '</div>' +
   '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
     '<span class="pill ' + s.pill + '">' + esc(s.rot) + '</span>' +
@@ -337,8 +337,7 @@ function acharChopeira(v){
     '<div class="alert yel"><b>Não achei esse número no seu cadastro.</b> ' +
       'Pode enviar assim mesmo — a chopeira entra como <b>provisória</b> e o Giba completa a ficha depois.</div>' +
     (parecidas.length ? '<div class="esc">Você quis dizer: ' +
-      parecidas.map(c => '<a href="#" onclick="usarChopeira(\'' + c.id +
-        '\');return false;">' + esc(c.codigo) + '</a>').join(" · ") + '</div>' : '');
+      parecidas.map(c => '<a href="#" data-id="'+esc(c.id)+'" onclick="usarChopeira(this.dataset.id);return false;">' + esc(c.codigo) + '</a>').join(" · ") + '</div>' : '');
 }
 /* As chopeiras já cadastradas da empresa, para tocar em vez de digitar.
    Fica vazio enquanto não houver empresa escolhida — mostrar as de todas
@@ -365,7 +364,7 @@ function listaChopeirasDoChamado(){
       (chs.length === 1 ? "A chopeira desta empresa:" : "As chopeiras desta empresa:") + '</div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">' +
       chs.map(c => '<button class="btn sm' + (c.id === escolhida ? " pri" : "") + '" ' +
-        'onclick="usarChopeira(\'' + esc(c.id) + '\')">' +
+        'data-id="'+esc(c.id)+'" onclick="usarChopeira(this.dataset.id)">' +
         esc(c.codigo || "sem número") +
         (c.local ? ' <span style="font-weight:400;opacity:.75">· ' + esc(c.local) + '</span>' : '') +
         '</button>').join("") +
@@ -404,7 +403,7 @@ function desenharFotosChamado(){
   if(!alvo) return;
   alvo.innerHTML = editando.fotos.map((f,i) =>
     '<div style="position:relative">' +
-      '<img class="th" style="width:78px;height:78px" src="' + esc(f.thumb) + '" alt="">' +
+      (miniaturaLocal(f.thumb)?'<img class="th" style="width:78px;height:78px" src="' + esc(f.thumb) + '" alt="">':'<span class="esc">Miniatura indisponível</span>') +
       '<button class="btn sm" style="position:absolute;top:-6px;right:-6px;padding:2px 8px;' +
         'border-radius:20px" onclick="tirarFoto(' + i + ')">×</button>' +
     '</div>').join("");

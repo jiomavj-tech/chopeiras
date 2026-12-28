@@ -41,9 +41,9 @@ function ehAdminEmail(e){ return !!(e && e.toLowerCase() === ADMIN_EMAIL.toLower
 
 function cartaoUsuario(u, pendente){
   const admin = ehAdminEmail(u.email);
-  const sel = '<select id="vinc_'+u.uid+'" onchange="vincular(\''+u.uid+'\')">' +
+  const sel = '<select id="vinc_'+esc(u.uid)+'" data-id="'+esc(u.uid)+'" onchange="vincular(this.dataset.id)">' +
     '<option value="">— sem empresa —</option>' +
-    CLIENTES.map(c=>'<option value="'+c.id+'"'+(c.id===u.clienteId?" selected":"")+'>'+
+    CLIENTES.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===u.clienteId?" selected":"")+'>'+
       esc(c.nomeFantasia || c.razaoSocial)+'</option>').join("") + '</select>';
   return '<div class="reg'+(pendente?" pend":"")+'">' +
     '<div class="top"><div style="min-width:0">' +
@@ -60,8 +60,8 @@ function cartaoUsuario(u, pendente){
       '<label>Empresa</label>' + sel +
       '<div class="btns">' +
         (u.ativo
-          ? '<button class="btn dg sm" onclick="liberar(\''+u.uid+'\',false)">Bloquear</button>'
-          : '<button class="btn pri sm" onclick="liberar(\''+u.uid+'\',true)">Aprovar</button>') +
+          ? '<button class="btn dg sm" data-id="'+esc(u.uid)+'" onclick="liberar(this.dataset.id,false)">Bloquear</button>'
+          : '<button class="btn pri sm" data-id="'+esc(u.uid)+'" onclick="liberar(this.dataset.id,true)">Aprovar</button>') +
       '</div>' +
       (!u.clienteId ? '<div class="esc" style="color:var(--warn)">Sem empresa ligada, esta pessoa ' +
         'entra e não vê chopeira nenhuma.</div>' : '')) +
@@ -106,9 +106,10 @@ async function liberar(uid, valor){
 }
 
 async function vincular(uid){
-  const v = $("vinc_"+uid).value || null;
-  const u = USUARIOS.find(x => x.uid === uid);
   const seletor=$("vinc_"+uid);
+  if(!seletor)return;
+  const v = seletor.value || null;
+  const u = USUARIOS.find(x => x.uid === uid);
   if(!EU.admin||!u||ehAdminEmail(u.email)||ACESSO_EM_CURSO){if(seletor&&u)seletor.value=u.clienteId||"";return;}
   if(v=== (u.clienteId||null)) return;
   if(u.clienteId&&!confirm("Alterar a empresa vinculada a esta conta? A conta deixará de ver os registros da empresa anterior. Confira o novo vínculo.")){seletor.value=u.clienteId||"";return;}

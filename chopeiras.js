@@ -96,7 +96,7 @@ function filtrarChopeiras(v){
 function cartaoChopeira(c){
   return '<div class="reg"><div class="top">' +
     '<div style="display:flex;gap:11px;min-width:0">' +
-      (c.thumb ? '<img class="th" src="'+esc(c.thumb)+'" alt="">' : '') +
+      (miniaturaLocal(c.thumb) ? '<img class="th" src="'+esc(c.thumb)+'" alt="">' : '') +
       '<div style="min-width:0">' +
         '<div class="dt">Etiqueta cadastrada</div><div class="nm mono">'+esc(c.codigo || "sem número")+'</div>' +
         seriesBuscaChopeira(c,window.__buscaCho || "") +
@@ -105,7 +105,7 @@ function cartaoChopeira(c){
         (c.local ? '<div class="dt">'+esc(c.local)+'</div>' : '') +
       '</div>' +
     '</div>' +
-    '<button class="btn sm" onclick="verChopeiraId(\''+c.id+'\')">Abrir</button>' +
+    '<button class="btn sm" data-id="'+esc(c.id)+'" onclick="verChopeiraId(this.dataset.id)">Abrir</button>' +
   '</div>' +
   '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap">' +
     (c.tipo ? '<span class="pill">'+esc(c.tipo)+'</span>' : '') +
@@ -119,7 +119,7 @@ function cartaoChopeira(c){
 
 function verChopeiraId(id){
   const c = CHOPEIRAS.find(x=>x.id === id);
-  if(!c) return;
+  if(!c || !(EU.admin || (EU.clienteId && c.clienteId===EU.clienteId))) return;
   editando = {tipo:"verChopeira", id:id, dados:c, foto:null};
   telaChopeiras();
   fotosDa(c).forEach((fid, i) => carregarFoto(fid, i));
@@ -148,11 +148,12 @@ async function carregarFoto(fotoId,i){
     if(!vigente()) return;
     if(!s.exists) return indisponivel();
     const dados=s.data();
-    if(dados.clienteId && dados.clienteId!==ficha.dados.clienteId) return indisponivel();
+    const url=fotoLocal(dados.dataUrl);
+    if(!url || (dados.clienteId && dados.clienteId!==ficha.dados.clienteId)) return indisponivel();
     const img=$("fotoGrande"+i);
     if(img){
       img.onerror=()=>{if(vigente()){img.style.display="none";indisponivel();}};
-      img.src=dados.dataUrl;img.style.display="block";
+      img.src=url;img.style.display="block";
     }
   }catch(_){indisponivel();}
 }
@@ -241,7 +242,7 @@ function formComponentes(){
       '</select>' +
       '<div class="btns">' +
         '<button class="btn pri" id="btComp" onclick="salvarComponentes()">Salvar ficha</button>' +
-        '<button class="btn" onclick="verChopeiraId(\'' + esc(c.id) + '\')">Cancelar</button>' +
+        '<button class="btn" data-id="'+esc(c.id)+'" onclick="verChopeiraId(this.dataset.id)">Cancelar</button>' +
       '</div>' +
     '</div>';
   desenharComponentes();
@@ -375,8 +376,7 @@ function blocoFicha(c){
     return '<h3>Ficha técnica</h3>' +
       '<div class="muted">Ainda sem componentes registados. É aqui que entra o que a ' +
         'máquina tem — compressor, pressostato, capacitores, número de série.</div>' +
-      (EU.admin ? '<div class="btns"><button class="btn" onclick="editarComponentes(\'' +
-        esc(c.id) + '\')">Registrar componentes</button></div>' : '');
+      (EU.admin ? '<div class="btns"><button class="btn" data-id="'+esc(c.id)+'" onclick="editarComponentes(this.dataset.id)">Registrar componentes</button></div>' : '');
   }
 
   const comparacao=compararComponentes(orig,atuais);
@@ -395,8 +395,7 @@ function blocoFicha(c){
     (c.fichaOriginal ? '<div class="esc">Ficha original de ' +
       esc(dataCurta(String(c.fichaOriginal.quando).slice(0,10))) + '.</div>' : '') +
     '<div class="esc">Comparação de registros; não comprova substituição ou retirada física.</div>' + linhas + sumiram +
-    (EU.admin ? '<div class="btns"><button class="btn" onclick="editarComponentes(\'' +
-      esc(c.id) + '\')">Editar ficha</button></div>' : '') +
+    (EU.admin ? '<div class="btns"><button class="btn" data-id="'+esc(c.id)+'" onclick="editarComponentes(this.dataset.id)">Editar ficha</button></div>' : '') +
     (trocas.length ?
       '<h3>Histórico de componentes</h3>' + trocas.slice().reverse().map(t =>
         '<div class="itemOrc">' +
@@ -417,7 +416,7 @@ function verChopeira(){
       '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">' +
         '<div><div class="brand" style="letter-spacing:2px">Chopeira</div>' +
         '<h2 class="mono" style="font-size:22px">'+esc(c.codigo||"sem número")+'</h2></div>' +
-        (EU.admin ? '<button class="btn sm" onclick="editarChopeira(\''+c.id+'\')">Editar</button>' : '') +
+        (EU.admin ? '<button class="btn sm" data-id="'+esc(c.id)+'" onclick="editarChopeira(this.dataset.id)">Editar</button>' : '') +
       '</div>' +
       (c.desativada===true?'<div class="alert yel">Equipamento desativado. Ficha, fotos e manutenção anterior continuam disponíveis.</div>':'') +
       (fotosDa(c).length
@@ -428,7 +427,7 @@ function verChopeira(){
           '</div>' +
           (fotosDa(c).length > 1
             ? '<div class="esc">' + fotosDa(c).length + ' fotos deste equipamento.</div>' : '')
-        : (c.thumb ? '<img class="foto" src="'+esc(c.thumb)+'" alt="Foto da chopeira">' : '')) +
+        : (miniaturaLocal(c.thumb) ? '<img class="foto" src="'+esc(c.thumb)+'" alt="Foto da chopeira">' : '')) +
       '<h3>Equipamento</h3><table style="width:100%">' +
         linha("Marca", c.marca) + linha("Modelo", c.modelo) + linha("Tipo", c.tipo) +
         linha("Torneiras", c.torneiras) + linha("Local", c.local) +
@@ -445,9 +444,8 @@ function verChopeira(){
         esc(c.observacoes)+'</div>' : '') +
       '<div class="btns">' +
         (ordensDaChopeira(c.id).length
-          ? '<button class="btn pri" onclick="baixarRelatorio(\'' + esc(c.id) +
-            '\')">Relatório de manutenção (baixar)</button>'+
-            '<button class="btn" onclick="baixarRelatorio(\''+esc(c.id)+'\',\'compartilhar\')">Compartilhar relatório</button>' : '') +
+          ? '<button class="btn pri" data-id="'+esc(c.id)+'" onclick="baixarRelatorio(this.dataset.id)">Relatório de manutenção (baixar)</button>'+
+            '<button class="btn" data-id="'+esc(c.id)+'" onclick="baixarRelatorio(this.dataset.id,\'compartilhar\')">Compartilhar relatório</button>' : '') +
         '<button class="btn" onclick="irPara(\'chopeiras\')">Voltar</button>' +
       '</div>' +
     '</div>';
@@ -527,7 +525,7 @@ function novaChopeira(){
 }
 function editarChopeira(id){
   const c = CHOPEIRAS.find(x=>x.id === id);
-  if(!c) return;
+  if(!c || !EU.admin) return;
   editando = {tipo:"chopeira", id:id, novaFoto:null, dados:JSON.parse(JSON.stringify(c))};
   telaChopeiras();
 }
@@ -535,6 +533,7 @@ function editarChopeira(id){
 function formChopeira(){
   const ficha=editando,conta=chaveCarga();
   const d = ficha.dados;
+  const previa=fotoLocal(ficha.novaFoto)||miniaturaLocal(d.thumb);
   const opcoes = (lista, sel) => (sel && !lista.includes(sel)?[...lista,sel]:lista).map(o =>
     '<option value="'+esc(o)+'"'+(o === sel ? " selected":"")+'>'+esc(o)+'</option>').join("");
   $("tela").innerHTML =
@@ -547,7 +546,7 @@ function formChopeira(){
       '<label>Número / código</label><input id="c_codigo" value="'+esc(d.codigo)+'">' +
       '<label>Empresa dona</label>' +
       '<select id="c_cliente"'+(ficha.id?' disabled':'')+'><option value="">— escolha —</option>' +
-        CLIENTES.map(c=>'<option value="'+c.id+'"'+(c.id===d.clienteId?" selected":"")+'>'+
+        CLIENTES.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===d.clienteId?" selected":"")+'>'+
           esc(c.nomeFantasia || c.razaoSocial)+'</option>').join("") +
       '</select>' +
       (ficha.id?'<div class="esc">Vínculo preservado: transferência de empresa exige conferência separada de fotos e histórico.</div>':'') +
@@ -580,8 +579,8 @@ function formChopeira(){
 
       '<h3>Adicionar foto</h3>' +
       '<input type="file" accept="image/*" capture="environment" onchange="pegarFoto(this)">' +
-      '<img id="previa" class="foto" style="display:'+((ficha.novaFoto||d.thumb)?"block":"none")+'" ' +
-        'src="'+esc(ficha.novaFoto||d.thumb||"")+'" alt="">' +
+      '<img id="previa" class="foto" style="display:'+(previa?"block":"none")+'" ' +
+        (previa?'src="'+esc(previa)+'" ':'')+'alt="">' +
       '<div class="esc">A nova foto é reduzida no aparelho antes de subir. As fotos anteriores e a capa já cadastrada permanecem preservadas.</div>' +
 
       '<h3>Observações</h3>' +
@@ -601,8 +600,9 @@ function formChopeira(){
       const p=$("previa");
       if(s.exists && p && editando===ficha && chaveCarga()===conta && !ficha.novaFoto && !ficha.fotoProcessando){
         const dados=s.data();
-        if(!dados.clienteId || dados.clienteId===d.clienteId){
-          p.src=dados.dataUrl;p.style.display="block";
+        const url=fotoLocal(dados.dataUrl);
+        if(url && (!dados.clienteId || dados.clienteId===d.clienteId)){
+          p.src=url;p.style.display="block";
         }
       }
     }).catch(()=>{});
@@ -628,7 +628,7 @@ async function pegarFoto(input){
   }catch(_){
     if(vigente()){
       const p=$("previa");
-      if(p){p.src=ficha.dados.thumb||"";p.style.display=ficha.dados.thumb?"block":"none";}
+      if(p){const url=miniaturaLocal(ficha.dados.thumb);if(url)p.src=url;else p.removeAttribute("src");p.style.display=url?"block":"none";}
       toast("Não deu para usar essa imagem.", "err");
     }
   }finally{if(vigente()) ficha.fotoProcessando=false;}

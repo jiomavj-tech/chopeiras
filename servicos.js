@@ -389,10 +389,10 @@ function botoesAgendaManual(o){
       '<div><label>Duração (minutos)</label><input id="agDur_'+c.chave+'" inputmode="numeric" placeholder="'+c.duracaoSugerida+'"></div></div>'+
       '<div class="esc">Sugestão anterior: '+esc(c.hora||c.horaSugerida)+' / '+c.duracaoSugerida+' min. Use sugestões apenas se desejar.</div>'+
       (agendaConfigurada()?'<label><input type="checkbox" id="agRecriar_'+c.chave+'" data-evento="'+esc(o.eventos?.[c.chave]||"")+'"> Autorizar recriação se evento vinculado não existir ou estiver cancelado (confira a conta).</label>':
-        '<button class="btn sm" onclick="abrirAgendaManual(\''+esc(o.id)+'\',\''+c.chave+'\')">Abrir no Google Agenda</button>')+'</div>').join("")+
+        '<button class="btn sm" data-id="'+esc(o.id)+'" data-chave="'+esc(c.chave)+'" onclick="abrirAgendaManual(this.dataset.id,this.dataset.chave)">Abrir no Google Agenda</button>')+'</div>').join("")+
     (a.compromissos.length?'<button class="btn sm" onclick="usarSugestoesAgenda()">Usar sugestões de horário/duração</button>':'')+
     (agendaConfigurada()?a.removiveis.map(k=>'<label><input type="checkbox" id="agRemover_'+k+'" data-evento="'+esc(o.eventos?.[k]||"")+'"> Remover explicitamente evento/vínculo de '+esc(k)+' sem data registrada</label>').join("")+
-      '<div class="btns"><button class="btn sm" onclick="sincronizarAgendaConfirmada(\''+esc(o.id)+'\')">Sincronizar agenda Google</button></div>':
+      '<div class="btns"><button class="btn sm" data-id="'+esc(o.id)+'" onclick="sincronizarAgendaConfirmada(this.dataset.id)">Sincronizar agenda Google</button></div>':
       a.removiveis.length?'<div class="esc">Evento vinculado sem data: confira na agenda. Nenhuma remoção automática.</div>':"");
 }
 function usarSugestoesAgenda(){
@@ -425,7 +425,7 @@ function abrirAgendaManual(id,chave){
 function botaoWhats(o){
   const c=CLIENTES.find(x=>x.id===o.clienteId),numero=whatsDo(c);
   if(!numero)return '<button class="btn" disabled title="Sem WhatsApp no cadastro">Sem WhatsApp</button>';
-  return '<button class="btn" onclick="avisarWhats(\''+esc(o.id)+'\')">Avisar no WhatsApp</button>';
+  return '<button class="btn" data-id="'+esc(o.id)+'" onclick="avisarWhats(this.dataset.id)">Avisar no WhatsApp</button>';
 }
 function avisarWhats(id){
   const o=ordemParaIntegracao(id);if(!o)return;
