@@ -232,8 +232,8 @@ pessoa abre. Por isso a tela recebe o arquivo do seu aparelho, e não um arquivo
 do aplicativo.
 
 **Agenda do Google.** Após confirmar o status, clique em **Sincronizar agenda Google** e confirme a ação; **remarcar muda a
-data no mesmo compromisso** em vez de duplicar — o id do evento fica guardado na ordem. Apagar a
-data apaga o compromisso. Precisa de um Client ID, explicado em
+data no mesmo compromisso** em vez de duplicar — o id do evento fica guardado na ordem. Ao sincronizar, apagar a
+data remove o compromisso vinculado. Precisa de um Client ID, explicado em
 [`MANUAL-AGENDA-GOOGLE.md`](MANUAL-AGENDA-GOOGLE.md); sem ele, cada chamado mostra um link que abre
 a agenda já preenchida.
 
@@ -263,7 +263,7 @@ quem mudou, quando, e o recado escrito para o cliente — e os dois lados veem a
 tempo. Os encerrados saem da lista de abertos sem sumir: ficam atrás de um botão.
 
 **Aviso de duas vias.** Toda mudança acende um **sino** no cabeçalho do outro lado, que se apaga
-ao abrir o chamado. E ao mover o status o aplicativo pergunta se quer avisar pelo WhatsApp, com a
+ao abrir o chamado. Depois de confirmar o status, o botão **Avisar no WhatsApp** abre a conversa, por ação do Giba, com a
 mensagem já escrita — o que foi combinado, **a data**, o valor quando é orçamento, e o que o
 cliente tem de decidir. Sem número de OS e sem subtotais: ele não sabe o que é uma OS, e a
 decomposição peças/serviço só convida a negociar item a item.
@@ -486,9 +486,9 @@ Desconto, por ora, é uma linha de serviço com valor negativo.
 
 ## Limitações conhecidas
 
-- **Notificação push ainda não existe.** O aviso sai pelo sino dentro do app e pelo WhatsApp: ao
-  mover o status o aplicativo pergunta e abre a conversa com a mensagem pronta, mas é o Giba quem
-  confirma. Abrir sozinho não é opção — o navegador do telemóvel bloqueia. Push automático exige
+- **Notificação push ainda não existe.** O aviso aparece pelo sino dentro do app. Depois da
+  confirmação do status, o Giba pode clicar em **Avisar no WhatsApp**, revisar a mensagem e enviar.
+  Nenhuma mensagem é aberta automaticamente. Push automático exige
   servidor e, no iPhone, exige ainda que o cliente tenha o app na tela inicial.
 - **O ditado precisa de internet no momento da fala.** O reconhecimento é do navegador, não do
   app: no meio do salão sem sinal, não vai. O campo continua editável no teclado, e no iPhone o
