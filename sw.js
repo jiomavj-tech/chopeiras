@@ -1,16 +1,16 @@
 /* Shell público de uma única versão. Nunca cachear Firebase/Auth/API,
    credenciais, registros, ou recursos de outros aplicativos. */
-const VERSAO = 'chopeiras-v73';
+const VERSAO = 'chopeiras-v74';
 const MANIFESTO = {
-  "version": "chopeiras-v73",
+  "version": "chopeiras-v74",
   "assets": {
-    "index.html": "1d2ebb30983df6e8b9ec5d91bfe083db71db25db509d25705b8f43778c9b7472",
-    "style.css": "f9b42be8bed47cfee453a5946ab76edd1a86a1636f210ed9391a550a6836d669",
-    "nucleo.js": "137014acfc311613478cfd97326783b9aed8431ce17c61d48464c7158c525a44",
+    "index.html": "003b94d0c5d2da86054052f3fbfd004edd48156c08ba3e836af010f7c3f7cbb6",
+    "style.css": "20995fea36258d5cf44fbb89e30377d460209210a34cd01426ef9fcaa4b1cd21",
+    "nucleo.js": "6920b0f1cb3ca3eb12d390ce0b374328abe4c1d877aa2e3e84f243058bff5df0",
     "arranque.js": "854ef16ad4aa79a1466ac8d51e3402f6e321dae7cc36d4aed0e8cc0964c8e1b5",
     "base.js": "2e6a809f89b3448fd6e8143899d0ce0decf5ae8d7708fef1cea14c83cd554b47",
     "clientes.js": "f8728557a193f2d0a1548a980700dbd3e0b4e9ad485878d40f911d62524d598a",
-    "chopeiras.js": "9877ba84c890fafd662fd399af571f8751309adae161ef0fb5fdf6bc0726e6b7",
+    "chopeiras.js": "e0d00f57f6d2fadab069024fc2d909a700760fdf533d98c929768ed473d6c0f9",
     "importar.js": "741d883366e75c2db96584aaaf6117fcf90baf603f7cc4c38e33f4c05a4ea774",
     "acessos.js": "79b22635e9c63901aaf02a4bb43bec99f70f8d19cfff02137031a9c440473658",
     "chamados.js": "f1898ca59f752be46d0932b68185734956546c268ef1d6e613ef2166d31210c2",
@@ -30,7 +30,7 @@ const MANIFESTO = {
     "vendor/firebase-10.14.1/LICENSE.txt": "065e45b5674f9bf76670496e5472611b3fbd87fbeaf99336725430a9909cb687"
   }
 };
-const MANIFESTO_SHA256 = '94c99f020f61fa6b708061805a21b50513febf7b33ca9399167cbceadde225f9';
+const MANIFESTO_SHA256 = 'fff33d8353ba7efad682e8f6052e16b047c4c8cc24d3a6b51e90b0f394eb3b3d';
 const CACHE=VERSAO+"-"+MANIFESTO_SHA256.slice(0,12);
 const TEMP=CACHE+"-instalando",REPARO=CACHE+"-reparando";
 const NUMERO=VERSAO.slice("chopeiras-v".length);
