@@ -454,6 +454,23 @@ eq("empresa divergente bloqueia admin",N.resolverEtiqueta(eqs,"c1","X",true).tip
 eq("cliente não recebe informação externa",N.resolverEtiqueta(eqs,"c1","X",false).tipo,"nova");
 eq("série não vira etiqueta",N.resolverEtiqueta(eqs,"c1","S-2",true).tipo,"serie");
 eq("consulta exata preserva vínculo",N.resolverEtiqueta(eqs,"c1"," 0007 ",true),{tipo:"existente",id:"a"});
+const catTeste=[{id:"p1",descricao:"Peça Á",codigo:"007",unidade:"un",precoVenda:12.34,observacoes:"original"}];
+const conferirPecas=(linhas,cat=catTeste)=>{const erros=[];return {itens:IMP.lerPecas(linhas,erros,cat),erros};};
+certo("preço zero válido",IMP.precoValidoImportacao(0));
+errado("preço textual inválido",IMP.precoValidoImportacao("0"));
+errado("preço fracionário de centavo",IMP.precoValidoImportacao(0.001));
+errado("preço infinito inválido",IMP.precoValidoImportacao(Infinity));
+certo("preço decimal válido",IMP.precoValidoImportacao(19.99));
+eq("prévia velho e novo preserva zero",conferirPecas([{descricao:"Peça Á",codigo:"007",precoVenda:0}]).itens.map(x=>[x.id,x.precoAntigo,x.precoVenda]),[["p1",12.34,0]]);
+certo("descrição parecida não vira novo item",conferirPecas([{descricao:"PECA A",precoVenda:2}]).erros.length);
+certo("código divergente bloqueia",conferirPecas([{descricao:"Peça Á",codigo:"7",precoVenda:2}]).erros.length);
+certo("unidade divergente bloqueia",conferirPecas([{descricao:"Peça Á",unidade:"kg",precoVenda:2}]).erros.length);
+certo("código igual e descrição diferente bloqueia",conferirPecas([{descricao:"Outra peça",codigo:"007",precoVenda:2}]).erros.length);
+certo("ambiguidade cadastro bloqueia",conferirPecas([{descricao:"Peça Á",precoVenda:2}],catTeste.concat({...catTeste[0],id:"p2"})).erros.length);
+certo("preço anterior inválido não vira zero",conferirPecas([{descricao:"Peça Á",precoVenda:0}],[{...catTeste[0],precoVenda:""}]).erros.length);
+certo("descrições próximas na mesma lista bloqueiam",conferirPecas([{descricao:"Peça B",precoVenda:2},{descricao:"PECA  B",precoVenda:3}]).erros.length);
+certo("código repetido na lista bloqueia",conferirPecas([{descricao:"Peça B",codigo:"08",precoVenda:2},{descricao:"Peça C",codigo:"08",precoVenda:3}]).erros.length);
+errado("assinatura inclui código e unidade",IMP.assinaturaPrecos([{descricao:"Peça Á"}],catTeste)===IMP.assinaturaPrecos([{descricao:"Peça Á"}],[{...catTeste[0],unidade:"kg"}]));
 /* ── resultado ────────────────────────────────────────────── */
 console.log('');
 if(falhas.length){

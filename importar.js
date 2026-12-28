@@ -328,51 +328,82 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
 }
 
 
-/* ── Ler e conferir a tabela de preços ────────────────────────────
-   Casa pela descrição, que é o que aparece na lista do orçamento. */
-function lerPecas(brutas, problemas){
+/* Só correspondência inequívoca por descrição e, quando disponível,
+   código. Semelhanças são bloqueadas para conferência, não mescladas. */
+const chaveDescricaoPeca=v=>String(v==null?"":v).normalize("NFC").trim().toLowerCase();
+const chaveParecidaPeca=v=>chaveDescricaoPeca(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
+const chaveCodigoPeca=v=>String(v==null?"":v).trim().toLowerCase();
+function precoValidoImportacao(v){
+  return typeof v==="number" && Number.isFinite(v) && v>=0 &&
+    Number.isSafeInteger(Math.round(v*100)) && Number(v.toFixed(2))===v;
+}
+function candidatosPeca(p,cadastro){
+  const nome=chaveParecidaPeca(p.descricao),codigo=chaveCodigoPeca(p.codigo);
+  return cadastro.filter(x=>chaveParecidaPeca(x.descricao)===nome || (codigo && chaveCodigoPeca(x.codigo)===codigo));
+}
+function assinaturaPrecos(pecas,cadastro){
+  const itens=cadastro.filter(x=>pecas.some(p=>candidatosPeca(p,[x]).length));
+  return JSON.stringify(itens.sort((a,b)=>String(a.id).localeCompare(String(b.id)))
+    .map(p=>[p.id,p.codigo,p.descricao,p.unidade,p.precoVenda,p.observacoes]));
+}
+function lerPecas(brutas, problemas, cadastro=undefined){
   if(!brutas.length) return [];
-  const jaNoTexto = {};
-
-  return brutas.map((bruto, i) => {
-    const onde = "peça " + (i + 1);
-    if(!bruto || typeof bruto !== "object"){
-      problemas.push(onde + ": não é um registro.");
-      return null;
+  if(cadastro===undefined) cadastro=PECAS;
+  const nomes=new Set(),codigos=new Set();
+  return brutas.map((bruto,i)=>{
+    const onde="peça "+(i+1);
+    if(!bruto || typeof bruto!=="object" || Array.isArray(bruto)){
+      problemas.push(onde+": não é um registro.");return null;
     }
-    Object.keys(bruto).forEach(k => {
-      if(CAMPOS_PECA_IMP.indexOf(k) < 0)
-        problemas.push(onde + ': campo desconhecido "' + k + '".');
+    Object.keys(bruto).forEach(k=>{
+      if(!CAMPOS_PECA_IMP.includes(k)) problemas.push(onde+': campo desconhecido "'+k+'".');
     });
-
-    const descricao = String(bruto.descricao || "").trim();
-    if(!descricao){ problemas.push(onde + ": sem descrição."); return null; }
-    const chave = descricao.toLowerCase();
-    if(jaNoTexto[chave]) problemas.push('"' + descricao + '" aparece duas vezes na lista.');
-    jaNoTexto[chave] = true;
-
-    /* Preço tem de ser número e não pode ser negativo: um "R$ 150,00"
-       colado aqui viraria texto, e o orçamento somaria zero sem avisar. */
-    const preco = bruto.precoVenda;
-    if(typeof preco !== "number" || !isFinite(preco) || preco < 0){
-      problemas.push(onde + ' ("' + descricao + '"): preço tem de ser número. Veio ' +
-                     JSON.stringify(preco) + ".");
+    if(typeof bruto.descricao!=="string" || !bruto.descricao.trim()){
+      problemas.push(onde+": sem descrição válida.");return null;
+    }
+    if(bruto.codigo!=null && typeof bruto.codigo!=="string"){
+      problemas.push(onde+": código deve ser texto para preservar zeros.");return null;
+    }
+    const descricao=bruto.descricao.trim(),codigo=String(bruto.codigo||"").trim();
+    const chave=chaveParecidaPeca(descricao),chaveCodigo=chaveCodigoPeca(codigo);
+    if(nomes.has(chave)) problemas.push('"'+descricao+'" aparece duas vezes na lista ou tem descrição muito parecida.');
+    nomes.add(chave);
+    if(chaveCodigo && codigos.has(chaveCodigo)) problemas.push(onde+': código repetido na lista.');
+    if(chaveCodigo) codigos.add(chaveCodigo);
+    const preco=bruto.precoVenda;
+    if(!precoValidoImportacao(preco)){
+      problemas.push(onde+' ("'+descricao+'"): preço tem de ser número não negativo, com no máximo duas casas decimais.');
       return null;
     }
-
-    const atual = PECAS.find(x => String(x.descricao || "").toLowerCase() === chave);
-    const limpo = {
-      codigo: String(bruto.codigo || "").trim(),
-      descricao: descricao,
-      unidade: String(bruto.unidade || "un").trim(),
-      precoVenda: preco,
-      aplicacao: String(bruto.aplicacao || "").trim(),
-      observacoes: String(bruto.observacoes || "").trim()
-    };
-    limpo.id = atual ? atual.id : null;
-    limpo.precoAntigo = atual ? Number(atual.precoVenda) || 0 : null;
-    limpo.acao = !atual ? "nova"
-               : (limpo.precoAntigo !== preco ? "preco" : "jatem");
+    const candidatos=candidatosPeca({descricao,codigo},cadastro);
+    if(candidatos.length>1){
+      problemas.push(onde+' ("'+descricao+'"): cadastro ambíguo; mais de um item coincide por descrição ou código.');
+      return null;
+    }
+    const atual=candidatos[0];
+    if(atual){
+      if(chaveDescricaoPeca(atual.descricao)!==chaveDescricaoPeca(descricao)){
+        problemas.push(onde+' ("'+descricao+'"): código ou descrição semelhante no cadastro. Confira a descrição exata existente.');
+        return null;
+      }
+      if(chaveCodigo && chaveCodigoPeca(atual.codigo)!==chaveCodigo){
+        problemas.push(onde+' ("'+descricao+'"): código divergente ou não registrado. Confira o item existente.');
+        return null;
+      }
+      if(bruto.unidade && atual.unidade && chaveDescricaoPeca(bruto.unidade)!==chaveDescricaoPeca(atual.unidade)){
+        problemas.push(onde+' ("'+descricao+'"): unidade divergente. Confira antes de alterar o preço.');
+        return null;
+      }
+      if(!precoValidoImportacao(atual.precoVenda)){
+        problemas.push(onde+' ("'+descricao+'"): preço anterior inválido ou não informado. Confira o cadastro manualmente; ele não será tratado como zero.');
+        return null;
+      }
+    }
+    const limpo={codigo,descricao,unidade:String(bruto.unidade||"un").trim(),precoVenda:preco,
+      aplicacao:String(bruto.aplicacao||"").trim(),observacoes:String(bruto.observacoes||"").trim()};
+    limpo.id=atual?atual.id:null;
+    limpo.precoAntigo=atual?atual.precoVenda:null;
+    limpo.acao=!atual?"nova":limpo.precoAntigo!==preco?"preco":"jatem";
     return limpo;
   }).filter(Boolean);
 }
@@ -470,13 +501,11 @@ function conferirIdentidades(lido, clienteId){
    arquivo ou dos dados em armazenamento do navegador. */
 function assinaturaConferencia(lido,identidades){
   const codigosChamado = new Set(lido.chamados.map(c=>c.ref.toLowerCase()));
-  const nomesPecas = new Set(lido.pecas.map(p=>String(p.descricao||"").toLowerCase()));
   return JSON.stringify({
     alvos: identidades.alvos,
     refs: ORDENS.filter(o=>codigosChamado.has(String(o.refImportacao||"").toLowerCase()))
       .map(o=>[o.id,o.refImportacao,o.chopeiraId]),
-    precos: PECAS.filter(p=>nomesPecas.has(String(p.descricao||"").toLowerCase()))
-      .map(p=>[p.id,p.descricao,p.precoVenda]),
+    precos: assinaturaPrecos(lido.pecas,PECAS),
     problemas:identidades.problemas
   });
 }
@@ -639,7 +668,7 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
         pecasPreco.map(p => '<div class="reg"><div class="top"><div style="min-width:0">' +
           '<div class="nm">' + esc(p.descricao) + '</div></div>' +
           '<div class="dt" style="text-align:right;flex:0 0 auto">' +
-            esc(reais(p.precoAntigo)) + ' → <b>' + esc(reais(p.precoVenda)) + '</b></div>' +
+            'Anterior: ' + esc(reais(p.precoAntigo)) + '<br>Novo: <b>' + esc(reais(p.precoVenda)) + '</b></div>' +
         '</div></div>').join("") + '</div>'
       : '') +
     (pecasNovas.length
@@ -853,7 +882,7 @@ async function conferirLista(){
   if(!vigente()) return;
   if(!cadastroAptoImportacao()) return avisoCargaImportacao();
   d.lido=lido;
-  d.conferencia={texto,clienteId,assinatura};
+  d.conferencia={texto,clienteId,assinatura,precos:assinaturaPrecos(lido.pecas,PECAS)};
   telaChopeiras();
 }
 
@@ -909,13 +938,32 @@ async function gravarLista(){
     return toast("Não há nada a fazer.", "ok");
 
   d.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")];
+  controles.forEach(x=>x.disabled=true);
   const bt = $("btImportarEq");
   if(bt){ bt.disabled = true; bt.textContent = "Gravando…"; }
 
   let feitos = 0, fotosFeitas = 0, chamadosFeitos = 0;
   const criadasAgora = [], chamadosSemDono = [];
   let pecasFeitas = 0;
+  const tela=editando,conta=chaveCarga(),listaConfirmada=d.lido,previa=d.conferencia;
+  const catalogoConfirmado=PECAS.map(p=>({...p}));
+  let iniciouEscrita=false;
+  async function conferirPrecosNoServidor(pecas=listaConfirmada.pecas,esperado=previa.precos){
+    if(!pecas.length) return;
+    const snap=await db.collection("pecas").get({source:"server"});
+    if(editando!==tela || chaveCarga()!==conta || !EU.admin || d.lido!==listaConfirmada || d.conferencia!==previa)
+      throw new Error("Conta ou tela mudou durante a conferência.");
+    if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))
+      throw new Error("Não foi possível confirmar a tabela no servidor.");
+    const atual=snap.docs.map(x=>({id:x.id,...x.data()}));
+    if(assinaturaPrecos(pecas,atual)!==esperado)
+      throw new Error("A tabela de preços mudou no servidor. Atualize e confira novamente.");
+  }
   try{
+    // Antes de qualquer escrita, inclusive quando o arquivo mistura equipamentos e preços.
+    await conferirPrecosNoServidor();
+    iniciouEscrita=novos.length>0 || comFotos.length>0 || paraAtualizar.length>0 || chamadosNovos.length>0;
     for(const e of novos){
       const ids = await guardarFotos(e.fotos, d.clienteId);
       fotosFeitas += ids.length;
@@ -1045,7 +1093,11 @@ async function gravarLista(){
       chamadosFeitos++;
     }
 
+    // Confere novamente após eventual gravação de equipamento/chamado.
+    await conferirPrecosNoServidor();
     for(const p of pecasNovas){
+      await conferirPrecosNoServidor([p],assinaturaPrecos([p],catalogoConfirmado));
+      iniciouEscrita=true;
       await db.collection("pecas").add({
         codigo: p.codigo, descricao: p.descricao, unidade: p.unidade,
         precoVenda: p.precoVenda, aplicacao: p.aplicacao, observacoes: p.observacoes,
@@ -1053,14 +1105,12 @@ async function gravarLista(){
       });
       pecasFeitas++;
     }
-    /* Só o preço, e as observações se estiverem vazias: o resto do que
-       ele tiver escrito à mão naquele item fica. */
+    /* Uma revisão de preço não altera descrição, unidade, código ou
+       observações. A prévia mostra exclusivamente o que muda. */
     for(const p of pecasPreco){
-      const mudanca = {precoVenda: p.precoVenda};
-      const atual = PECAS.find(x => x.id === p.id);
-      if(atual && !String(atual.observacoes || "").trim() && p.observacoes)
-        mudanca.observacoes = p.observacoes;
-      await db.collection("pecas").doc(p.id).update(mudanca);
+      await conferirPrecosNoServidor([p],assinaturaPrecos([p],catalogoConfirmado));
+      iniciouEscrita=true;
+      await db.collection("pecas").doc(p.id).update({precoVenda:p.precoVenda});
       pecasFeitas++;
     }
 
@@ -1083,7 +1133,7 @@ async function gravarLista(){
     await recarregar();
     if(editando && editando.dados===d){
       telaChopeiras();
-      trocarLista("imp_resultado",'<div class="alert red">Importação interrompida. Confira o que já entrou e considere apenas o que ainda falta, antes de nova conferência.</div>');
+      trocarLista("imp_resultado",'<div class="alert red">'+esc(iniciouEscrita ? "Importação interrompida. Confira o que já entrou e considere apenas o que ainda falta, antes de nova conferência." : "Importação bloqueada antes de qualquer gravação. "+(err.message||err)) +'</div>');
     }
   }
 }
@@ -1091,5 +1141,6 @@ async function gravarLista(){
 if(typeof module !== "undefined" && module.exports){
   module.exports = {lerListaEquipamentos: lerListaEquipamentos,
                     oQueMuda: oQueMuda,
-                    CAMPOS_IMPORTAVEIS: CAMPOS_IMPORTAVEIS};
+                    CAMPOS_IMPORTAVEIS: CAMPOS_IMPORTAVEIS,
+                    lerPecas,precoValidoImportacao,assinaturaPrecos};
 }
