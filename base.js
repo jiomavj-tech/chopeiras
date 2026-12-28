@@ -33,6 +33,8 @@ function toast(msg, tipo){
   toastTimer = setTimeout(()=>{ t.style.display = "none"; }, 3200);
 }
 function sair(){
+  if(!autorizarSaidaRascunho("Sair da conta"))return;
+  limparRascunhoTela();
   if(window.__demoLoja) return location.reload();
   firebase.auth().signOut().then(() => location.reload());
 }
@@ -104,6 +106,8 @@ function limparFiltrosIdentidade(){
   if(typeof limparFiltrosSemana==="function") limparFiltrosSemana();
 }
 function limparCarga(){
+  limparRascunhoTela();
+  if(typeof limparRascunhoCliente==="function")limparRascunhoCliente();
   CARGA_SEQ++;limparFiltrosIdentidade();
   CARGA={chave:null,estado:"inicial",temDados:false};
   CLIENTES=[];CHOPEIRAS=[];USUARIOS=[];ORDENS=[];PECAS=[];editando=null;
@@ -158,7 +162,82 @@ function desenharNav(){
     '<button id="nav_'+a.id+'" onclick="irPara(\''+a.id+'\')">'+esc(a.rot)+'</button>').join("");
 }
 
+/* Rascunho apenas em memória. Não grava dados, documentos ou fotos em
+   localStorage/sessionStorage; cancela navegação mantendo o formulário. */
+let rascunhoTela=null;
+function limparRascunhoTela(){rascunhoTela=null;const f=$("faixaRascunho");if(f){f.hidden=true;f.textContent="";}}
+function modoRascunhoTela(){
+  const e=editando;if(!e)return "";
+  if(["novoChamado","chopeira","cliente","peca","componentes","importarChopeiras","orcAvulso","visita"].includes(e.tipo))return e.tipo;
+  if(e.tipo==="verOrdem")return e.modo||($("os_status")?"status":"");
+  return "";
+}
+function marcaValorRascunho(v){
+  const s=String(v??"");let a=2166136261,b=5381;
+  for(let i=0;i<s.length;i++){const n=s.charCodeAt(i);a=Math.imul(a^n,16777619);b=Math.imul(b,33)^n;}
+  // Apenas impressão para comparação local, não prova criptográfica.
+  return [s.length,a,b];
+}
+function assinaturaRascunhoTela(){
+  const e=editando||{},t=$("tela");
+  const campos=t?[...t.querySelectorAll("input,textarea,select")].filter(x=>x.type!=="file"&&x.type!=="hidden").map(x=>[
+    x.id,x.name,x.tagName,x.type,x.type==="checkbox"||x.type==="radio"?x.checked:marcaValorRascunho(x.value)
+  ]):[];
+  // Só contagens/referência booleana: não copiar imagem, conteúdo de
+  // documentos ou objetos inteiros do cadastro para acompanhar alterações.
+  const tamanhos=[e.fotos?.length||0,!!e.novaFoto,e.itens?.length||0,e.dados?.emailsAutorizados?.length||0,
+    e.orc?.itens?.length||0,e.laudo?.componentes?.length||0,e.laudo?.pecas?.length||0,e.dados?.itens?.length||0];
+  return JSON.stringify([campos,tamanhos]);
+}
+function estadoRascunhoTela(){
+  const modo=modoRascunhoTela(),conta=chaveCarga();
+  if(!modo){rascunhoTela=null;return null;}
+  if(!rascunhoTela||rascunhoTela.editor!==editando||rascunhoTela.modo!==modo||rascunhoTela.conta!==conta)
+    rascunhoTela={editor:editando,modo,conta,base:assinaturaRascunhoTela(),oculto:false};
+  return rascunhoTela;
+}
+function rascunhoSujo(){
+  const r=estadoRascunhoTela();
+  return !!(r&&(r.oculto||r.base!==assinaturaRascunhoTela()));
+}
+function rascunhoEmEnvio(){
+  const e=editando;return !!(e&&(e.gravando||e.enviando||e.movendo||e.dados?.gravando||e.servico?.gravando||e.laudo?.gravando||e.orc?.gravando));
+}
+function pintarRascunhoTela(){
+  const f=$("faixaRascunho");if(!f)return;
+  const pendente=rascunhoSujo()||rascunhoEmEnvio();
+  f.hidden=!pendente;f.textContent=pendente?"Rascunho somente nesta tela. Salve antes de sair ou fechar o aplicativo.":"";
+}
+function autorizarSaidaRascunho(acao){
+  if(!rascunhoSujo()&&!rascunhoEmEnvio())return true;
+  const aviso=rascunhoEmEnvio()?"Há uma operação em andamento. Se sair, confira a confirmação ou recibo depois.":"Há alterações não gravadas neste formulário. O rascunho está somente em memória e será descartado se sair.";
+  return confirm(acao+"? "+aviso+" Cancelar mantém o formulário.");
+}
+document.addEventListener("DOMContentLoaded",()=>{
+  const t=$("tela");if(!t)return;
+  const observar=new MutationObserver(()=>pintarRascunhoTela());
+  observar.observe(t,{childList:true,subtree:true});
+  // Mudanças que podem repintar e esconder campos (tipo PF/PJ, seleções,
+  // foto), sem reter os bytes do arquivo ou dados fora da tela.
+  t.addEventListener("change",ev=>{
+    const r=estadoRascunhoTela(),el=ev.target;if(!r)return;
+    if(el.type==="file"&&el.files?.length)r.oculto=true;
+    else if((el.type==="radio"||el.tagName==="SELECT")&&r.base!==assinaturaRascunhoTela())r.oculto=true;
+    queueMicrotask(pintarRascunhoTela);
+  },true);
+  t.addEventListener("input",()=>queueMicrotask(pintarRascunhoTela),true);
+  document.addEventListener("click",ev=>{
+    const el=ev.target.closest?.("button,a");if(!el)return;
+    const cmd=el.getAttribute("onclick")||"",texto=el.textContent.trim();
+    // Cancelar/Sair sem gravar já é uma intenção explícita de descarte.
+    // Navegar por abas, Voltar ou abrir outro editor é diferente.
+    if(/^(Cancelar|Sair sem gravar)/i.test(texto))return;
+    if(!(/\birPara\(|\bverChopeiraId\(|\babrirOrdem\(|\beditarChopeira\(|\beditarComponentes\(|\bmontarOrcamento\(|\beditarOrcamento\(|\bnovoLaudo\(|\bmontarLaudoForm\(|\bnovoServico\(|\bmontarServico\(/.test(cmd)||el.closest("#nav")))return;
+    if(!autorizarSaidaRascunho("Sair do formulário")){ev.preventDefault();ev.stopImmediatePropagation();}
+  },true);
+});
 function irPara(v){
+  limparRascunhoTela();
   if(typeof pararDitado === "function") pararDitado();
   VISTA = v; editando = null;
   (EU.admin ? ABAS_ADMIN : ABAS_CLIENTE).forEach(a=>{

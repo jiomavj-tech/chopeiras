@@ -169,6 +169,7 @@ function editarCliente(id){
 }
 
 let formularioClienteRenderizado=null;
+function limparRascunhoCliente(){formularioClienteRenderizado=null;}
 const MOTIVOS_IDENTIFICACAO=["Documento digitado incorretamente","Tipo cadastrado incorretamente","Documento antes não informado","Correção cadastral da mesma pessoa/empresa"];
 function tipoCliente(c){return c?.tipoPessoa==="fisica"?"fisica":"juridica";}
 function documentoCliente(c){return soDigitos(tipoCliente(c)==="fisica"?c?.cpf:c?.cnpj);}
