@@ -1058,7 +1058,7 @@ function folhaPDF(rodapeTexto){
 function identificadorPDF(v){
   return Array.from(String(v??"")).map(ch=>{
     const cod=ch.codePointAt(0);
-    return cod>=32&&cod<=126||cod>=0xA0&&cod<=0xFF?ch:"[U+"+cod.toString(16).toUpperCase().padStart(4,"0")+"]";
+    return (cod>=32&&cod<=126&&ch!=="["&&ch!=="]")||cod>=0xA0&&cod<=0xFF?ch:"[U+"+cod.toString(16).toUpperCase().padStart(4,"0")+"]";
   }).join("");
 }
 function montarRelatorio(dados){
