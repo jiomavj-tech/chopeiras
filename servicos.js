@@ -325,7 +325,7 @@ function painelAdmin(o){
 
     '<h3>Orçamento</h3>' +
     '<div class="btns" style="margin-top:0">' +
-      (orcamentoProtegido(o)?'<span class="esc">Orçamento aprovado, preservado.</span>':'<button class="btn" onclick="montarOrcamento()">' +
+      (orcamentoProtegido(o)?'<span class="esc">Orçamento aprovado, preservado.</span>':!orcamentoPodeEditar(o)?'<span class="esc">Confira a situação da OS antes de montar orçamento.</span>':'<button class="btn" onclick="montarOrcamento()">' +
         (temOrca ? "Editar orçamento" : "Montar o orçamento") + '</button>') +
       (temOrca ? '<span class="muted" style="align-self:center">' +
         esc(reais(o.orcamento.total)) + '</span>' : '') +
@@ -429,8 +429,9 @@ async function moverOrdem(){
   const novo=$("os_status").value,nota=$("os_nota").value.trim();
   if(!STATUS.some(x=>x.id===novo))return toast("Escolha um status válido.","err");
   if(situacaoAConferir(o)&&!confirm("A situação original não foi reconhecida. Confirmar explicitamente o novo status "+status(novo).rot+"? O valor anterior será preservado no histórico."))return;
-  if(novo==="orcamento_enviado" && !(o.orcamento?.itens||[]).length)
-    return toast("Monte o orçamento antes de mandar para o cliente.","err");
+  if(novo==="orcamento_enviado"&&!(o.orcamento?.itens||[]).length)return toast("Monte o orçamento antes de mandar para o cliente.","err");
+  if(novo==="orcamento_enviado"&&(!orcamentoPodeEditar(o)||estadoRespostaOrcamento({...o,status:"orcamento_enviado"})!=="aguardando"))
+    return toast("Envie uma proposta válida pelo editor de orçamento após conferir a situação da OS.","err");
   if(["orcamento_enviado","orcamento_aprovado"].includes(novo)&&!orcamentoConferido(o.orcamento))
     return toast("Confira os itens e totais do orçamento antes de registrar este status.","err");
   if(["orcamento_enviado","orcamento_reprovado"].includes(novo)&&orcamentoProtegido(o))

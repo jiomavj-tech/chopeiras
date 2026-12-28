@@ -238,34 +238,48 @@ function dataCurta(s){
   return d ? d + "/" + m + "/" + a.slice(2) : s;
 }
 
-function somaDias(iso, dias){
-  if(!iso) return "";
-  const dia = dataCivil(iso);
-  if(!dia) return "";
-  const d = new Date(dia + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() + (Number(dias) || 0));
-  return d.toISOString().slice(0,10);
+function inteiroPrazo(v,vazio=null){
+  if(v===null||v===undefined||typeof v==="string"&&v.trim()==="")return vazio;
+  if(typeof v!=="number"&&!(typeof v==="string"&&/^\d+$/.test(v.trim())))return null;
+  const n=Number(v);return Number.isSafeInteger(n)&&n>=0?n:null;
 }
-
-function validoAte(o){
-  const orc = o && o.orcamento;
-  if(!orc || !orc.enviadoEm) return "";
-  return somaDias(orc.enviadoEm, orc.validadeDias || 15);
+function somaDias(iso,dias){
+  const dia=dataCivil(iso),n=inteiroPrazo(dias);
+  if(!dia||n===null)return "";
+  const d=new Date(dia+"T00:00:00Z");
+  d.setUTCDate(d.getUTCDate()+n);
+  if(!Number.isFinite(d.valueOf()))return "";
+  const final=d.toISOString();
+  return /^\d{4}-\d{2}-\d{2}T/.test(final)?final.slice(0,10):"";
 }
-
-function orcamentoVencido(o){
-  const ate = validoAte(o);
-  if(!ate) return false;
-  if(o.decisaoCliente) return false;          /* já respondido, não vence */
-  const d = diasAte(ate);
-  return d !== null && d < 0;
+function dataEnvioOrcamento(v,agora=new Date()){
+  try{
+    if(v&&typeof v.toDate==="function")v=v.toDate();
+    if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v))return dataCivil(v)&&v<=dataCivil(agora)?v:"";
+    if(typeof v==="string"){
+      if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(v)||!dataCivil(v.slice(0,10)))return "";
+      v=new Date(v);
+    }
+    return v instanceof Date&&Number.isFinite(v.valueOf())&&v.valueOf()<=agora.valueOf()?dataCivil(v):"";
+  }catch(_){return "";}
 }
-
+function validoAte(o,agora=new Date()){
+  const orc=o?.orcamento,validade=inteiroPrazo(orc?.validadeDias),envio=dataEnvioOrcamento(orc?.enviadoEm,agora);
+  return envio&&validade!==null&&validade>0?somaDias(envio,validade):"";
+}
+function estadoRespostaOrcamento(o,agora=new Date()){
+  if(!o?.orcamento)return "sem_orcamento";
+  if(o.decisaoCliente!==null&&o.decisaoCliente!==undefined)
+    return ["aprovado","reprovado"].includes(o.decisaoCliente?.valor)?"respondido":"decisao_a_conferir";
+  if(o.status!=="orcamento_enviado"||orcamentoProtegido(o))return "historico";
+  const ate=validoAte(o,agora),d=diasAte(ate,agora);
+  return d===null?"validade_a_conferir":d<0?"vencido":"aguardando";
+}
+function orcamentoVencido(o){return estadoRespostaOrcamento(o)==="vencido";}
+function orcamentoPodeEditar(o){return ehAberto(o)&&!ETAPAS.aEntregar.includes(o.status)&&!orcamentoProtegido(o)&&estadoRespostaOrcamento(o)!=="decisao_a_conferir";}
 function diasEsperandoResposta(o){
-  const orc = o && o.orcamento;
-  if(!orc || !orc.enviadoEm || o.status !== "orcamento_enviado") return null;
-  const d = diasAte(orc.enviadoEm);
-  return d === null ? null : -d;
+  if(!["vencido","aguardando"].includes(estadoRespostaOrcamento(o)))return null;
+  const d=diasAte(dataEnvioOrcamento(o.orcamento.enviadoEm));return d===null?null:-d;
 }
 
 function diasNoStatus(o){
@@ -298,18 +312,20 @@ function recadoCliente(o){
   if(o.status === "aberto" && recolha){
     t = "Recebemos o seu pedido. Passamos para buscar dia " + dataFalada(recolha) + ".";
   }
-  if(o.status === "orcamento_enviado" && o.orcamento){
-    const ate = validoAte(o);
-    t = "O orçamento ficou em " + reais(o.orcamento.total) + ".";
-    if(o.orcamento.prazoDias){
-      t += " Fica pronto em " + o.orcamento.prazoDias + " dia" +
-           (Number(o.orcamento.prazoDias) === 1 ? "" : "s") + " depois que você aprovar.";
-    }
-    if(ate) t += " Responda até " + dataFalada(ate) + ".";
+  if(o.status==="orcamento_enviado"&&o.orcamento){
+    const estado=estadoRespostaOrcamento(o),prazo=inteiroPrazo(o.orcamento.prazoDias);
+    if(estado==="validade_a_conferir"||estado==="decisao_a_conferir")return "O orçamento precisa de conferência antes de responder.";
+    if(estado==="respondido"||estado==="historico")return "O registro do orçamento já tem resposta ou situação anterior. Confira o atendimento.";
+    if(typeof o.orcamento.total!=="number"||!Number.isFinite(o.orcamento.total)||o.orcamento.total<0)return "Os valores do orçamento precisam de conferência.";
+    t="O orçamento ficou em "+reais(o.orcamento.total)+".";
+    if(estado==="vencido")return t+" O prazo de resposta venceu.";
+    if(prazo!==null&&prazo>0&&somaDias(hojeISO(),prazo))t+=" Fica pronto em "+prazo+" dia"+(prazo===1?"":"s")+" depois que você aprovar.";
+    t+=" Responda até "+dataFalada(validoAte(o))+".";
   }
-  if(o.status === "orcamento_aprovado" && o.orcamento && o.orcamento.prazoDias){
-    t = "Aprovado. Fica pronto em até " + o.orcamento.prazoDias + " dia" +
-        (Number(o.orcamento.prazoDias) === 1 ? "" : "s") + ".";
+  if(o.status==="orcamento_aprovado"){
+    if(o.decisaoCliente?.valor!=="aprovado")return "O atendimento está com situação de orçamento aprovado. A confirmação do cliente precisa ser conferida.";
+    const prazo=inteiroPrazo(o.orcamento?.prazoDias);
+    if(prazo!==null&&prazo>0&&somaDias(hojeISO(),prazo))t="Aprovado. Prazo registrado: "+prazo+" dia"+(prazo===1?"":"s")+".";
   }
   if(o.status === "concluido"){
     t = entrega ? "Está pronta. Levamos de volta dia " + dataFalada(entrega) + "."
@@ -319,10 +335,11 @@ function recadoCliente(o){
 }
 
 function proximoPassoCliente(o){
-  if(o.status === "orcamento_enviado" && !o.decisaoCliente){
-    return orcamentoVencido(o)
-      ? "Este orçamento venceu. Peça um novo para seguir."
-      : "Você precisa aprovar ou recusar para eu seguir.";
+  if(o.status==="orcamento_enviado"){
+    const estado=estadoRespostaOrcamento(o);
+    if(estado==="vencido")return "Este orçamento venceu. Peça um novo para seguir.";
+    if(estado==="aguardando")return "Você precisa aprovar ou recusar para eu seguir.";
+    if(["validade_a_conferir","decisao_a_conferir","sem_orcamento"].includes(estado))return "Confira o orçamento e a validade antes de responder.";
   }
   return "";
 }
@@ -566,7 +583,7 @@ if(typeof module !== "undefined" && module.exports){
     numeroLaudo,
     numeroOS,
     dataCurta,
-    somaDias,
+    somaDias,inteiroPrazo,dataEnvioOrcamento,estadoRespostaOrcamento,orcamentoPodeEditar,
     validoAte,
     orcamentoVencido,
     diasEsperandoResposta,

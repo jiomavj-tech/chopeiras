@@ -105,9 +105,14 @@ certo('recado de orçamento traz o valor', /469,90/.test(comOrc));
 certo('recado de orçamento traz o prazo', comOrc.includes('5 dias'));
 certo('recado de orçamento traz até quando responder', /Responda at/.test(comOrc));
 
-eq('próximo passo pede resposta',
-   N.proximoPassoCliente({status:'orcamento_enviado', orcamento:{}}),
-   'Você precisa aprovar ou recusar para eu seguir.');
+eq('próximo passo pede conferência se validade ausente',
+   N.proximoPassoCliente({status:'orcamento_enviado',orcamento:{}}),'Confira o orçamento e a validade antes de responder.');
+eq('próximo passo pede resposta em proposta válida',N.proximoPassoCliente(orc(3)),'Você precisa aprovar ou recusar para eu seguir.');
+eq('validade zero não vira 15 dias',N.validoAte({...orc(3),orcamento:{...orc(3).orcamento,validadeDias:0}}),'');
+eq('validade gigante não lança erro',N.somaDias('2026-12-31',Number.MAX_SAFE_INTEGER),'');
+eq('envio futuro não autoriza resposta',N.estadoRespostaOrcamento(orc(-3)),'validade_a_conferir');
+eq('concluído não fica vencido',N.estadoRespostaOrcamento({...orc(40),status:'concluido'}),'historico');
+eq('decisão desconhecida não vira recusa',N.estadoRespostaOrcamento({...orc(3),decisaoCliente:{valor:'legado'}}),'decisao_a_conferir');
 certo('orçamento vencido manda pedir outro',
    N.proximoPassoCliente(orc(40)).includes('venceu'));
 eq('sem orçamento não há passo nenhum',
