@@ -303,8 +303,9 @@ function montarLaudo(dados, imagens){
 
   /* ── fotos ── */
   const fotos = (dados.fotos || []).map(id => imagens[id]).filter(Boolean);
-  if(fotos.length){
-    f.titulo("Registro fotográfico", 200);
+  if(fotos.length || dados.fotosIndisponiveis){
+    f.titulo("Registro fotográfico", fotos.length?200:35);
+    if(dados.fotosIndisponiveis)f.paragrafo(dados.fotosIndisponiveis+" referência(s) não exibida(s): vínculo, acesso ou formato de imagem não confirmado.",PAG.ml,f.LU,9,false,COR.fraca,12);
     fotos.forEach(img => {
       const larg = Math.min(f.LU, 330);
       const alt = larg * img.h / img.w;
@@ -678,8 +679,12 @@ async function salvarLaudo(){
 
 /* ── o PDF ── */
 async function baixarLaudo(){
-  const o = editando.dados, l = o.laudo;
-  if(!l) return;
+  const ficha=editando,o=ficha?.dados,l=o?.laudo,conta=chaveCarga(),empresa=o?.clienteId;
+  const refsFoto=Array.isArray(o?.fotos)?o.fotos.slice():[];
+  const vigente=()=>editando===ficha && ficha?.tipo==="verOrdem" && ficha.id===o.id &&
+    chaveCarga()===conta && ordemVisivel(o) && o.clienteId===empresa && o.laudo===l &&
+    JSON.stringify(Array.isArray(o.fotos)?o.fotos:[])===JSON.stringify(refsFoto);
+  if(!l || !vigente())return;
   const b = $("btPdf");
   if(b){ b.disabled = true; b.textContent = "Montando…"; }
   try{
@@ -689,17 +694,21 @@ async function baixarLaudo(){
     /* As fotos do chamado entram no laudo: são a prova do estado em que
        o equipamento chegou. */
     const imagens = {};
-    let n = 0;
-    for(const fid of (o.fotos || [])){
+    let n=0,indisponiveis=0;
+    for(const fid of refsFoto){
+      if(!vigente())return;
       try{
-        const snap = await db.collection("fotos").doc(fid).get();
-        if(!snap.exists) continue;
-        const url = snap.data().dataUrl;
-        const dim = await medirImagem(url);
-        if(!dim) continue;
-        n++;
-        imagens[fid] = {nome:"Im" + n, w:dim.w, h:dim.h, bytes:bytesDeDataUrl(url)};
-      }catch(e){ /* uma foto que não vem não impede o laudo */ }
+        const snap=await db.collection("fotos").doc(fid).get();
+        if(!vigente())return;
+        const url=snap.exists?urlFotoOrdem(snap.data(),o):null;
+        // O escritor PDF aceita JPEG bruto (DCTDecode), não outros formatos.
+        if(!url || !/^data:image\/jpeg;base64,/i.test(url)){indisponiveis++;continue;}
+        const dim=await medirImagem(url);
+        if(!vigente())return;
+        const bytes=bytesDeDataUrl(url);
+        if(!dim || bytes[0]!==0xff || bytes[1]!==0xd8){indisponiveis++;continue;}
+        n++;imagens[fid]={nome:"Im"+n,w:dim.w,h:dim.h,bytes};
+      }catch(_){if(!vigente())return;indisponiveis++;}
     }
 
     const aprovado = o.decisaoCliente && o.decisaoCliente.valor === "aprovado";
@@ -753,16 +762,18 @@ async function baixarLaudo(){
         valor: aprovado ? reais((Number(p.qtd)||0) * (Number(p.valorUnit)||0)) : ""
       })),
       totais: aprovado && o.orcamento ? reais(o.orcamento.total) : "",
-      fotos: o.fotos || [],
+      fotos:refsFoto,fotosIndisponiveis:indisponiveis,
       tecnico: l.tecnico
     };
 
+    if(!vigente())return;
     const paginas = montarLaudo(dados, imagens);
     const blob = escreverPDF(paginas, imagens, dados);
     const nome = "laudo-" + String(o.numero).toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".pdf";
 
     /* Partilhar, no celular, abre o WhatsApp direto. Onde não houver,
        cai no download de sempre. */
+    if(!vigente())return;
     const arquivo = new File([blob], nome, {type:"application/pdf"});
     if(navigator.canShare && navigator.canShare({files:[arquivo]})){
       try{
@@ -770,6 +781,7 @@ async function baixarLaudo(){
         return;
       }catch(err){ if(err && err.name === "AbortError") return; }
     }
+    if(!vigente())return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url; a.download = nome;
@@ -777,10 +789,9 @@ async function baixarLaudo(){
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     toast("PDF gerado.", "ok");
   }catch(err){
-    toast("Não deu para gerar o PDF: " + (err.message || err), "err");
+    if(vigente())toast("Não deu para gerar o PDF: " + (err.message || err), "err");
   }finally{
-    const bb = $("btPdf");
-    if(bb){ bb.disabled = false; bb.textContent = "Baixar o PDF"; }
+    if(vigente() && b && $("btPdf")===b){b.disabled=false;b.textContent="Baixar o PDF";}
   }
 }
 
@@ -816,7 +827,9 @@ const GRUPOS = [
 
 
 function ordensDaChopeira(id){
-  return ORDENS.filter(o => o.chopeiraId === id)
+  const c=CHOPEIRAS.find(x=>x.id===id && (EU.admin || (!!EU.clienteId && x.clienteId===EU.clienteId)));
+  if(!c || !c.clienteId)return [];
+  return ordensDaConta().filter(o=>o.chopeiraId===id && o.clienteId===c.clienteId)
     .slice()
     .sort((a,b) => String(diaDaOrdem(a)).localeCompare(String(diaDaOrdem(b))));
 }
@@ -972,7 +985,9 @@ function montarRelatorio(dados){
 }
 
 async function baixarRelatorio(chopeiraId){
-  const cho = CHOPEIRAS.find(x => x.id === chopeiraId);
+  const conta=chaveCarga(),ficha=editando;
+  const vigente=()=>chaveCarga()===conta && editando===ficha;
+  const cho=CHOPEIRAS.find(x=>x.id===chopeiraId && (EU.admin || (!!EU.clienteId && x.clienteId===EU.clienteId)));
   if(!cho) return toast("Chopeira não encontrada.", "err");
 
   const ordens = ordensDaChopeira(chopeiraId);
@@ -1025,17 +1040,19 @@ async function baixarRelatorio(chopeiraId){
     const blob = escreverPDF(montarRelatorio(dados), [], dados);
     const nome = "relatorio-" +
       String(cho.codigo || "chopeira").toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".pdf";
+    if(!vigente())return;
     const arquivo = new File([blob], nome, {type:"application/pdf"});
     if(navigator.canShare && navigator.canShare({files:[arquivo]})){
       try{ await navigator.share({files:[arquivo], title:"Relatório " + dados.chopeiraCodigo}); return; }
       catch(e){ /* cancelou: cai no download */ }
     }
+    if(!vigente())return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url; a.download = nome; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }catch(e){
-    toast("Não deu para gerar: " + (e.message || e), "err");
+    if(vigente())toast("Não deu para gerar: " + (e.message || e), "err");
   }
 }
 

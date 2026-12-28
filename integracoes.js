@@ -313,27 +313,51 @@ function ofereceAvisarCliente(ordem, cliente){
 
 /* ── ver e mover ──────────────────────────────────────────────────── */
 async function abrirOrdem(id){
-  const o = ORDENS.find(x => x.id === id);
-  if(!o) return;
-  editando = {tipo:"verOrdem", id:id, dados:o};
+  const o=ordensDaConta().find(x=>x.id===id);
+  if(!o)return;
+  const conta=chaveCarga();
+  editando={tipo:"verOrdem",id,dados:o};
   telaChamados();
-
-  /* Abrir é ler: o aviso do meu lado se apaga. */
-  const campo = EU.admin ? "naoLidoAdmin" : "naoLidoCliente";
+  const campo=EU.admin?"naoLidoAdmin":"naoLidoCliente";
   if(o[campo]){
     try{
-      await db.collection("ordens").doc(id).update({[campo]: false});
-      o[campo] = false;
-      desenharSino();
-    }catch(e){ /* fica marcado, tenta de novo na próxima */ }
+      await db.collection("ordens").doc(id).update({[campo]:false});
+      if(chaveCarga()!==conta)return;
+      o[campo]=false;desenharSino();
+    }catch(_){/* fica marcado, tenta depois */}
   }
-  (o.fotos || []).forEach((fid,i) => mostrarFotoOrdem(fid, i));
 }
-
-async function mostrarFotoOrdem(fotoId, i){
+function urlFotoOrdem(dados,ordem){
+  if(!dados || !ordem?.clienteId || dados.clienteId!==ordem.clienteId ||
+    typeof dados.dataUrl!=="string" || !/^data:image\/(?:jpeg|png|webp);base64,/i.test(dados.dataUrl))return null;
+  return dados.dataUrl;
+}
+function carregarFotosOrdem(){
+  const ficha=editando,ordem=ficha?.dados,conta=chaveCarga();
+  if(ficha?.tipo!=="verOrdem" || !ordemVisivel(ordem))return;
+  (Array.isArray(ordem.fotos)?ordem.fotos:[]).forEach((id,i)=>{
+    const img=$("of_"+i),aviso=$("of_aviso_"+i);
+    if(img)mostrarFotoOrdem(id,i,ficha,conta,img,aviso);
+  });
+}
+async function mostrarFotoOrdem(fotoId,i,ficha=editando,conta=chaveCarga(),img=$("of_"+i),aviso=$("of_aviso_"+i)){
+  const ordem=ficha?.dados,empresa=ordem?.clienteId;
+  const vigente=()=>editando===ficha && ficha?.tipo==="verOrdem" && chaveCarga()===conta &&
+    ficha.id===ordem?.id && ordemVisivel(ordem) && !!empresa && ordem.clienteId===empresa && ordem.fotos?.[i]===fotoId && $("of_"+i)===img;
+  function indisponivel(){
+    if(!vigente())return;
+    if(img){img.removeAttribute("src");img.style.display="none";}
+    if(aviso)aviso.hidden=false;
+  }
+  if(!vigente() || !img)return;
   try{
-    const s = await db.collection("fotos").doc(fotoId).get();
-    const img = $("of_" + i);
-    if(s.exists && img){ img.src = s.data().dataUrl; img.style.display = "block"; }
-  }catch(e){ /* sem a foto, a ficha vive */ }
+    if(typeof fotoId!=="string" || !fotoId)return indisponivel();
+    const s=await db.collection("fotos").doc(fotoId).get();
+    if(!vigente())return;
+    const url=s.exists?urlFotoOrdem(s.data(),ordem):null;
+    if(!url)return indisponivel();
+    img.onerror=indisponivel;
+    img.src=url;img.style.display="block";
+    if(aviso)aviso.hidden=true;
+  }catch(_){indisponivel();}
 }
