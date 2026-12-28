@@ -115,18 +115,68 @@ function agSair(){ firebase.auth().signOut().then(()=>location.reload()); }
    local. A ida ao servidor continua a acontecer sozinha quando a rede
    voltar; o que ficou por sincronizar aparece na faixa do topo.        */
 
-let PENDENTES = 0;
+/* A promessa de cada escrita confirma o servidor, não a durabilidade
+   local. Guardamos só contagens/avisos por conta nesta sessão de aba:
+   nenhum dado de cliente, orçamento, documento ou mensagem de erro. */
+let SINCRONIA = {uid:null, pendentes:0, falhas:0, anteriores:false};
+let PERSISTENCIA = "verificando";
+
+function guardarSincronia(estado){
+  if(!estado.uid) return;
+  try{
+    const k = "chopeiras.sincronia." + estado.uid;
+    if(estado.pendentes || estado.falhas || estado.anteriores){
+      sessionStorage.setItem(k, JSON.stringify({
+        pendentes:estado.pendentes, falhas:estado.falhas, anteriores:estado.anteriores
+      }));
+    } else sessionStorage.removeItem(k);
+  }catch(_){}
+}
+
+function ativarSincroniaUsuario(uid){
+  if(SINCRONIA.uid === uid) return;
+  let anterior = {};
+  if(uid){
+    try { anterior = JSON.parse(sessionStorage.getItem("chopeiras.sincronia." + uid) || "{}") || {}; }
+    catch(_){}
+  }
+  SINCRONIA = {
+    uid:uid,
+    pendentes:0,
+    falhas:Number.isSafeInteger(anterior.falhas) && anterior.falhas>0 ? anterior.falhas : 0,
+    anteriores:!!(anterior.anteriores || anterior.pendentes>0)
+  };
+  guardarSincronia(SINCRONIA);
+  pintarRede();
+}
+
+function conferirSincronia(){
+  /* Reconhecer aviso não confirma que o servidor recebeu a gravação.
+     Só remove o aviso após conferência manual, nunca a fila atual. */
+  SINCRONIA.falhas=0;
+  SINCRONIA.anteriores=false;
+  guardarSincronia(SINCRONIA);
+  pintarRede();
+}
 
 function seguirSincronia(promessa){
-  PENDENTES++;
+  const estado = SINCRONIA;
+  estado.pendentes++;
+  guardarSincronia(estado);
   pintarRede();
   promessa.then(
-    () => { PENDENTES = Math.max(0, PENDENTES - 1); pintarRede(); },
-    (e) => {
-      PENDENTES = Math.max(0, PENDENTES - 1); pintarRede();
-      /* Offline não dá erro: fica na fila. Se deu, o servidor recusou. */
-      if(navigator.onLine){
-        try{ toast("O servidor recusou uma gravação: " + (e.message || e), "err"); }catch(_){}
+    () => {
+      estado.pendentes = Math.max(0, estado.pendentes - 1);
+      guardarSincronia(estado);
+      if(estado === SINCRONIA) pintarRede();
+    },
+    () => {
+      estado.pendentes = Math.max(0, estado.pendentes - 1);
+      estado.falhas++;
+      guardarSincronia(estado);
+      if(estado === SINCRONIA){
+        pintarRede();
+        try{ toast("Uma gravação não foi confirmada. Confira o aviso no topo.", "err"); }catch(_){}
       }
     }
   );
@@ -157,21 +207,35 @@ function semEsperarRede(fs){
   };
 }
 
-/* Faixa do topo: sem rede, ou com coisa por sincronizar. */
+/* Faixa persistente: envio, falha e recarga com escrita pendente são
+   estados diferentes, mesmo se a rede voltar ou um toast desaparecer. */
 function pintarRede(){
   const f = document.getElementById("faixaRede");
   if(!f) return;
   const fora = !navigator.onLine;
-  if(!fora && !PENDENTES){ f.style.display = "none"; return; }
+  const {pendentes:n, falhas, anteriores} = SINCRONIA;
+  if(!fora && !n && !falhas && !anteriores){ f.style.display = "none"; f.replaceChildren(); return; }
   f.style.display = "";
-  f.className = fora ? "fora" : "sinc";
-  const n = PENDENTES;
-  const alt = n === 1 ? "1 altera\u00e7\u00e3o" : n + " altera\u00e7\u00f5es";
-  f.textContent = fora
-    ? (n ? "Sem internet \u2014 " + alt + " guardada" + (n===1?"":"s") +
-           " no aparelho. Sobe sozinho quando a rede voltar."
-         : "Sem internet \u2014 pode trabalhar normalmente. Tudo sobe quando a rede voltar.")
-    : "Enviando " + alt + "\u2026";
+  f.className = falhas || anteriores ? "falha" : fora ? "fora" : "sinc";
+  const textos=[];
+  if(fora) textos.push("Sem internet.");
+  if(n) textos.push(n + (n===1 ? " alteração aguarda" : " alterações aguardam") + " confirmação do servidor.");
+  if(fora && PERSISTENCIA !== "ok") textos.push("Armazenamento offline não confirmado. Mantenha o aplicativo aberto.");
+  if(falhas) textos.push(falhas + (falhas===1 ? " gravação não foi confirmada." : " gravações não foram confirmadas."));
+  if(anteriores) textos.push("Havia alteração sem confirmação ao recarregar esta aba.");
+  if(falhas || anteriores) textos.push("Confira o registro antes de repetir a operação.");
+  const span=document.createElement("span");
+  span.setAttribute("role","status");
+  span.setAttribute("aria-live","polite");
+  span.textContent=textos.join(" ");
+  f.replaceChildren(span);
+  if(falhas || anteriores){
+    const btn=document.createElement("button");
+    btn.type="button"; btn.className="btn sm";
+    btn.textContent="Já conferi";
+    btn.onclick=conferirSincronia;
+    f.appendChild(btn);
+  }
 }
 window.addEventListener("online",  pintarRede);
 window.addEventListener("offline", pintarRede);
@@ -231,11 +295,12 @@ if(!CONFIGURADO || QUER_DEMO){
 } else {
   firebase.initializeApp(CFG);
   const fs = firebase.firestore();
-  fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+  fs.enablePersistence({synchronizeTabs:true}).then(()=>{PERSISTENCIA="ok";pintarRede();},()=>{PERSISTENCIA="indisponivel";pintarRede();});
   db = semEsperarRede(fs);
   pintarRede();
 
   firebase.auth().onAuthStateChanged(function(user){
+    ativarSincroniaUsuario(user ? user.uid : null);
     if(!user){ agMostrar("agLogin"); return; }
     agMostrar("agLoading");
     portao(user);
