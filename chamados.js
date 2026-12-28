@@ -30,9 +30,9 @@
 
 function quando(v){
   if(!v) return "";
-  const d = v.toDate ? v.toDate() : new Date(v);
-  if(isNaN(d)) return "";
-  return d.toLocaleString("pt-BR", {day:"2-digit", month:"2-digit", year:"2-digit",
+  if(diaCivilValido(v))return dataCurta(v);
+  const d=instanteRegistrado(v);if(!d)return "";
+  return d.toLocaleString("pt-BR", {timeZone:AGENDA_FUSO,day:"2-digit", month:"2-digit", year:"2-digit",
                                     hour:"2-digit", minute:"2-digit"});
 }
 
@@ -144,7 +144,7 @@ function cartaoOrdem(o){
         (maquinaDoHistorico(o) ? seriesBuscaChopeira(maquinaDoHistorico(o),window.__buscaChamados||"") : "") +
         (EU.admin ? '<div class="dt">' + esc(o.numero) + '</div>' +
                     '<div class="dt">' + esc(nomeCliente(o.clienteId)) + '</div>' : '') +
-        '<div class="dt">' + esc(quando(o.abertoEm)) + '</div>' +
+        '<div class="dt">' + esc(quando(o.dataAtendimento||o.abertoEm)) + '</div>' +
       '</div>' +
     '</div>' +
     '<button class="btn sm" data-id="'+esc(o.id)+'" onclick="abrirOrdem(this.dataset.id)">Abrir</button>' +
@@ -154,10 +154,10 @@ function cartaoOrdem(o){
     (situacaoAConferir(o)?'<span class="esc">Status original: '+esc(statusOriginalTexto(o.status))+'</span>':'') +
     (novo ? '<span class="pill pend">novidade</span>' : '') +
     (o.agenda && o.agenda.recolhaPrevista && ETAPAS.aBuscar.includes(o.status)
-      ? '<span class="pill cold">buscar ' + esc(dataCurta(o.agenda.recolhaPrevista)) + '</span>' : '') +
+      ? '<span class="pill cold">buscar ' + esc(dataAgendaCurta(o.agenda.recolhaPrevista)) + '</span>' : '') +
     (o.agenda && o.agenda.entregaPrevista &&
      ETAPAS.aEntregar.includes(o.status)
-      ? '<span class="pill cold">entregar ' + esc(dataCurta(o.agenda.entregaPrevista)) + '</span>' : '') +
+      ? '<span class="pill cold">entregar ' + esc(dataAgendaCurta(o.agenda.entregaPrevista)) + '</span>' : '') +
     (!situacaoAConferir(o)&&orcamentoVencido(o) ? '<span class="pill dg">orçamento vencido</span>' : '') +
   '</div></div>';
 }

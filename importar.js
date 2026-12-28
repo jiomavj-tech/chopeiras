@@ -269,7 +269,7 @@ async function prepararRefsImportacao(lido,clienteId,ordens,maquinas){
 function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, problemas){
   if(!brutos.length) return [];
 
-  const hoje = new Date(); hoje.setHours(23, 59, 59, 999);
+  const hoje = hojeISO();
   const porCriar = equipamentos.map(e => String(e.codigo || "").toLowerCase());
   const refsNoTexto = new Set();
 
@@ -307,23 +307,24 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
       return null;
     }
 
-    /* Sem data, é hoje. Com data no futuro, é engano de digitação — e um
-       serviço datado para a frente desarruma a agenda e o laudo. */
+    /* Registro histórico precisa de dia declarado; não confunde dia de
+       importação com atendimento. Dia futuro ou ambíguo exige conferência. */
     let quando = String(bruto.quando || "").trim();
-    const quandoFonte=quando;
+    const quandoFonte=quando, dataAtendimento=diaCivilValido(quando);
     if(quando){
-      const d = new Date(quando + (quando.length === 10 ? "T12:00:00" : ""));
-      if(isNaN(d.getTime())){
-        problemas.push(onde + ': data "' + quando + '" não é uma data.');
+      const dia=diaCivilValido(quando), d=dia?instanteOrdenacaoDiaSC(dia):instanteRegistrado(quando);
+      if(!d){
+        problemas.push(onde + ': data "' + quando + '" não é uma data válida com dia civil ou fuso explícito.');
         return null;
       }
-      if(d > hoje){
+      if(dataCivil(d)>hoje){
         problemas.push(onde + ": a data " + quando + " está no futuro.");
         return null;
       }
       quando = d.toISOString();
     } else {
-      quando = new Date().toISOString();
+      problemas.push(onde + ": informe a data do atendimento (AAAA-MM-DD ou instante com fuso). Não será usada a data da importação.");
+      return null;
     }
 
     const servicos = (Array.isArray(bruto.servicos) ? bruto.servicos : []).map((sv, n) => {
@@ -349,7 +350,7 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
         problemas.push(ondeS + ": escreva o que foi feito, ou qual peça entrou.");
         return null;
       }
-      return {quando: quando, tipo: tipo, detalhe: detalhe, componente: comp};
+      return {quando: dataAtendimento||quando, tipo: tipo, detalhe: detalhe, componente: comp};
     }).filter(Boolean);
 
     const chave = codigo.toLowerCase();
@@ -359,7 +360,7 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
       ref: ref,
       chopeiraCodigo: codigo,
       status: status,
-      quando: quando,quandoFonte,
+      quando: quando,quandoFonte,dataAtendimento,
       problemaRelatado: String(bruto.problemaRelatado || "").trim(),
       servicos: servicos,
       acaoBase:achouMaquina?"novo":"naoachei",
@@ -832,7 +833,7 @@ const NOME_CAMPO = {
 
 function linhaChamado(c){
   const rot = (STATUS.find(x => x.id === c.status) || {}).rot || c.status;
-  const quando = c.quando ? dataCurta(c.quando.slice(0, 10)) : "";
+  const quando = c.quando ? dataCurta(c.dataAtendimento||dataCivil(c.quando)) : "";
   return '<div class="reg"><div class="top"><div style="min-width:0">' +
     '<div class="nm">' + esc(c.chopeiraCodigo) + '</div>' + empresaDoCodigo(c.chopeiraCodigo) +
     '<div class="dt">' + esc(rot) + (quando ? ' · ' + esc(quando) : '') + '</div>' +
@@ -1245,15 +1246,15 @@ async function gravarLista(){
       const existentes=await lerServidor("ordens");
       if(resolverRefImportada(c,existentes,maq,maq.clienteId).tipo!=="novo")
         throw erroConferencia("A referência do chamado já consta ou está ambígua no servidor. Confira novamente.");
-      const historico=[{status:"aberto",quando:c.quando,quem:EU.nome||EU.email||"Giba",
+      const historico=[{status:"aberto",quando:c.dataAtendimento||c.quando,quem:EU.nome||EU.email||"Giba",
         nota:"Registo lançado a partir do atendimento, não houve chamado aberto antes."}];
-      if(c.status!=="aberto")historico.push({status:c.status,quando:c.quando,quem:EU.nome||EU.email||"Giba",nota:""});
+      if(c.status!=="aberto")historico.push({status:c.status,quando:c.dataAtendimento||c.quando,quem:EU.nome||EU.email||"Giba",nota:""});
       const servicos=c.servicos.map(sv=>({quando:sv.quando,quem:EU.nome||EU.email||"Giba",tipo:sv.tipo,detalhe:sv.detalhe,componente:sv.componente}));
       const ref=db.collection("ordens").doc("importacao-os-"+await hashImportacao(chaveRefImportacao(c.ref))),refMaq=db.collection("chopeiras").doc(maq.id);
       const dados={numero:numeroOS(),clienteId:maq.clienteId,chopeiraId:maq.id,chopeiraCodigo:maq.codigo,status:c.status,
         problemaRelatado:c.problemaRelatado,fotos:[],thumb:maq.thumb||null,historico,agenda:{recolhaPrevista:"",entregaPrevista:""},
         abertoPor:{uid:EU.uid,nome:EU.nome||"",email:EU.email},naoLidoAdmin:false,naoLidoCliente:false,servicos,
-        refImportacao:c.ref,refImportacaoProva:c.provaRef,abertoEm:carimbo(c.quando),atualizadoEm:carimbo(c.quando)};
+        refImportacao:c.ref,refImportacaoProva:c.provaRef,...(c.dataAtendimento?{dataAtendimento:c.dataAtendimento}:{}),abertoEm:carimbo(c.quando),atualizadoEm:carimbo(c.quando)};
       // Componentes documentados em uma OS histórica permanecem na própria
       // OS; não comprovam quais peças estão instaladas hoje.
       await gravarPasso(c.passo,"ordens",ref,["numero","refImportacao","refImportacaoProva","clienteId","chopeiraId","servicos"],null,dados,()=>db.runTransaction(async tx=>{

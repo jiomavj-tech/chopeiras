@@ -159,10 +159,7 @@ function ligarDemo(){
 function semear(){
   const t = Date.now(), dia = 86400000;
   const iso = n => new Date(t - n*dia).toISOString();
-  const data = n => {
-    const d = new Date(t + n*dia), p = x => String(x).padStart(2,"0");
-    return d.getFullYear() + "-" + p(d.getMonth()+1) + "-" + p(d.getDate());
-  };
+  const data = n => {const d=new Date(hojeAgenda(new Date(t))+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
   return {
     clientes: {
       cli1:{cnpj:"11222333000181", razaoSocial:"Zé Comércio de Bebidas Ltda",

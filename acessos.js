@@ -54,7 +54,7 @@ function cartaoUsuario(u, pendente,local=false){
       '<div class="nm">'+esc(u.nome || "sem nome")+'</div>' +
       '<div class="dt">'+esc(u.email)+'</div>' +
       '<div class="dt">'+(u.ultimoAcesso && u.ultimoAcesso.toDate ?
-        "último acesso: " + u.ultimoAcesso.toDate().toLocaleString("pt-BR") : "")+'</div>' +
+        "último acesso: " + u.ultimoAcesso.toDate().toLocaleString("pt-BR",{timeZone:AGENDA_FUSO}) : "")+'</div>' +
     '</div>' +
     '<div style="text-align:right">' +
       (admin ? '<span class="pill adm">Administrador</span>'

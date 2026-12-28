@@ -17,10 +17,7 @@ const errado = (rot, v) => eq(rot, !!v, false);
 
 /* dia fixo, para os testes de prazo não mudarem de resultado amanhã */
 const HOJE = new Date();
-const dia = n => {
-  const d = new Date(HOJE); d.setDate(d.getDate() + n);
-  return N.dataCivil(d);
-};
+const dia = n => {const d=new Date(N.dataCivil(HOJE)+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 
 /* ── documentos ───────────────────────────────────────────── */
 eq('soDigitos tira tudo que não é número', N.soDigitos('11.222.333/0001-81'), '11222333000181');
@@ -59,11 +56,22 @@ eq('amanhã dá um',             N.diasAte(dia(1)), 1);
 eq('ontem dá menos um',        N.diasAte(dia(-1)), -1);
 eq('data vazia não dá número', N.diasAte(''), null);
 eq('dia civil inválido rejeitado', N.diasAte('2026-02-30'), null);
-eq('data local à noite não vira amanhã UTC', N.diasAte(new Date(2026,11,27,23,45).toISOString(),new Date(2026,11,27,18)), 0);
-eq('prazo conta dia civil local no fim do mês', N.somaDias(new Date(2026,11,31,23,45).toISOString(),1), '2027-01-01');
+eq('data local à noite não vira amanhã UTC', N.diasAte('2026-12-28T02:45:00Z',new Date('2026-12-27T21:00:00Z')), 0);
+eq('prazo conta dia civil local no fim do mês', N.somaDias('2027-01-01T02:45:00Z',1), '2027-01-01');
 eq('data civil sem conversão UTC', N.somaDias('2026-12-31',1), '2027-01-01');
 eq('hoje de SC antes da meia-noite independente do fuso',N.hojeAgenda(new Date('2027-01-01T01:30:00Z')),'2026-12-31');
 eq('hoje de SC depois da meia-noite',N.hojeAgenda(new Date('2027-01-01T03:00:00Z')),'2027-01-01');
+eq('histórico e validade com mesma data SC',N.dataCivil('2027-01-01T02:59:59Z'),'2026-12-31');
+eq('carimbo Firestore SC',N.dataCivil({toDate:()=>new Date('2027-01-01T02:00:00Z')}),'2026-12-31');
+eq('timestamp sem fuso não recebe data deduzida',N.dataCivil('2026-12-31T22:00:00'),'');
+eq('timestamp de dia impossível rejeitado',N.dataCivil('2026-02-30T10:00:00Z'),'');
+eq('24h inválida não vira outro dia',N.dataCivil('2026-12-31T24:00:00Z'),'');
+eq('dia de OS e numeração de emissão SC', [N.diaDaOrdem({abertoEm:'2027-01-01T02:15:00Z'}),N.numeroOS(new Date('2027-01-01T02:15:00Z')).slice(0,9),N.numeroLaudo(new Date('2027-01-01T02:15:00Z')).slice(0,10)],['2026-12-31','OS-261231','LAU-261231']);
+eq('prazo e validade independentes do dispositivo',N.validoAte({orcamento:{enviadoEm:'2027-01-01T02:00:00Z',validadeDias:1}},new Date('2027-01-01T12:30:00Z')),'2027-01-01');
+eq('agenda com timestamp inválido não se torna data exibida',N.dataAgendaCurta('2026-12-31T23:00:00Z'),'data a conferir');
+certo('recado de entrega sem dia não presume compromisso',N.recadoCliente({status:'concluido',agenda:{}}).includes('Vamos combinar'));
+eq('ordenação histórica SC sem horário declarado em dezembro',N.instanteOrdenacaoDiaSC('2026-12-04').toISOString(),'2026-12-04T15:00:00.000Z');
+
 eq('dia 7 entra no roteiro',N.agendaPendenteClassificada({status:'recolha_agendada',agenda:{recolhaPrevista:'2027-01-07'}},'2026-12-31').janela,'proximos');
 eq('dia 8 além da janela',N.agendaPendenteClassificada({status:'concluido',agenda:{entregaPrevista:'2027-01-08'}},'2026-12-31').janela,'alem');
 eq('data inválida não é ausência',N.agendaPendenteClassificada({status:'aberto',agenda:{recolhaPrevista:'2026-02-30'}},'2026-12-31').janela,'dataInvalida');
@@ -365,6 +373,7 @@ eq("PNG sintético correto aceito",ler({equipamentos:[{codigo:'1',fotos:[FOTO],t
    entra uma ordem de serviço inteira — e uma ordem errada vira laudo
    errado na mão do cliente, por isso a peneira aqui é apertada. */
 global.STATUS = N.STATUS;
+for(const nome of ["hojeISO","diaCivilValido","instanteOrdenacaoDiaSC","instanteRegistrado","dataCivil"])global[nome]=N[nome];
 const cham = (c, cods, refs) => IMP.lerListaEquipamentos(
   JSON.stringify({chamados: Array.isArray(c) ? c : [c]}), cods || [], refs || []);
 
@@ -373,6 +382,9 @@ const bom = {ref:'at-01', chopeiraCodigo:'0069', status:'entregue', quando:'2026
   servicos:[{tipo:'Outro', detalhe:'Pressostato destravado.'}]};
 
 eq('chamado bom passa', cham(bom, ['0069']).problemas, []);
+eq('data histórica civil preservada sem horário de serviço', [cham(bom,['0069']).chamados[0].dataAtendimento,cham(bom,['0069']).chamados[0].servicos[0].quando,cham(bom,['0069']).chamados[0].quando],['2026-12-04','2026-12-04','2026-12-04T15:00:00.000Z']);
+certo('data de atendimento ausente não vira data da importação',/informe a data/.test(cham({...bom,quando:''},['0069']).problemas.join(' ')));
+certo('dia histórico impossível bloqueado',/não é uma data/.test(cham({...bom,quando:'2026-02-30'},['0069']).problemas.join(' ')));
 eq('e vem pronto para abrir', cham(bom, ['0069']).chamados[0].acao, 'novo');
 eq('com o serviço junto', cham(bom, ['0069']).chamados[0].servicos.length, 1);
 
@@ -414,7 +426,7 @@ certo('campo desconhecido no chamado é recusado pelo nome',
 /* O chamado pode apontar para uma máquina criada na mesma importação. */
 const juntos = IMP.lerListaEquipamentos(JSON.stringify({
   equipamentos:[{codigo:'NOVA-1', marca:'x'}],
-  chamados:[{ref:'r1', chopeiraCodigo:'NOVA-1', status:'concluido',
+  chamados:[{ref:'r1', chopeiraCodigo:'NOVA-1', status:'concluido',quando:'2026-12-04',
              servicos:[{tipo:'Limpeza', detalhe:'Higienizada.'}]}]}), [], []);
 eq('chamado acha a máquina que entra na mesma importação',
    [juntos.problemas.length, juntos.chamados[0].acao], [0, 'novo']);

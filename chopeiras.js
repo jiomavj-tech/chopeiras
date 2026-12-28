@@ -393,13 +393,13 @@ function blocoFicha(c){
 
   return '<h3>Ficha técnica</h3>' +
     (c.fichaOriginal ? '<div class="esc">Ficha original de ' +
-      esc(dataCurta(String(c.fichaOriginal.quando).slice(0,10))) + '.</div>' : '') +
+      esc(dataCurta(dataCivil(c.fichaOriginal.quando))) + '.</div>' : '') +
     '<div class="esc">Comparação de registros; não comprova substituição ou retirada física.</div>' + linhas + sumiram +
     (EU.admin ? '<div class="btns"><button class="btn" data-id="'+esc(c.id)+'" onclick="editarComponentes(this.dataset.id)">Editar ficha</button></div>' : '') +
     (trocas.length ?
       '<h3>Histórico de componentes</h3>' + trocas.slice().reverse().map(t =>
         '<div class="itemOrc">' +
-          '<div class="esc">' + esc(dataCurta(String(t.quando).slice(0,10))) + ' · ' + esc(t.quem) + '</div>' +
+          '<div class="esc">' + esc(dataCurta(dataCivil(t.quando))) + ' · ' + esc(t.quem) + '</div>' +
           '<b>' + esc(t.tipo) + '</b>' +
           (t.natureza?'<div class="esc">'+esc(t.natureza)+'</div>':'') +
           '<div style="font-size:13px">' + esc(t.antes) + ' → <b>' + esc(t.depois) + '</b></div>' +

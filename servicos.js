@@ -224,7 +224,7 @@ function blocoServicos(o){
       '<div class="itemOrc">' +
         '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">' +
           '<b>' + esc(s.tipo) + '</b>' +
-          '<span class="esc">' + esc(dataCurta(String(s.quando).slice(0,10))) + '</span>' +
+          '<span class="esc">' + esc(dataCurta(dataCivil(s.quando))) + '</span>' +
         '</div>' +
         (s.componente ? '<div style="margin-top:2px">' + esc(s.componente.tipo) + ': <b>' +
           esc(resumoComponente(s.componente)) + '</b></div>' : '') +
@@ -276,15 +276,15 @@ function verOrdem(){
       '<h3>O que o cliente contou</h3>' +
       '<div style="white-space:pre-wrap">' + esc(o.problemaRelatado || "—") + '</div>' +
       (o.abertoPor && o.abertoPor.nome ? '<div class="esc">por ' + esc(o.abertoPor.nome) +
-        ' · ' + esc(quando(o.abertoEm)) + '</div>' : '') +
+        ' · ' + esc(quando(o.dataAtendimento||o.abertoEm)) + '</div>' : '') +
       fotos +
 
       ((o.agenda && (o.agenda.recolhaPrevista || o.agenda.entregaPrevista)) ?
         '<h3>Agenda</h3><div style="display:flex;gap:6px;flex-wrap:wrap">' +
           (o.agenda.recolhaPrevista ? '<span class="pill cold">recolha ' +
-            esc(dataCurta(o.agenda.recolhaPrevista)) + '</span>' : '') +
+            esc(dataAgendaCurta(o.agenda.recolhaPrevista)) + '</span>' : '') +
           (o.agenda.entregaPrevista ? '<span class="pill cold">entrega ' +
-            esc(dataCurta(o.agenda.entregaPrevista)) + '</span>' : '') +
+            esc(dataAgendaCurta(o.agenda.entregaPrevista)) + '</span>' : '') +
         '</div>' : '') +
 
       (recadoCliente(o) ? '<div class="alert blu"><b>' + esc(recadoCliente(o)) + '</b>' +

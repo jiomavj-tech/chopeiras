@@ -209,11 +209,11 @@ ele não passou **não é inventada**: o histórico leva a abertura e o estado a
 atendimento, e diz que veio de registo de campo. Um laudo que afirma uma recolha que não houve é
 pior do que um histórico curto.
 
-A data é a do atendimento, não a da importação, para o chamado cair na semana certa. Como é
+A data obrigatória é a do atendimento, não a da importação, para o chamado cair na semana certa. Informe AAAA-MM-DD (dia de Santa Catarina, sem inventar hora) ou um instante ISO com fuso explícito. Como é
 registo do que já passou, não acende aviso de não lido para ninguém. Peça trocada entra também na
 ficha da máquina, para não ficarem duas listas a dizer coisas diferentes.
 
-Recusa, nomeando o problema: status que não existe, data no futuro, serviço sem dizer o que foi
+Recusa, nomeando o problema: status que não existe, data ausente, inválida ou no futuro, serviço sem dizer o que foi
 feito nem qual peça entrou, chamado apontando para máquina não cadastrada, e `ref` repetida.
 
 **Tabela de preços.** A lista pode trazer `pecas`, que entram no cadastro de peças e serviços —

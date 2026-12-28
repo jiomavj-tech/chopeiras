@@ -395,9 +395,7 @@ function escreverPDF(paginas, imagens, dados){
   objeto(nF1, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   objeto(nF2, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
 
-  const agora = new Date(), dois = v => ("0" + v).slice(-2);
-  const carimbo = "D:" + agora.getFullYear() + dois(agora.getMonth()+1) + dois(agora.getDate()) +
-                  dois(agora.getHours()) + dois(agora.getMinutes()) + dois(agora.getSeconds());
+  const carimbo = "D:" + new Date().toISOString().slice(0,19).replace(/[-:T]/g,"") + "Z";
   objeto(nInfo,
     "<< /Title (" + escPDF(paraWinAnsi(dados.tituloPDF ||
       ("Laudo técnico " + (dados.numeroLaudo || dados.numero)))) + ")" +
@@ -751,7 +749,7 @@ function contextoLaudo(o,c,cho,fotoProvas=[],criterioNovo=false,ordemId=null){
       compressor:[cho.compressorMarca,cho.compressorModelo,cho.compressorHp].filter(Boolean).join(" "),
       gas:cho.compressorGas?"Gás "+cho.compressorGas:""},
     problemaRelatado:String(o.problemaRelatado||""),
-    ficha:{desde:cho.fichaOriginal?dataCurta(String(cho.fichaOriginal.quando).slice(0,10)):"",itens},
+    ficha:{desde:cho.fichaOriginal?dataCurta(dataCivil(cho.fichaOriginal.quando)):"",itens},
     servicos:(Array.isArray(o.servicos)?o.servicos:[]).map(x=>{
       if(!criterioNovo)return {quando:dataCurta(String(x.quando).slice(0,10)),tipo:String(x.tipo||""),detalhe:String(x.detalhe||""),peca:x.componente?String(x.componente.tipo||"")+": "+resumoComponente(x.componente):""};
       const confirmado=trocaDeclaradaRelatorio(x),dia=dataCivil(x?.quando);
@@ -1124,8 +1122,7 @@ function montarRelatorio(dados){
 }
 
 function diaRelatorioOrdem(o){
-  const v=o?.abertoEm;
-  try{return dataCivil(v&&typeof v.toDate==="function"?v.toDate():v);}catch(_){return "";}
+  return o?diaDaOrdem(o):"";
 }
 function formatoDataRelatorio(dia){return dia?dia.slice(8,10)+"/"+dia.slice(5,7)+"/"+dia.slice(0,4):"Data não informada";}
 function trocaDeclaradaRelatorio(s){
@@ -1189,7 +1186,7 @@ function dadosRelatorioHistorico(cho,ordens,cliente,estadoCarga){
     componentesSemConfirmacao?componentesSemConfirmacao+" registro(s) de componente sem confirmação estruturada":""
   ].filter(Boolean).join(" · "):"Sem chamados disponíveis";
   return {chopeiraCodigo:cho.codigo||"sem número",equipamento:[cho.marca,cho.modelo].filter(Boolean).join(" "),cliente,
-    dataEmissao:new Date().toLocaleDateString("pt-BR"),tecnico:EU.nome||"Giba Soluções",numero:"REL-"+(cho.codigo||""),
+    dataEmissao:formatoDataRelatorio(hojeISO()),tecnico:EU.nome||"Giba Soluções",numero:"REL-"+(cho.codigo||""),
     tituloPDF:"Relatório de manutenção · chopeira "+(cho.codigo||""),resumo,visitas,trocasTotal,componentesSemConfirmacao,
     origemDados:estadoCarga==="servidor"?"Consulta aos dados do servidor.":estadoCarga==="carregado"?"Consulta aos dados disponíveis.":"Consulta aos dados disponíveis no aparelho; atualização do servidor não confirmada."};
 }
@@ -1449,12 +1446,12 @@ async function baixarOrcAvulso(modo="baixar"){
     const paginas=montarAvulso({
       titulo:"Orçamento",subtitulo:d.titulo,cliente:d,itens:conferido.itens,total:conferido.total,
       validadeDias:conferido.validadeDias,prazoDias:conferido.prazoDias,
-      observacoes:d.observacoes,dataEmissao:new Date().toLocaleDateString("pt-BR"),
+      observacoes:d.observacoes,dataEmissao:formatoDataRelatorio(hojeISO()),
       tecnico:EU.nome||"Giba Soluções"
     });
     await baixarPDF(paginas,{
       tituloPDF:"Orçamento — "+d.nome,tecnico:EU.nome||"Giba Soluções",
-      dataEmissao:new Date().toLocaleDateString("pt-BR")
+      dataEmissao:formatoDataRelatorio(hojeISO())
     },"orcamento-"+limparNome(d.nome)+".pdf",modo,vigente);
   }catch(e){if(vigente())toast("Não deu para gerar: "+(e.message||e),"err");}
 }
@@ -1565,13 +1562,13 @@ async function baixarVisita(modo="baixar"){
       dataVisita: formatoDataRelatorio(dia),
       observacoes: d.observacoes,
       assinaturas: true,
-      dataEmissao: new Date().toLocaleDateString("pt-BR"),
+      dataEmissao: formatoDataRelatorio(hojeISO()),
       tecnico: EU.nome || "Giba Soluções"
     });
     await baixarPDF(paginas, {
       tituloPDF: "Relatório de visita — " + d.nome,
       tecnico: EU.nome || "Giba Soluções",
-      dataEmissao: new Date().toLocaleDateString("pt-BR")
+      dataEmissao: formatoDataRelatorio(hojeISO())
     }, "visita-" + limparNome(d.nome) + ".pdf",modo,vigente);
   }catch(e){if(vigente())toast("Não deu para gerar: "+(e.message||e),"err");}
 }
