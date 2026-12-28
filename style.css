@@ -132,3 +132,6 @@ ol.passos li{margin-bottom:7px}
 #faixaCarga{padding:9px 14px;text-align:center;font-size:13px;line-height:1.4;color:var(--warn);background:#E0B34122}
 #faixaCarga.falha{color:var(--danger);background:#E0655522}
 #faixaCarga[hidden]{display:none}
+
+.chamadosFiltros{margin:0 0 10px;gap:6px}
+.chamadosFiltros .btn{min-height:40px}

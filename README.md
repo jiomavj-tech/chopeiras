@@ -119,6 +119,13 @@ igual. No telemóvel o teclado fechava e entrava só a primeira letra. Agora tro
 lista: a caixa fica de pé, com o cursor onde estava. Vale para peças, chopeiras e clientes —
 as três tinham o mesmo defeito.
 
+**Busca de histórico e equipamentos (v24).** Chamados distingue abertos, encerrados e todos,
+com contagens e busca por etiqueta, status e problema; o administrador também busca cliente e OS.
+Em Chopeiras é possível combinar marca/modelo/local/componente e série atual sem converter
+série em patrimônio: a etiqueta cadastrada e a série do componente aparecem separadas.
+A busca não cria nem muda vínculo, e no lado do cliente fica restrita à empresa ligada à conta.
+Os filtros são reiniciados quando muda a identidade/conta.
+
 **Importar uma lista de equipamentos.** Em Chopeiras, botão **Importar lista** (só o
 administrador). Serve para quando chega um cliente com vinte máquinas de uma vez: em vez de vinte
 telas de cadastro, entra a lista pronta, em JSON, colada ou escolhida como arquivo do aparelho.

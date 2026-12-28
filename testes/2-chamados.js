@@ -68,6 +68,11 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
   abas.join('|') === 'Chamados|Chopeiras|Empresa'
     ? ok('cliente abre na aba Chamados') : falha('abas: ' + abas.join('|'));
 
+  (await pg.evaluate(()=>{
+    ORDENS.push({id:'fora-teste',clienteId:'outro',chopeiraCodigo:'FORA-DA-CONTA',status:'aberto'});
+    const visiveis=ordensDaConta().some(o=>o.id==='fora-teste');
+    ORDENS=ORDENS.filter(o=>o.id!=='fora-teste');return !visiveis;
+  })) ? ok('busca de cliente fica restrita à própria empresa') : falha('ordem externa visível');
   // ── 2. abrir chamado numa chopeira que existe
   await pg.click('button:has-text("Preciso de manutenção")');
   await pg.fill('#ch_busca', 'CH-014');
@@ -229,8 +234,24 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
 
   await pg.click('button:has-text("Ver encerrados")');
   await pg.waitForTimeout(300);
-  const todos = await pg.$$eval('.reg', r => r.length);
-  todos === 2 ? ok('encerrados continuam achaveis') : falha('encerrados: ' + todos);
+  const fechados = await pg.$$eval('#listaChamados .reg', r => r.length);
+  (fechados===1 && (await pg.textContent('#listaChamados')).includes('Entregue'))
+    ? ok('encerrados exibe somente histórico fechado') : falha('encerrados: ' + fechados);
+  await pg.click('button:has-text("Ver todos")');
+  const todos = await pg.$$eval('#listaChamados .reg', r => r.length);
+  todos===2 ? ok('todos preserva a visão completa') : falha('todos: ' + todos);
+  await pg.setViewportSize({width:390,height:844});
+  await pg.fill('#buscaChamados','chope esta quente');
+  ((await pg.locator('#listaChamados .reg').count())===1 &&
+   (await pg.textContent('#listaChamados')).includes('CH-014') &&
+   (await pg.locator('#buscaChamados').evaluate(e=>document.activeElement===e)))
+    ? ok('busca por problema ignora acento e mantém foco em 390px') : falha('busca histórica');
+  await pg.fill('#buscaChamados','não encontrado');
+  ((await pg.locator('#listaChamados .reg').count())===0 && (await pg.textContent('#listaChamados')).includes('Nenhum chamado encontrado'))
+    ? ok('busca sem resultado tem recado específico') : falha('busca vazia');
+  await pg.fill('#buscaChamados','');
+  (await pg.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+    ? ok('Chamados sem rolagem horizontal em 390px') : falha('overflow Chamados');
 
   await b.close();
   console.log(passos.join('\n'));

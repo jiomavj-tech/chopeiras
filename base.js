@@ -97,8 +97,14 @@ let CARGA={chave:null,estado:"inicial",temDados:false};
 let CARGA_SEQ=0;
 const chaveCarga = () => JSON.stringify([EU.uid,!!EU.admin,EU.clienteId || null]);
 
+function limparFiltrosIdentidade(){
+  window.__buscaChamados="";
+  window.__filtroChamados="abertos";
+  window.__buscaCho="";window.__buscaCli="";window.__buscaPec="";
+  if(typeof limparFiltrosSemana==="function") limparFiltrosSemana();
+}
 function limparCarga(){
-  CARGA_SEQ++;
+  CARGA_SEQ++;limparFiltrosIdentidade();
   CARGA={chave:null,estado:"inicial",temDados:false};
   CLIENTES=[];CHOPEIRAS=[];USUARIOS=[];ORDENS=[];PECAS=[];editando=null;
   for(const id of ["tela","nav","sino","quemSou"]){const e=$(id);if(e)e.replaceChildren();}
@@ -167,7 +173,7 @@ async function recarregar(){
   const chave=chaveCarga();
   if(CARGA.chave!==chave){
     // Também cobre mudança de papel em demonstração, sem recarregar a página.
-    CARGA_SEQ++;
+    CARGA_SEQ++;limparFiltrosIdentidade();
     CLIENTES=[];CHOPEIRAS=[];USUARIOS=[];ORDENS=[];PECAS=[];
     CARGA={chave,estado:"inicial",temDados:false};
   }
