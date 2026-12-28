@@ -446,7 +446,8 @@ function verChopeira(){
       '<div class="btns">' +
         (ordensDaChopeira(c.id).length
           ? '<button class="btn pri" onclick="baixarRelatorio(\'' + esc(c.id) +
-            '\')">Relatório de manutenção</button>' : '') +
+            '\')">Relatório de manutenção (baixar)</button>'+
+            '<button class="btn" onclick="baixarRelatorio(\''+esc(c.id)+'\',\'compartilhar\')">Compartilhar relatório</button>' : '') +
         '<button class="btn" onclick="irPara(\'chopeiras\')">Voltar</button>' +
       '</div>' +
     '</div>';
