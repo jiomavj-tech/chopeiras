@@ -111,7 +111,7 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
      percebe que o arquivo deixou de ser copiado até um técnico
      procurar um código na frente do cliente e não achar nada. */
   await pg.click('#btImportar');
-  await pg.waitForFunction(() => Object.keys(window.__LOJA.pecas).length > 300,
+  await pg.waitForFunction(() => Object.keys(window.__LOJA.pecas).length >= 399 && document.querySelector('#toast').textContent.includes('peças confirmadas'),
     null, { timeout: 30000 });
   const nPecas = await pg.evaluate(() => Object.keys(window.__LOJA.pecas).length);
   const catalogo = await pg.evaluate(() => Object.values(window.__LOJA.pecas));
@@ -121,8 +121,8 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
     : falha('trouxe ' + nPecas + ' peças, ' + eletricas.length + ' elétricas');
 
   catalogo.filter(p => p.aplicacao === 'Material elétrico' || p.aplicacao === 'Compressor')
-          .every(p => p.precoVenda === 0)
-    ? ok('catálogo chega com preço zerado — o valor é dele, não do fornecedor')
+          .every(p => p.precoVenda === null && p.precoDefinido === false)
+    ? ok('catálogo chega sem preço definido — o valor é dele, não do fornecedor')
     : falha('veio peça com preço de fábrica');
 
   /* O que o técnico tem na mão é o modelo escrito no compressor, não o
@@ -155,7 +155,7 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
   await pg.waitForTimeout(800);
   const depoisDeRepetir = await pg.evaluate(() => Object.keys(window.__LOJA.pecas).length);
   t = await pg.textContent('#toast');
-  (depoisDeRepetir === nPecas && t.includes("já estão"))
+  (depoisDeRepetir === nPecas && t.includes("já cadastrados"))
     ? ok('trazer duas vezes não duplica nada')
     : falha('segunda importação: ' + depoisDeRepetir + ' peças, aviso ' + t);
 

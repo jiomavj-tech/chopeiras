@@ -345,7 +345,7 @@ function candidatosPeca(p,cadastro){
 function assinaturaPrecos(pecas,cadastro){
   const itens=cadastro.filter(x=>pecas.some(p=>candidatosPeca(p,[x]).length));
   return JSON.stringify(itens.sort((a,b)=>String(a.id).localeCompare(String(b.id)))
-    .map(p=>[p.id,p.codigo,p.descricao,p.unidade,p.precoVenda,p.observacoes]));
+    .map(p=>[p.id,p.codigo,p.descricao,p.unidade,p.precoVenda,p.precoDefinido,p.observacoes]));
 }
 function lerPecas(brutas, problemas, cadastro=undefined){
   if(!brutas.length) return [];
@@ -395,7 +395,7 @@ function lerPecas(brutas, problemas, cadastro=undefined){
         problemas.push(onde+' ("'+descricao+'"): unidade divergente. Confira antes de alterar o preço.');
         return null;
       }
-      if(!precoValidoImportacao(atual.precoVenda)){
+      if(!precoValidoImportacao(atual.precoVenda)&&!(atual.precoVenda===null&&atual.precoDefinido===false)){
         problemas.push(onde+' ("'+descricao+'"): preço anterior inválido ou não informado. Confira o cadastro manualmente; ele não será tratado como zero.');
         return null;
       }
@@ -404,7 +404,7 @@ function lerPecas(brutas, problemas, cadastro=undefined){
       aplicacao:String(bruto.aplicacao||"").trim(),observacoes:String(bruto.observacoes||"").trim()};
     limpo.id=atual?atual.id:null;
     limpo.precoAntigo=atual?atual.precoVenda:null;
-    limpo.acao=!atual?"nova":limpo.precoAntigo!==preco?"preco":"jatem";
+    limpo.acao=!atual?"nova":limpo.precoAntigo!==preco||preco===0&&atual.precoDefinido!==true?"preco":"jatem";
     return limpo;
   }).filter(Boolean);
 }
@@ -671,7 +671,7 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
         pecasPreco.map(p => '<div class="reg"><div class="top"><div style="min-width:0">' +
           '<div class="nm">' + esc(p.descricao) + '</div></div>' +
           '<div class="dt" style="text-align:right;flex:0 0 auto">' +
-            'Anterior: ' + esc(reais(p.precoAntigo)) + '<br>Novo: <b>' + esc(reais(p.precoVenda)) + '</b></div>' +
+            'Anterior: ' + esc(p.precoAntigo===null?'Não definido':reais(p.precoAntigo)) + '<br>Novo: <b>' + esc(reais(p.precoVenda)) + '</b></div>' +
         '</div></div>').join("") + '</div>'
       : '') +
     (pecasNovas.length
@@ -989,7 +989,7 @@ function prepararFotosImportacao(fotos,clienteId){
 }
 async function gravarLista(){
   const d = editando.dados;
-  if(lerEnvioFicha()?.colecao==="pecas" || lerEnvioFicha()?.inacessivel) return toast("Confira a edição anterior do catálogo antes de importar.","err");
+  if(lerEnvioFicha()?.colecao==="pecas" || lerEnvioFicha()?.inacessivel || lerCatalogo()?.pendente || catalogoImportando) return toast("Confira a edição anterior do catálogo antes de importar.","err");
   if(d.gravando || d.validando) return;
   if(!navigator.onLine && !window.__demoLoja) return toast("Sem internet. Confira a lista quando a conexão voltar.","err");
   if(!cadastroAptoImportacao()) return avisoCargaImportacao();
@@ -1143,21 +1143,21 @@ async function gravarLista(){
     for(const p of pecasNovas){
       await conferirPrecosNoServidor([p],assinaturaPrecos([p],catalogoConfirmado));
       const ref=db.collection("pecas").doc();
-      const dados={codigo:p.codigo,descricao:p.descricao,unidade:p.unidade,precoVenda:p.precoVenda,
+      const dados={codigo:p.codigo,descricao:p.descricao,unidade:p.unidade,precoVenda:p.precoVenda,precoDefinido:true,
         aplicacao:p.aplicacao,observacoes:p.observacoes,criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
-      await gravarPasso(p.passo,"pecas",ref,["codigo","descricao","unidade","precoVenda"],null,dados,()=>loteCriacao([[ref,dados]]));
+      await gravarPasso(p.passo,"pecas",ref,["codigo","descricao","unidade","precoVenda","precoDefinido"],null,dados,()=>loteCriacao([[ref,dados]]));
       pecasFeitas++;
     }
     for(const p of pecasPreco){
       await conferirPrecosNoServidor([p],assinaturaPrecos([p],catalogoConfirmado));
       const ref=db.collection("pecas").doc(p.id),atual=catalogoConfirmado.find(x=>x.id===p.id);
-      const campos=["codigo","descricao","unidade","precoVenda","observacoes"];
+      const campos=["codigo","descricao","unidade","precoVenda","precoDefinido","observacoes"];
       const antes=await provaImportacao(atual,campos);
-      await gravarPasso(p.passo,"pecas",ref,campos,atual,{...atual,precoVenda:p.precoVenda},()=>db.runTransaction(async tx=>{
+      await gravarPasso(p.passo,"pecas",ref,campos,atual,{...atual,precoVenda:p.precoVenda,precoDefinido:true},()=>db.runTransaction(async tx=>{
         const snap=await tx.get(ref);conferirVigencia();
         if(!snap.exists || await provaImportacao(snap.data(),campos)!==antes)
           throw erroConferencia("O preço ou identificação mudou. Confira novamente.");
-        conferirVigencia();tx.update(ref,{precoVenda:p.precoVenda});
+        conferirVigencia();tx.update(ref,{precoVenda:p.precoVenda,precoDefinido:true});
       },true));
       pecasFeitas++;
     }

@@ -48,7 +48,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
     await pg.locator('#btImportarEq').click();
     await pg.waitForFunction(()=>__LOJA.pecas.p1.precoVenda===0);
     const salvo=await pg.evaluate(()=>__LOJA.pecas.p1);
-    assert.deepEqual(salvo,{descricao:'Peça Á fictícia',codigo:'007',unidade:'un',precoVenda:0,observacoes:'Manter original'});
+    assert.deepEqual(salvo,{descricao:'Peça Á fictícia',codigo:'007',unidade:'un',precoVenda:0,precoDefinido:true,observacoes:'Manter original'});
     assert.equal(await pg.evaluate(()=>Object.keys(__LOJA.pecas).length),4);
     console.log('Preços: duplicidade, semelhança, código, precisão, zero, prévia antiga/servidor e preservação aprovados.');
   }finally{await b.close();}
