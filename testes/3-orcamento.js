@@ -111,7 +111,7 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
      percebe que o arquivo deixou de ser copiado até um técnico
      procurar um código na frente do cliente e não achar nada. */
   await pg.click('#btImportar');
-  await pg.waitForFunction(() => Object.keys(window.__LOJA.pecas).length > 300,
+  await pg.waitForFunction(() => Object.keys(window.__LOJA.pecas).length >= 399 && document.querySelector('#toast').textContent.includes('peças confirmadas'),
     null, { timeout: 30000 });
   const nPecas = await pg.evaluate(() => Object.keys(window.__LOJA.pecas).length);
   const catalogo = await pg.evaluate(() => Object.values(window.__LOJA.pecas));
