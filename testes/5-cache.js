@@ -80,6 +80,15 @@ const server=http.createServer((req,res)=>{
   assert.equal(await pg.evaluate(()=>fetch('./index.html?verificar='+Date.now(),{cache:'no-store'}).then(r=>r.status)),503);
   assert.equal(await pg.evaluate(()=>fetch('./index.html').then(r=>r.status)),200);
   htmlFalhou=false;
+  // Simula purge cruzado da cache ativa. A navegação precisa reconstruir
+  // o conjunto COMPLETO, não apenas arquivos requisitados nesta tela.
+  await pg.evaluate(k=>caches.delete(k),cacheNovo);
+  await pg.reload();await pg.waitForSelector('#nav button');
+  const reparados=await pg.evaluate(async ({k,base})=>{
+    const c=await caches.open(k),keys=await c.keys();return keys.map(r=>r.url.slice(base.length)).sort();
+  },{k:cacheNovo,base:base+'/chopeiras/'});
+  assert.deepEqual(reparados,Object.keys(m.assets).sort(),'purge seguido de reparo deve recompor toda a release, incluindo catálogo e licença não solicitados');
+  assert((await pg.evaluate(()=>caches.keys())).includes('outro-app-v1'),'purge/reparo do app não toca cache irmã');
   semRede=true;await ctx.setOffline(true);
   await pg.reload({waitUntil:'domcontentloaded'});await pg.waitForSelector('#nav button');
   assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+(n+1));
