@@ -388,7 +388,7 @@ function editorOrcamento(){
           '<input inputmode="decimal" value="' + esc(i.qtd) + '" ' +
           'oninput="mudarItem(' + idx + ',\'qtd\',this.value)"></div>' +
         '<div><label style="margin:0 0 4px">Valor unitário</label>' +
-          '<input inputmode="decimal" value="' + esc(i.valorUnit==null?"":String(i.valorUnit).replace(".", ",")) + '" ' +
+          '<input inputmode="decimal" value="' + esc(i.valorUnit==null?"":typeof i.valorUnit==="number"?String(i.valorUnit).replace(".", ","):i.valorUnit) + '" ' +
           'oninput="mudarItem(' + idx + ',\'valorUnit\',this.value)"></div>' +
         '<div style="flex:0 0 auto"><button class="btn dg sm" onclick="tirarItem(' + idx + ')">×</button></div>' +
       '</div>' +
@@ -434,7 +434,7 @@ function editorOrcamento(){
           'oninput="editando.orc.prazoDias=this.value"></div>' +
     '</div>' +
     '<div class="esc">O prazo é o que o cliente mais pergunta depois do preço. ' +
-      'Conta a partir da aprovação.</div>' +
+      'Conta a partir da aprovação. Confirme valor zero digitando 0; preço de cadastro não confirmado fica em branco.</div>' +
     '<div class="btns">' +
       '<button class="btn pri" id="btEnviarOrc" onclick="salvarOrcamento(true)">Salvar e enviar ao cliente</button>' +
       '<button class="btn" onclick="salvarOrcamento(false)">Só salvar</button>' +

@@ -28,6 +28,8 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   const item=pg.locator('.itemOrc').first().locator('input');
   assert.equal(await item.nth(2).inputValue(),'');
   await pg.locator('#btEnviarOrc').click();assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.orcamento),undefined);
+  await item.nth(2).fill('1.234,56');await pg.evaluate(()=>verOrdem());
+  assert.equal(await item.nth(2).inputValue(),'1.234,56');
   await item.nth(1).fill('-1');await item.nth(2).fill('0');
   assert((await pg.locator('#somaViva').innerText()).includes('Conferir'));
   await pg.locator('#btEnviarOrc').click();assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.orcamento),undefined);
