@@ -163,7 +163,7 @@ function novoCliente(){
 function editarCliente(id){
   const c = CLIENTES.find(x=>x.id === id);
   if(!c) return;
-  editando = {tipo:"cliente", id:id, dados:JSON.parse(JSON.stringify(c))};
+  editando = {tipo:"cliente", id:id, original:JSON.parse(JSON.stringify(c)), dados:JSON.parse(JSON.stringify(c))};
   telaClientes();
 }
 
@@ -302,6 +302,7 @@ async function cadastrosConviteServidor(){
     db.collection("clientes").get({source:"server"}),
     db.collection("usuarios").get({source:"server"})
   ]);
+  if([cs,us].some(s=>s.metadata&&(s.metadata.fromCache||s.metadata.hasPendingWrites)))throw new Error("Cadastros não confirmados no servidor.");
   return {clientes:cs.docs.map(d=>({...d.data(),id:d.id})),usuarios:us.docs.map(d=>({...d.data(),uid:d.id}))};
 }
 function liberarEmail(){
@@ -335,7 +336,7 @@ function removerEmail(i){
 
 async function salvarCliente(){
   if(!EU.admin||editando?.tipo!=="cliente"||editando.gravando||conferindoEnvioFicha)return;
-  if(lerEnvioFicha()?.colecao==="clientes"||lerEnvioFicha()?.inacessivel)return toast("Confira a alteração anterior do cadastro.","err");
+  if(lerEnvioFicha())return toast("Confira a alteração anterior antes de salvar.","err");
   const ehPessoaFisica = document.querySelector('input[name="tipo"]:checked').value === "fisica";
 
   const dados = {
@@ -346,7 +347,7 @@ async function salvarCliente(){
     contato: $("f_contato").value.trim(),
     telefone: $("f_telefone").value.trim(),
     whatsapp: $("f_whats").value.trim(),
-    emailsAutorizados: (editando.dados.emailsAutorizados || []).map(e => e.toLowerCase()),
+    emailsAutorizados: [...new Set((editando.dados.emailsAutorizados || []).map(emailConvite))],
     observacoes: $("f_obs").value.trim()
   };
 
@@ -388,55 +389,57 @@ async function salvarCliente(){
     }
   }
 
-  const formulario=editando, chave=chaveCarga(), botao=$("btSalvar");
-  if(!EU.admin || !navigator.onLine) return toast("Conecte-se como administrador para conferir os convites antes de salvar.","err");
-  botao.disabled = true;
+  const formulario=editando,conta=chaveCarga(),chave=chaveEnvioFicha(),banco=db;
+  const vigente=()=>EU.admin&&chaveCarga()===conta&&editando===formulario;
+  if(!navigator.onLine&&!window.__demoLoja)return toast("Conecte-se como administrador para conferir o cadastro antes de salvar.","err");
+  formulario.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")].map(el=>({el,disabled:el.disabled}));controles.forEach(x=>x.el.disabled=true);
+  let recibo=null;
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
   try{
     const {clientes,usuarios}=await cadastrosConviteServidor();
-    if(!EU.admin||chave!==chaveCarga()||editando!==formulario) return;
-    const atual=clientes.find(c=>c.id===formulario.id);
-    const antigos=(atual?.emailsAutorizados||[]).map(emailConvite);
-    const emails=[...new Set([...antigos,...dados.emailsAutorizados])];
-    if(dados.emailsAutorizados.some(e=>!emailConviteValido(e))) throw new Error("E-mail inválido ou reservado ao administrador.");
-    if(emails.some(e=>conflitoConvite(e,formulario.id,clientes,usuarios,null)))
-      throw new Error("E-mail vinculado a outra empresa. Confira em Acessos antes de salvar.");
-    const orig=(formulario.id?(CLIENTES.find(c=>c.id===formulario.id)||{}).emailsAutorizados||[]:[]).map(emailConvite);
-    if(formulario.id&&(!atual||JSON.stringify(orig.slice().sort())!==JSON.stringify(antigos.slice().sort())))
-      throw new Error("A lista de e-mails mudou no servidor. Atualize o cadastro antes de salvar.");
-    let id = formulario.id;
-
-    if(id){
-      await db.collection("clientes").doc(id).update(dados);
-    } else {
-      dados.criadoEm = firebase.firestore.FieldValue.serverTimestamp();
-      const ref = await db.collection("clientes").add(dados);
-      id = ref.id;
-    }
-
-    /* Só alterar os convites explicitamente incluídos ou removidos.
-       As regras atuais não permitem ao administrador ler o titular do
-       convite; a conferência de cadastros reduz colisões visíveis, não
-       prova titularidade de um convite legado. */
-    const anteriores = editando.id
-      ? ((CLIENTES.find(c=>c.id === editando.id) || {}).emailsAutorizados || [])
-          .map(e => String(e).toLowerCase())
-      : [];
-    const saíram = anteriores.filter(e => !dados.emailsAutorizados.includes(e));
-
-    await Promise.all([].concat(
-      dados.emailsAutorizados.filter(e=>!anteriores.includes(e)).map(e => db.collection("convites").doc(e).set({
-        clienteId: id, criadoEm: firebase.firestore.FieldValue.serverTimestamp()
-      })),
-      saíram.map(e => db.collection("convites").doc(e).delete())
-    ));
-
+    if(!vigente())return;
+    const atual=formulario.id?clientes.find(c=>c.id===formulario.id):null;
+    const campos=Object.keys(dados).sort();
+    const conferencia=[...new Set([...campos,"cpf","cnpj","razaoSocial","nome","arquivadaAdmin"])];
+    if(formulario.id&&(!atual||!formulario.original||await provaImportacao(atual,conferencia)!==await provaImportacao(formulario.original,conferencia)))
+      throw erro("O cadastro mudou desde que foi aberto. Atualize e confira antes de salvar.");
+    if(clientes.some(c=>c.id!==formulario.id&&((dados.cpf&&soDigitos(c.cpf)===dados.cpf)||(dados.cnpj&&soDigitos(c.cnpj)===dados.cnpj))))
+      throw erro("Documento já cadastrado em outra empresa.");
+    const antigos=[...new Set((atual?.emailsAutorizados||[]).map(emailConvite))];
+    const novos=dados.emailsAutorizados.filter(e=>!antigos.includes(e)),retirados=antigos.filter(e=>!dados.emailsAutorizados.includes(e));
+    if(novos.some(e=>!emailConviteValido(e)))throw erro("E-mail inválido ou reservado ao administrador.");
+    if(retirados.some(e=>!emailConviteValido(e)))throw erro("E-mail legado inválido ou reservado; confira antes de retirar.");
+    if([...novos,...retirados].some(e=>conflitoConvite(e,formulario.id,clientes,usuarios,null)))
+      throw erro("E-mail vinculado a outra empresa. Confira em Acessos antes de salvar.");
+    if(novos.length+retirados.length>400)throw erro("Há muitas alterações de convites. Faça mudanças menores.");
+    // Não regravar convites existentes nem tentar reparar registros legados
+    // invisíveis às regras atuais. A verificação de clientes/usuários não
+    // comprova a titularidade de um convite que o admin não pode ler.
+    if((novos.length||retirados.length)&&!confirm("Confirmar a alteração de "+novos.length+" inclusão(ões) e "+retirados.length+" retirada(s) na lista de convites? Contas já ativas não são bloqueadas. A conferência de cadastros não prova titularidade de convites antigos."))return;
+    const ref=banco.collection("clientes").doc(formulario.id||undefined);
+    const antes=await provaImportacao(atual,campos),depois=await provaImportacao({...atual,...dados},campos),base=await provaImportacao(atual,conferencia);
+    if(!vigente())return;
+    if(antes===depois&&!novos.length&&!retirados.length){toast("Nenhuma alteração no cadastro.","ok");return;}
+    recibo={colecao:"clientes",id:ref.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar o recibo. Nenhuma gravação iniciada.");}
+    await banco.runTransaction(async tx=>{
+      const snap=await tx.get(ref);
+      if(!vigente()||await provaImportacao(snap.exists?snap.data():null,conferencia)!==base)throw erro("O cadastro mudou durante o envio. Atualize e confira.");
+      if(!vigente())throw erro("A conta ou cadastro mudou durante o envio.");
+      if(snap.exists)tx.update(ref,dados);
+      else tx.set(ref,{...dados,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
+      novos.forEach(email=>tx.set(banco.collection("convites").doc(email),{clienteId:ref.id,criadoEm:firebase.firestore.FieldValue.serverTimestamp()}));
+      retirados.forEach(email=>tx.delete(banco.collection("convites").doc(email)));
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
     await recarregar();
-    irPara("clientes");
-    toast("Cadastro enviado. Confira a confirmação do servidor na faixa de sincronização.", "ok");
-  }catch(e){
-    toast("Não deu para salvar: " + (e.message || e), "err");
-    const b = $("btSalvar"); if(b) b.disabled = false;
-  }
+    if(vigente()){irPara("clientes");toast("Cadastro e alteração de convites confirmados pelo servidor.","ok");}
+  }catch(err){
+    if(recibo&&["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))retirarEnvioFicha(chave,recibo.id);
+    if(vigente()){toast((lerEnvioFicha(chave)?"Gravação sem confirmação. Confira o recibo antes de repetir. ":"Não deu para salvar: ")+(err.message||err),"err");if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();}
+  }finally{formulario.gravando=false;if(vigente())controles.forEach(x=>x.el.disabled=x.disabled);}
 }
 
 /* Arquivo exclusivamente administrativo, sem revogar credenciais,

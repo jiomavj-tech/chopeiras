@@ -78,6 +78,7 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
     ns.map(n => n.textContent).filter(t => t.includes('@')).length);
   naLista >= 2 ? ok('dois e-mails liberados na lista')
                : falha('e-mails na lista: ' + naLista);
+  pg.once('dialog',d=>d.accept());
   await pg.click('#btSalvar');
   await pg.waitForSelector('.reg .nm', { timeout: 5000 });
 
