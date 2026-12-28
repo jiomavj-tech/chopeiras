@@ -84,6 +84,11 @@ errado('orçamento já respondido não vence', N.orcamentoVencido(jaRespondeu));
 /* ── fluxo de status ──────────────────────────────────────── */
 eq('status devolve o rótulo', N.status('orcamento_enviado').rot, 'Aguardando aprovação');
 eq('status desconhecido não quebra', typeof N.status('nao_existe'), 'object');
+eq('status desconhecido tem rótulo neutro',N.status('nao_existe').rot,'Situação a conferir');
+certo('desconhecido nem aberto nem encerrado',N.situacaoAConferir({status:'legado'})&&!N.ehAberto({status:'legado'})&&!N.ehEncerrado({status:'legado'}));
+certo('status ausente a conferir',N.situacaoAConferir({}));
+certo('somente entregue e cancelado encerrados',N.ehEncerrado({status:'entregue'})&&N.ehEncerrado({status:'cancelado'})&&!N.ehEncerrado({status:'concluido'}));
+eq('status especial não propõe movimento',N.proximoStatusSugerido('__proto__'),null);
 eq('depois de aberto vem recolha', N.proximoStatusSugerido('aberto'), 'recolha_agendada');
 eq('depois de concluído vem entrega', N.proximoStatusSugerido('concluido'), 'entrega_agendada');
 certo('chamado aberto conta como aberto', N.ehAberto({status:'em_teste'}));

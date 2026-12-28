@@ -85,7 +85,7 @@ function telaChamados(){
 
   const filtro=window.__filtroChamados || "abertos";
   const todas=ordensDaConta();
-  const abertos=todas.filter(ehAberto).length, fechados=todas.length-abertos;
+  const abertos=todas.filter(ehAberto).length,fechados=todas.filter(ehEncerrado).length,conferir=todas.filter(situacaoAConferir).length;
   const botao=(valor,rot)=>'<button class="btn sm'+(filtro===valor?' pri':'')+'" aria-pressed="'+(filtro===valor)+'" onclick="modoChamados(\''+valor+'\')">'+esc(rot)+'</button>';
   $("tela").innerHTML =
     (EU.admin?'<div id="reciboFicha">'+avisoEnvioFicha()+'</div>':'') +
@@ -98,6 +98,7 @@ function telaChamados(){
     '</div><div class="btns chamadosFiltros">' +
       botao("abertos","Ver abertos ("+abertos+")") +
       botao("encerrados","Ver encerrados ("+fechados+")") +
+      botao("conferir","Situação a conferir ("+conferir+")") +
       botao("todos","Ver todos ("+todas.length+")") +
     '</div><label for="buscaChamados">Buscar chamados</label>' +
     '<div class="busca"><input id="buscaChamados" type="search" value="'+esc(window.__buscaChamados||"")+'" placeholder="'+
@@ -113,22 +114,22 @@ function verNovidadesChamados(){
 }
 function maquinaDoHistorico(o){return CHOPEIRAS.find(c=>c.id===o.chopeiraId && c.clienteId===o.clienteId) || null;}
 function modoChamados(v){
-  if(!["abertos","encerrados","todos"].includes(v)) return;
+  if(!["abertos","encerrados","conferir","todos"].includes(v)) return;
   window.__filtroChamados=v;telaChamados();
 }
 function filtrarChamados(v){window.__buscaChamados=v;trocarLista("listaChamados",corpoChamados());}
 function corpoChamados(){
   const filtro=window.__filtroChamados || "abertos",busca=window.__buscaChamados || "";
-  const todas=ordensDaConta(),grupo=todas.filter(o=>filtro==="todos" || (filtro==="abertos" ? ehAberto(o) : !ehAberto(o)));
+  const todas=ordensDaConta(),grupo=todas.filter(o=>filtro==="todos" || (filtro==="abertos"?ehAberto(o):filtro==="encerrados"?ehEncerrado(o):situacaoAConferir(o)));
   const lista=grupo.filter(o=>{
     const c=maquinaDoHistorico(o);
-    return combinaBusca(busca,[o.chopeiraCodigo,status(o.status).rot,o.problemaRelatado,
+    return combinaBusca(busca,[o.chopeiraCodigo,status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",o.problemaRelatado,
       ...(EU.admin ? [o.numero,nomeCliente(o.clienteId)] : []),...(c ? camposBuscaChopeira(c) : [])]);
   });
   return (termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+grupo.length+' chamados nesta situação</div>' : '') +
     (lista.length ? lista.map(cartaoOrdem).join("") :
       '<div class="vazio">'+(termosBusca(busca).length ? "Nenhum chamado encontrado com esta busca." :
-      (filtro==="encerrados" ? "Nenhum chamado encerrado." : filtro==="abertos" && todas.length ? "Nenhum chamado aberto." :
+      (filtro==="conferir"?"Nenhum chamado com situação a conferir.":filtro==="encerrados" ? "Nenhum chamado encerrado." : filtro==="abertos" && todas.length ? "Nenhum chamado aberto." :
        EU.admin ? "Nenhum chamado ainda." : "Nenhum chamado ainda. Quando uma chopeira der problema, abra por aqui."))+'</div>');
 }
 
@@ -150,13 +151,14 @@ function cartaoOrdem(o){
   '</div>' +
   '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
     '<span class="pill ' + s.pill + '">' + esc(s.rot) + '</span>' +
+    (situacaoAConferir(o)?'<span class="esc">Status original: '+esc(statusOriginalTexto(o.status))+'</span>':'') +
     (novo ? '<span class="pill pend">novidade</span>' : '') +
     (o.agenda && o.agenda.recolhaPrevista && ETAPAS.aBuscar.includes(o.status)
       ? '<span class="pill cold">buscar ' + esc(dataCurta(o.agenda.recolhaPrevista)) + '</span>' : '') +
     (o.agenda && o.agenda.entregaPrevista &&
      ETAPAS.aEntregar.includes(o.status)
       ? '<span class="pill cold">entregar ' + esc(dataCurta(o.agenda.entregaPrevista)) + '</span>' : '') +
-    (orcamentoVencido(o) ? '<span class="pill dg">orçamento vencido</span>' : '') +
+    (!situacaoAConferir(o)&&orcamentoVencido(o) ? '<span class="pill dg">orçamento vencido</span>' : '') +
   '</div></div>';
 }
 
