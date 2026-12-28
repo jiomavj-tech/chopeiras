@@ -95,7 +95,8 @@ function corpoClientes(){
   const lista = CLIENTES.filter(c=>{
     if(filtro==="ativos"&&c.arquivadaAdmin===true || filtro==="arquivados"&&c.arquivadaAdmin!==true)return false;
     if(!busca) return true;
-    return [c.nomeFantasia, c.razaoSocial, c.cnpj, c.cpf, c.cidade]
+    const anteriores=Array.isArray(c.historicoIdentificacao)?c.historicoIdentificacao.flatMap(h=>[h?.antes?.cpf,h?.antes?.cnpj,h?.antes?.nome,h?.antes?.razaoSocial]):[];
+    return [c.nomeFantasia, c.razaoSocial, c.cnpj, c.cpf, c.cidade,...anteriores]
       .map(x => x || "").join(" ").toLowerCase().includes(busca);
   });
 
@@ -167,10 +168,37 @@ function editarCliente(id){
   telaClientes();
 }
 
+let formularioClienteRenderizado=null;
+const MOTIVOS_IDENTIFICACAO=["Documento digitado incorretamente","Tipo cadastrado incorretamente","Documento antes não informado","Correção cadastral da mesma pessoa/empresa"];
+function tipoCliente(c){return c?.tipoPessoa==="fisica"?"fisica":"juridica";}
+function documentoCliente(c){return soDigitos(tipoCliente(c)==="fisica"?c?.cpf:c?.cnpj);}
+function captarRascunhoCliente(){
+  if(formularioClienteRenderizado!==editando||editando?.tipo!=="cliente"||!$("f_endereco"))return;
+  const d=editando.dados;
+  const campos={f_cpf:"cpf",f_nome:"nome",f_cnpj:"cnpj",f_razao:"razaoSocial",f_fantasia:"nomeFantasia",
+    f_endereco:"endereco",f_cidade:"cidade",f_uf:"uf",f_contato:"contato",f_telefone:"telefone",f_whats:"whatsapp",f_obs:"observacoes"};
+  for(const [id,k] of Object.entries(campos)){const el=$(id);if(el)d[k]=el.value;}
+  if($("f_email_novo"))editando.emailRascunho=$("f_email_novo").value;
+  if($("ident_motivo"))editando.motivoIdentificacao=$("ident_motivo").value;
+}
+function corrigirIdentificacaoCliente(){
+  if(!EU.admin||editando?.tipo!=="cliente"||!editando.id||editando.gravando)return;
+  captarRascunhoCliente();
+  if(!confirm("Corrigir a identificação da mesma pessoa/empresa? Não use para transferir cadastro, equipamentos ou contas a outro titular. A identificação anterior ficará no histórico."))return;
+  editando.corrigirIdentificacao=true;
+  formCliente();
+}
 function alterarTipo(){
   const tipo = document.querySelector('input[name="tipo"]:checked').value;
-  editando.dados.tipoPessoa = tipo;
-  formCliente();
+  captarRascunhoCliente();
+  if(editando.id&&!editando.corrigirIdentificacao){formCliente();return toast("Use Corrigir identificação para alterar CPF/CNPJ.","err");}
+  editando.dados.tipoPessoa=tipo;formCliente();
+}
+function identidadeHistorica(c){
+  return Object.fromEntries(["tipoPessoa","cpf","cnpj","nome","razaoSocial","nomeFantasia"].filter(k=>Object.prototype.hasOwnProperty.call(c,k)).map(k=>[k,c[k]]));
+}
+function documentoEmHistorico(c,k,v){
+  return !!v&&Array.isArray(c?.historicoIdentificacao)&&c.historicoIdentificacao.some(h=>[h?.antes,h?.depois].some(x=>soDigitos(x?.[k])===v));
 }
 
 function checarCpf(){
@@ -184,7 +212,9 @@ function checarCpf(){
 }
 
 function formCliente(){
-  const d = editando.dados;
+  captarRascunhoCliente();
+  const d = editando.dados,travaIdent=editando.id&&!editando.corrigirIdentificacao?' disabled':'';
+  formularioClienteRenderizado=editando;
   const ehPessoaFisica = d.tipoPessoa === "fisica";
   $("tela").innerHTML =
     '<div class="card">' +
@@ -194,23 +224,26 @@ function formCliente(){
       '<div class="muted">Identifique se é pessoa jurídica (CNPJ) ou pessoa física (CPF).</div>' +
 
       '<h3>Tipo de Cliente</h3>' +
+      (editando.id&&!editando.corrigirIdentificacao?'<div class="esc">Tipo e documento protegidos para preservar o vínculo da empresa.</div><button class="btn sm" onclick="corrigirIdentificacaoCliente()">Corrigir identificação</button>':'')+
+      (editando.corrigirIdentificacao?'<div class="alert yel">Correção cadastral da mesma pessoa/empresa. Não transfere vínculo, contas ou convites.</div><label>Motivo da correção</label><select id="ident_motivo"><option value="">— escolha —</option>'+MOTIVOS_IDENTIFICACAO.map(m=>'<option value="'+esc(m)+'"'+(m===editando.motivoIdentificacao?' selected':'')+'>'+esc(m)+'</option>').join("")+'</select>':'')+
+      (Array.isArray(d.historicoIdentificacao)&&d.historicoIdentificacao.length?'<details><summary>Identificações anteriores ('+d.historicoIdentificacao.length+')</summary>'+d.historicoIdentificacao.map(h=>'<div class="esc">'+esc(h.motivo||"Correção")+' · '+esc([h.antes?.nome||h.antes?.razaoSocial||h.antes?.nomeFantasia,h.antes?.cpf?"CPF "+cpfFormatado(h.antes.cpf):"",h.antes?.cnpj?"CNPJ "+cnpjFormatado(h.antes.cnpj):""].filter(Boolean).join(" · ")||"Documento não informado")+' · '+esc(h.quando||"")+'</div>').join("")+'</details>':'')+
       '<div class="lin" style="gap:20px">' +
         '<div><label><input type="radio" name="tipo" value="juridica" ' +
-          ((!ehPessoaFisica) ? "checked" : "") + ' onchange="alterarTipo()"> Pessoa Jurídica (CNPJ)</label></div>' +
+          ((!ehPessoaFisica) ? "checked" : "") + travaIdent + ' onchange="alterarTipo()"> Pessoa Jurídica (CNPJ)</label></div>' +
         '<div><label><input type="radio" name="tipo" value="fisica" ' +
-          (ehPessoaFisica ? "checked" : "") + ' onchange="alterarTipo()"> Pessoa Física (CPF)</label></div>' +
+          (ehPessoaFisica ? "checked" : "") + travaIdent + ' onchange="alterarTipo()"> Pessoa Física (CPF)</label></div>' +
       '</div>' +
 
       '<h3>Identificação</h3>' +
       (ehPessoaFisica ?
         '<label>CPF</label>' +
-        '<input id="f_cpf" inputmode="numeric" value="'+esc(cpfFormatado(d.cpf))+'" ' +
+        '<input id="f_cpf" inputmode="numeric" value="'+esc(cpfFormatado(d.cpf))+'"'+travaIdent+' ' +
           'oninput="this.value=cpfFormatado(this.value);checarCpf()">' +
         '<div class="esc" id="cpfAviso"></div>' +
         '<label>Nome completo</label><input id="f_nome" value="'+esc(d.nome)+'">'
       :
         '<label>CNPJ</label>' +
-        '<input id="f_cnpj" inputmode="numeric" value="'+esc(cnpjFormatado(d.cnpj))+'" ' +
+        '<input id="f_cnpj" inputmode="numeric" value="'+esc(cnpjFormatado(d.cnpj))+'"'+travaIdent+' ' +
           'oninput="this.value=cnpjFormatado(this.value);checarCnpj()">' +
         '<div class="esc" id="cnpjAviso"></div>' +
         '<label>Razão social</label><input id="f_razao" value="'+esc(d.razaoSocial)+'">' +
@@ -271,7 +304,7 @@ function renderizarEmails(){
   let html = '<div style="margin-bottom:15px">';
   html += '<label>Adicionar e-mail</label>';
   html += '<div class="lin" style="margin-bottom:10px">';
-  html += '<div><input id="f_email_novo" type="email" placeholder="fulano@empresa.com.br" onkeypress="if(event.key===\'Enter\'){liberarEmail();event.preventDefault()}"></div>';
+  html += '<div><input id="f_email_novo" type="email" placeholder="fulano@empresa.com.br" value="'+esc(editando.emailRascunho||"")+'" oninput="editando.emailRascunho=this.value" onkeypress="if(event.key===\'Enter\'){liberarEmail();event.preventDefault()}"></div>';
   html += '<div style="flex:0 0 auto"><button class="btn pri" onclick="liberarEmail()" style="width:100%">Liberar</button></div>';
   html += '</div>';
 
@@ -323,7 +356,7 @@ function liberarEmail(){
 
   if(conflitoConvite(email,editando.id,CLIENTES,[],null)) return toast("E-mail já cadastrado em outra empresa. Confira em Acessos.","err");
   editando.dados.emailsAutorizados.push(email);
-  input.value = "";
+  input.value = "";editando.emailRascunho="";
   renderizarEmails();
   toast("E-mail adicionado! Clique 'Salvar' para confirmar.", "ok");
 }
@@ -337,8 +370,17 @@ function removerEmail(i){
 async function salvarCliente(){
   if(!EU.admin||editando?.tipo!=="cliente"||editando.gravando||conferindoEnvioFicha)return;
   if(lerEnvioFicha())return toast("Confira a alteração anterior antes de salvar.","err");
+  captarRascunhoCliente();
   const ehPessoaFisica = document.querySelector('input[name="tipo"]:checked').value === "fisica";
-
+  const original=editando.original;
+  const destinoTipo=ehPessoaFisica?"fisica":"juridica",campoDoc=ehPessoaFisica?"cpf":"cnpj";
+  const destinoDoc=soDigitos(ehPessoaFisica?$("f_cpf").value:$("f_cnpj").value);
+  const docExibidoOriginal=soDigitos(tipoCliente(original)==="fisica"?cpfFormatado(original?.cpf):cnpjFormatado(original?.cnpj));
+  const modoCorrecao=!!(editando.id&&editando.corrigirIdentificacao);
+  const mudouIdentificacao=!!(editando.id&&(tipoCliente(original)!==destinoTipo||destinoDoc!==(modoCorrecao?documentoCliente(original):docExibidoOriginal)));
+  if(mudouIdentificacao&&!modoCorrecao)return toast("Identificação protegida. Use Corrigir identificação.","err");
+  if(mudouIdentificacao&&(!destinoDoc||!MOTIVOS_IDENTIFICACAO.includes(editando.motivoIdentificacao)))return toast("Informe documento válido e motivo da correção.","err");
+  const preservarDoc=!!(editando.id&&!mudouIdentificacao);
   const dados = {
     tipoPessoa: ehPessoaFisica ? "fisica" : "juridica",
     endereco: $("f_endereco").value.trim(),
@@ -358,11 +400,11 @@ async function salvarCliente(){
     if(!nome){
       return toast("Falta o nome da pessoa.", "err");
     }
-    if(cpf && !cpfValido(cpf)){
+    if(!preservarDoc&&cpf && !cpfValido(cpf)){
       return toast("O CPF não confere. Corrija ou deixe em branco.", "err");
     }
 
-    dados.cpf = cpf;
+    dados.cpf = preservarDoc?(original?.cpf??""):cpf;
     dados.nome = nome;
     dados.nomeFantasia = nome;
 
@@ -378,10 +420,11 @@ async function salvarCliente(){
     if(!dados.razaoSocial && !dados.nomeFantasia){
       return toast("Falta o nome da empresa.", "err");
     }
-    if(dados.cnpj && !cnpjValido(dados.cnpj)){
+    if(!preservarDoc&&dados.cnpj && !cnpjValido(dados.cnpj)){
       return toast("O CNPJ não confere. Corrija ou deixe em branco.", "err");
     }
 
+    if(preservarDoc)dados.cnpj=original?.cnpj??"";
     const repetidoCnpj = CLIENTES.find(c => c.cnpj && c.cnpj === dados.cnpj && c.id !== editando.id);
     if(repetidoCnpj){
       return toast("Esta empresa já está em " +
@@ -389,6 +432,10 @@ async function salvarCliente(){
     }
   }
 
+  if(preservarDoc){
+    if(!Object.prototype.hasOwnProperty.call(original||{},"tipoPessoa"))delete dados.tipoPessoa;
+    if(!Object.prototype.hasOwnProperty.call(original||{},campoDoc))delete dados[campoDoc];
+  }
   const formulario=editando,conta=chaveCarga(),chave=chaveEnvioFicha(),banco=db;
   const vigente=()=>EU.admin&&chaveCarga()===conta&&editando===formulario;
   if(!navigator.onLine&&!window.__demoLoja)return toast("Conecte-se como administrador para conferir o cadastro antes de salvar.","err");
@@ -400,14 +447,25 @@ async function salvarCliente(){
     const {clientes,usuarios}=await cadastrosConviteServidor();
     if(!vigente())return;
     const atual=formulario.id?clientes.find(c=>c.id===formulario.id):null;
-    const campos=Object.keys(dados).sort();
-    const conferencia=[...new Set([...campos,"cpf","cnpj","razaoSocial","nome","arquivadaAdmin"])];
+    const conferencia=[...new Set([...Object.keys(dados),"tipoPessoa","cpf","cnpj","razaoSocial","nome","arquivadaAdmin","historicoIdentificacao"])];
     if(formulario.id&&(!atual||!formulario.original||await provaImportacao(atual,conferencia)!==await provaImportacao(formulario.original,conferencia)))
       throw erro("O cadastro mudou desde que foi aberto. Atualize e confira antes de salvar.");
-    if(clientes.some(c=>c.id!==formulario.id&&((dados.cpf&&soDigitos(c.cpf)===dados.cpf)||(dados.cnpj&&soDigitos(c.cnpj)===dados.cnpj))))
-      throw erro("Documento já cadastrado em outra empresa.");
+    if(clientes.some(c=>c.id!==formulario.id&&((destinoDoc&&campoDoc==="cpf"&&(soDigitos(c.cpf)===destinoDoc||documentoEmHistorico(c,"cpf",destinoDoc)))||
+        (destinoDoc&&campoDoc==="cnpj"&&(soDigitos(c.cnpj)===destinoDoc||documentoEmHistorico(c,"cnpj",destinoDoc))))))
+      throw erro("Documento já cadastrado ou preservado no histórico de outra empresa. Confira sem transferir vínculos.");
     const antigos=[...new Set((atual?.emailsAutorizados||[]).map(emailConvite))];
     const novos=dados.emailsAutorizados.filter(e=>!antigos.includes(e)),retirados=antigos.filter(e=>!dados.emailsAutorizados.includes(e));
+    if(mudouIdentificacao){
+      if(novos.length||retirados.length)throw erro("Corrija a identificação separadamente das alterações de convites. Contas e vínculos devem permanecer iguais.");
+      if(atual.historicoIdentificacao!=null&&!Array.isArray(atual.historicoIdentificacao))throw erro("Histórico de identificação legado inválido. Confira manualmente.");
+      if(!confirm("Confirmar correção da identificação da mesma pessoa/empresa de "+(docExibidoOriginal||"não informado")+" para "+destinoDoc+"? A identificação anterior será preservada e nenhum vínculo será transferido."))return;
+      if(tipoCliente(atual)!==destinoTipo){
+        if(ehPessoaFisica){dados.cnpj="";dados.razaoSocial="";}
+        else{dados.cpf="";dados.nome="";}
+      }
+      dados.historicoIdentificacao=[...(atual.historicoIdentificacao||[]),{quando:new Date().toISOString(),motivo:formulario.motivoIdentificacao,antes:identidadeHistorica(atual),depois:identidadeHistorica({...atual,...dados})}];
+    }
+    const campos=Object.keys(dados).sort();
     if(novos.some(e=>!emailConviteValido(e)))throw erro("E-mail inválido ou reservado ao administrador.");
     if(retirados.some(e=>!emailConviteValido(e)))throw erro("E-mail legado inválido ou reservado; confira antes de retirar.");
     if([...novos,...retirados].some(e=>conflitoConvite(e,formulario.id,clientes,usuarios,null)))
