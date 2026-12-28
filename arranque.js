@@ -285,15 +285,23 @@ async function procurarAtualizacao(){
   if(!navigator.onLine){
     return toast("Sem internet agora \u2014 o aplicativo continua a funcionar.", "err");
   }
-  if(!("serviceWorker" in navigator)){ location.reload(); return; }
+  const conta=typeof chaveCarga==="function"?chaveCarga():null;
+  const vigente=()=>conta===null||chaveCarga()===conta;
+  const recarregarApp=()=>{
+    if(!vigente())return;
+    if(typeof autorizarSaidaRascunho==="function"&&!autorizarSaidaRascunho("Atualizar o aplicativo")){toast("Atualização adiada. Rascunho preservado.","ok");return;}
+    if(typeof limparRascunhoTela==="function")limparRascunhoTela();
+    location.reload();
+  };
+  if(!("serviceWorker" in navigator)){ recarregarApp(); return; }
   toast("Procurando atualiza\u00e7\u00e3o\u2026", "");
   try{
     const reg = await navigator.serviceWorker.getRegistration(new URL("./", location.href));
     if(reg) await reg.update();   /* somente nosso app */
     const resposta = await fetch("./index.html?verificar=" + Date.now(), {cache:"no-store"});
     if(!resposta.ok) throw new Error("Não foi possível consultar a versão");
-    toast("Recarregando com a vers\u00e3o mais nova\u2026", "ok");
-    setTimeout(() => location.reload(), 800);
+    toast("Versão consultada. Conferindo formulário…", "ok");
+    setTimeout(recarregarApp,800);
   }catch(e){
     toast("Sem internet agora \u2014 o aplicativo continua a funcionar.", "err");
   }

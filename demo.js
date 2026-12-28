@@ -284,8 +284,12 @@ function semear(){
 }
 
 async function atualizar(){
+  const conta=chaveCarga(),vista=VISTA,editor=editando;
   toast("Atualizando…");
   const resultado=await recarregar();
+  if(conta!==chaveCarga()||vista!==VISTA||editor!==editando)return;
+  // O servidor pode ser consultado sem destruir o formulário em uso.
+  if(modoRascunhoTela()){if(resultado)toast("Dados consultados. Formulário preservado; confira alterações antes de gravar.","ok");return;}
   desenhar();
   if(resultado==="servidor") toast("Dados atualizados.", "ok");
   else if(resultado==="local") toast("Dados do aparelho; atualização não confirmada.", "");

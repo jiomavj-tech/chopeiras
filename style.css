@@ -135,3 +135,5 @@ ol.passos li{margin-bottom:7px}
 
 .chamadosFiltros{margin:0 0 10px;gap:6px}
 .chamadosFiltros .btn{min-height:40px}
+
+#faixaRascunho{padding:8px 14px;text-align:center;font-size:12px;line-height:1.4;color:var(--warn);background:#E0B34122}#faixaRascunho[hidden]{display:none}
