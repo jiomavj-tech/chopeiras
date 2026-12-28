@@ -89,13 +89,13 @@ function tokenAgenda(interativo){
 
 /* O código HTTP distingue ausência comprovada de falha temporária.
    Não repetir POST com ID aleatório quando PATCH falha ou resposta se perde. */
-async function chamarAgenda(caminho, metodo, corpo){
+async function chamarAgenda(caminho,metodo,corpo,etag=null){
   try{
     const token = await tokenAgenda(false);
     if(!token) return {ok:false,status:0,dados:null};
     const r = await fetch(AGENDA_API + caminho, {
       method: metodo,
-      headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+      headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...(typeof etag==="string"&&etag?{"If-Match":etag}:{})},
       body: corpo ? JSON.stringify(corpo) : undefined
     });
     if(r.status===401 || r.status===403) AGENDA_TOKEN=null;
@@ -123,79 +123,86 @@ async function idAgendaOrdem(ordemId,chave,geracao=0){
   return "giba"+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
 }
 
-async function porNaAgenda(idExistente,dados,ordemId){
-  const janela = janelaAgenda(dados.data, dados.hora);
-  if(!janela) return null;
-  const evento = {
-    summary:dados.titulo,
-    description:dados.descricao || "",
-    location:dados.local || "",
-    start:{dateTime:janela.inicio,timeZone:AGENDA_FUSO},
-    end:{dateTime:janela.fim,timeZone:AGENDA_FUSO}
-  };
+function eventoVinculadoAgenda(r,id,marca){
+  return !!(r.ok&&r.dados?.id===id&&r.dados.extendedProperties?.private?.gibaChopeiras===marca);
+}
+async function porNaAgenda(idExistente,dados,ordemId,permitirRecriar=false){
+  if(!Number.isInteger(dados.duracaoMin))return null;
+  const janela=janelaAgenda(dados.data,dados.hora,dados.duracaoMin),marca=await idAgendaOrdem(ordemId,dados.chave);
+  if(!janela||!marca)return null;
+  const evento={summary:dados.titulo,description:dados.descricao||"",location:dados.local||"",
+    start:{dateTime:janela.inicio,timeZone:AGENDA_FUSO},end:{dateTime:janela.fim,timeZone:AGENDA_FUSO}};
   if(idExistente){
-    const r = await chamarAgenda("/"+encodeURIComponent(idExistente),"PATCH",evento);
-    if(r.ok && r.dados && r.dados.id) return r.dados.id;
-    if(!eventoAusente(r)) return null; // mantém ID anterior no registro local
+    const consulta=await chamarAgenda("/"+encodeURIComponent(idExistente),"GET");
+    if(consulta.ok){
+      if(!eventoVinculadoAgenda(consulta,idExistente,marca))return null;
+      if(consulta.dados.status!=="cancelled"){
+        const r=await chamarAgenda("/"+encodeURIComponent(idExistente),"PATCH",evento,consulta.dados.etag);
+        if(r.ok&&r.dados?.id===idExistente)return idExistente;
+        if(!eventoAusente(r)||!permitirRecriar)return null;
+      }else if(!permitirRecriar)return null;
+    }else if(!eventoAusente(consulta)||!permitirRecriar)return null;
   }
-
-  const marca = await idAgendaOrdem(ordemId,dados.chave);
-  if(!marca) return null;
-  // Se o usuário apagou um evento e depois reagendou, avançamos apenas
-  // quando a API confirmar uma geração anterior cancelada.
   for(let geracao=0;geracao<5;geracao++){
     const id=await idAgendaOrdem(ordemId,dados.chave,geracao);
-    const corpo=Object.assign({},evento,{id,extendedProperties:{private:{gibaChopeiras:marca}}});
+    const corpo={...evento,id,extendedProperties:{private:{gibaChopeiras:marca}}};
     const r=await chamarAgenda("","POST",corpo);
-    if(r.ok && r.dados && r.dados.id===id) return id;
-    if(r.status!==409) return null;
-    // POST anterior pode ter dado certo sem confirmação local.
+    if(r.ok&&r.dados?.id===id)return id;
+    if(r.status!==409)return null;
     const achado=await chamarAgenda("/"+encodeURIComponent(id),"GET");
-    if(!achado.ok || !achado.dados || achado.dados.id!==id) return null;
-    if(achado.dados.status==="cancelled") continue;
-    const prop=achado.dados.extendedProperties;
-    if(!prop || !prop.private || prop.private.gibaChopeiras!==marca) return null;
-    const atual=await chamarAgenda("/"+encodeURIComponent(id),"PATCH",evento);
-    return atual.ok && atual.dados && atual.dados.id===id ? id : null;
+    if(!eventoVinculadoAgenda(achado,id,marca))return null;
+    if(achado.dados.status==="cancelled"){if(!permitirRecriar)return null;continue;}
+    const atual=await chamarAgenda("/"+encodeURIComponent(id),"PATCH",evento,achado.dados.etag);
+    return atual.ok&&atual.dados?.id===id?id:null;
   }
-  return null; // múltiplas gerações: exige conferência em vez de tentar para sempre
+  return null;
 }
-
-async function tirarDaAgenda(id){
-  if(!id) return true;
-  const r=await chamarAgenda("/"+encodeURIComponent(id),"DELETE");
-  return r.ok || eventoAusente(r);
+async function tirarDaAgenda(id,ordemId,chave){
+  if(!id)return true;
+  const marca=await idAgendaOrdem(ordemId,chave);
+  if(!marca)return false;
+  const consulta=await chamarAgenda("/"+encodeURIComponent(id),"GET");
+  if(eventoAusente(consulta))return true; // remoção foi escolhida explicitamente
+  if(!eventoVinculadoAgenda(consulta,id,marca))return false;
+  if(consulta.dados.status==="cancelled")return true;
+  const r=await chamarAgenda("/"+encodeURIComponent(id),"DELETE",undefined,consulta.dados.etag);
+  return r.ok||eventoAusente(r);
 }
-
-/* Link de "pôr na agenda" à mão — é o que sobra quando não há Client ID
-   configurado, e funciona sem preparo nenhum. */
-
-/* Os dois compromissos de uma ordem, do jeito que devem estar agora. */
-function compromissosDaOrdem(o){
-  const cli = nomeCliente(o.clienteId);
-  const os  = "OS " + (o.numero || "");
-  const lista = [];
-
-  const recolha = (o.agenda && o.agenda.recolhaPrevista) || "";
-  if(recolha){
-    lista.push({chave:"recolha", data:recolha, hora:"09:00",
-      titulo:"Retirar chopeira — " + cli,
-      descricao:"Retirada da chopeira de " + cli + ". " + os,
-      local:""});
+function avaliarAgendaDaOrdem(o){
+  const cli=nomeCliente(o.clienteId),os="OS "+(o.numero||""),compromissos=[],invalidos=[];
+  const presente=v=>v!==undefined&&v!==null&&v!=="";
+  const dataValida=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&dataCivil(v)===v;
+  const recolha=o.agenda?.recolhaPrevista,entrega=o.agenda?.entregaPrevista,real=o.entrega?.quando;
+  if(presente(recolha)&&!dataValida(recolha))invalidos.push("Data de recolha inválida.");
+  if(presente(entrega)&&!dataValida(entrega))invalidos.push("Data prevista de entrega inválida.");
+  const realValido=typeof real==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(real)&&!!janelaAgenda(real.slice(0,10),real.slice(11),1);
+  if(presente(real)&&!realValido)invalidos.push("Data/hora de entrega registrada inválida ou sem interpretação civil segura.");
+  if(dataValida(recolha))compromissos.push({chave:"recolha",data:recolha,hora:"",horaSugerida:"09:00",duracaoSugerida:120,
+    origem:"Data prevista de recolha",titulo:"Retirar chopeira — "+cli,descricao:"Retirada da chopeira de "+cli+". "+os,local:""});
+  if(realValido||dataValida(entrega))compromissos.push({chave:"entrega",data:realValido?real.slice(0,10):entrega,hora:realValido?real.slice(11):"",
+    horaSugerida:"14:00",duracaoSugerida:120,origem:realValido?"Data/hora de entrega registrada"+(dataValida(entrega)?" (previsão anterior: "+entrega+")":""):"Data prevista de entrega",
+    titulo:"Entregar chopeira — "+cli,descricao:"Entrega da chopeira de "+cli+". "+os,local:o.entrega?.local||""});
+  return {compromissos,invalidos,removiveis:["recolha","entrega"].filter(k=>o.eventos?.[k]&&!compromissos.some(c=>c.chave===k))};
+}
+function compromissosDaOrdem(o){return avaliarAgendaDaOrdem(o).compromissos;}
+function validarPlanoAgenda(o,plano){
+  const a=avaliarAgendaDaOrdem(o);
+  if(a.invalidos.length)return {erro:a.invalidos.join(" ")};
+  if(!plano||!Array.isArray(plano.itens)||!Array.isArray(plano.remover)||!Array.isArray(plano.recriar))return {erro:"Confira a prévia da agenda antes de continuar."};
+  if(plano.itens.length!==a.compromissos.length||new Set(plano.itens.map(x=>x.chave)).size!==plano.itens.length||
+    plano.remover.some(k=>!a.removiveis.includes(k))||plano.recriar.some(k=>!a.compromissos.some(c=>c.chave===k)))return {erro:"A prévia não corresponde à OS atual."};
+  const itens=[];
+  for(const c of a.compromissos){
+    const escolha=plano.itens.find(x=>x.chave===c.chave),duracao=inteiroPrazo(escolha?.duracaoMin);
+    if(!escolha||escolha.data!==c.data||c.hora&&escolha.hora!==c.hora||duracao===null||!janelaAgenda(c.data,escolha.hora,duracao))
+      return {erro:"Escolha horário e duração válidos para "+(c.chave==="recolha"?"a recolha":"a entrega")+"."};
+    itens.push({...c,hora:escolha.hora,duracaoMin:duracao});
   }
-
-  const entregaData = (o.entrega && o.entrega.quando) ||
-                      (o.agenda && o.agenda.entregaPrevista) || "";
-  if(entregaData){
-    const temHora = String(entregaData).includes("T");
-    lista.push({chave:"entrega",
-      data: String(entregaData).slice(0,10),
-      hora: temHora ? String(entregaData).slice(11,16) : "14:00",
-      titulo:"Entregar chopeira — " + cli,
-      descricao:"Entrega da chopeira de " + cli + ". " + os,
-      local:(o.entrega && o.entrega.local) || ""});
+  if(itens.length===2){
+    const [a,b]=itens.map(c=>janelaAgenda(c.data,c.hora,c.duracaoMin));
+    if(a.inicio<b.fim&&b.inicio<a.fim)return {erro:"Recolha e entrega se sobrepõem. Confira os horários."};
   }
-  return lista;
+  return {itens,remover:[...new Set(plano.remover)],recriar:[...new Set(plano.recriar)]};
 }
 
 /* Põe a agenda de acordo com a ordem: cria o que falta, atualiza o que
@@ -206,23 +213,25 @@ function compromissosDaOrdem(o){
 const filaAgenda = new Map();
 
 async function sincronizarAgenda(o,opcoes){
-  if(!opcoes?.autorizado || !agendaDisponivel() || !EU.admin || !o?.id)return {ok:false};
+  if(!opcoes?.autorizado||!agendaDisponivel()||!EU.admin||!o?.id)return {ok:false};
+  const plano=validarPlanoAgenda(o,opcoes.plano);
+  if(plano.erro){toast(plano.erro,"err");return {ok:false};}
   const ordemId=o.id,vigente=opcoes.vigente||(()=>true),anterior=filaAgenda.get(ordemId);
   let falhou=false;
   const rodar=async()=>{
     const anteriorIds=anterior?await anterior:null;
     const antes=Object.assign({},o.eventos||{},anteriorIds||{});
     if(anteriorIds){for(const k of ["recolha","entrega"]){if(!anteriorIds[k])delete antes[k];}}
-    const depois={...antes},querem=compromissosDaOrdem(o),chaves=querem.map(c=>c.chave);
-    for(const c of querem){
+    const depois={...antes};
+    for(const c of plano.itens){
       if(!vigente()){falhou=true;return depois;}
-      const id=await porNaAgenda(antes[c.chave],c,ordemId).catch(()=>null);
+      const id=await porNaAgenda(antes[c.chave],c,ordemId,plano.recriar.includes(c.chave)).catch(()=>null);
       if(id)depois[c.chave]=id;else falhou=true;
     }
-    for(const k of ["recolha","entrega"]){
+    for(const k of plano.remover){
       if(!vigente()){falhou=true;return depois;}
-      if(antes[k]&&!chaves.includes(k)){
-        if(await tirarDaAgenda(antes[k]))delete depois[k];else falhou=true;
+      if(antes[k]&&!plano.itens.some(c=>c.chave===k)){
+        if(await tirarDaAgenda(antes[k],ordemId,k))delete depois[k];else falhou=true;
       }
     }
     if(JSON.stringify(o.eventos||{})!==JSON.stringify(depois)){
@@ -243,9 +252,12 @@ async function sincronizarAgenda(o,opcoes){
 let sincronizandoAgendaManual=false;
 async function sincronizarAgendaConfirmada(id){
   const o=ordemParaIntegracao(id);
-  if(!o || sincronizandoAgendaManual)return;
+  if(!o||sincronizandoAgendaManual)return;
+  const escolhido=lerPlanoAgendaTela(o),plano=validarPlanoAgenda(o,escolhido);
+  if(plano.erro)return toast(plano.erro,"err");
+  if(!plano.itens.length&&!plano.remover.length)return toast("Nenhuma ação selecionada.","err");
   if(!agendaDisponivel() || window.__demoLoja)return toast("Conecte a agenda Google na aba Acessos.","err");
-  const conta=chaveCarga(),vigente=()=>chaveCarga()===conta && EU.admin;
+  const conta=chaveCarga(),tela=editando,vigente=()=>chaveCarga()===conta&&EU.admin&&editando===tela;
   const campos=["clienteId","chopeiraId","status","agenda","entrega","eventos"];
   sincronizandoAgendaManual=true;
   try{
@@ -256,8 +268,10 @@ async function sincronizarAgendaConfirmada(id){
       await provaImportacao(snap.data(),campos)!==base)
       throw new Error("A OS mudou. Atualize e confira antes de sincronizar.");
     if(!vigente() || lerEnvioFicha())return;
-    if(!confirm("Sincronizar esta OS com o Google Agenda usando as datas confirmadas? Isso pode criar, remarcar ou remover os compromissos vinculados."))return;
-    const resultado=await sincronizarAgenda(o,{autorizado:true,vigente,persistir:async eventos=>{
+    const linhas=plano.itens.map(c=>c.chave+": "+c.data+" "+c.hora+" por "+c.duracaoMin+" min"+(plano.recriar.includes(c.chave)?" (recriar se ausente autorizado)":""));
+    if(plano.remover.length)linhas.push("Remover vínculo/evento selecionado: "+plano.remover.join(", "));
+    if(!confirm("Confira a conta Google selecionada e os conflitos na agenda. Confirmar somente estas ações?\n"+linhas.join("\n")))return;
+    const resultado=await sincronizarAgenda(o,{autorizado:true,vigente,plano:escolhido,persistir:async eventos=>{
       await db.runTransaction(async tx=>{
         const s=await tx.get(ref);
         if(!vigente() || !s.exists || await provaImportacao(s.data(),campos)!==base)

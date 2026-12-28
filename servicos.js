@@ -379,20 +379,48 @@ function ordemParaIntegracao(id){
   return o;
 }
 function botoesAgendaManual(o){
-  const cs=compromissosDaOrdem(o);
-  if(agendaConfigurada()){
-    if(!cs.length && !Object.keys(o.eventos||{}).length)return "";
-    return '<div class="btns" style="margin-top:10px"><button class="btn sm" onclick="sincronizarAgendaConfirmada(\''+esc(o.id)+'\')">Sincronizar agenda Google</button></div>'+
-      '<div class="esc">A sincronização usa somente datas já registradas e exige confirmação.</div>';
+  const a=avaliarAgendaDaOrdem(o);
+  if(a.invalidos.length)return '<div class="alert yel">Agenda bloqueada: '+esc(a.invalidos.join(" "))+' Nenhum compromisso será alterado ou removido.</div>';
+  if(!a.compromissos.length&&!a.removiveis.length)return "";
+  return '<h3>Prévia da agenda Google</h3><div class="esc">Horários e duração são escolhas para esta integração, não confirmação do cliente nem atualização do cadastro. Confira a conta Google e conflitos existentes; o app não consulta todos os seus eventos.</div>'+
+    a.compromissos.map(c=>'<div class="itemOrc"><b>'+esc(c.chave==="recolha"?"Recolha":"Entrega")+' — '+esc(formatoDataRelatorio(c.data))+'</b>'+
+      '<div class="esc">'+esc(c.origem)+'</div>'+
+      '<div class="lin"><div><label>Horário '+(c.hora?"registrado":"a escolher")+'</label><input id="agHora_'+c.chave+'" data-dia="'+esc(c.data)+'" type="time" value="'+esc(c.hora)+'" '+(c.hora?'readonly':'')+'></div>'+
+      '<div><label>Duração (minutos)</label><input id="agDur_'+c.chave+'" inputmode="numeric" placeholder="'+c.duracaoSugerida+'"></div></div>'+
+      '<div class="esc">Sugestão anterior: '+esc(c.hora||c.horaSugerida)+' / '+c.duracaoSugerida+' min. Use sugestões apenas se desejar.</div>'+
+      (agendaConfigurada()?'<label><input type="checkbox" id="agRecriar_'+c.chave+'" data-evento="'+esc(o.eventos?.[c.chave]||"")+'"> Autorizar recriação se evento vinculado não existir ou estiver cancelado (confira a conta).</label>':
+        '<button class="btn sm" onclick="abrirAgendaManual(\''+esc(o.id)+'\',\''+c.chave+'\')">Abrir no Google Agenda</button>')+'</div>').join("")+
+    (a.compromissos.length?'<button class="btn sm" onclick="usarSugestoesAgenda()">Usar sugestões de horário/duração</button>':'')+
+    (agendaConfigurada()?a.removiveis.map(k=>'<label><input type="checkbox" id="agRemover_'+k+'" data-evento="'+esc(o.eventos?.[k]||"")+'"> Remover explicitamente evento/vínculo de '+esc(k)+' sem data registrada</label>').join("")+
+      '<div class="btns"><button class="btn sm" onclick="sincronizarAgendaConfirmada(\''+esc(o.id)+'\')">Sincronizar agenda Google</button></div>':
+      a.removiveis.length?'<div class="esc">Evento vinculado sem data: confira na agenda. Nenhuma remoção automática.</div>':"");
+}
+function usarSugestoesAgenda(){
+  const o=editando?.dados;if(!EU.admin||!ordemVisivel(o))return;
+  for(const c of compromissosDaOrdem(o)){
+    if($("agHora_"+c.chave)&&!$("agHora_"+c.chave).value)$("agHora_"+c.chave).value=c.hora||c.horaSugerida;
+    if($("agDur_"+c.chave)&&!$("agDur_"+c.chave).value)$("agDur_"+c.chave).value=String(c.duracaoSugerida);
   }
-  if(!cs.length)return "";
-  return '<div class="btns" style="margin-top:10px">'+cs.map(c=>'<button class="btn sm" onclick="abrirAgendaManual(\''+
-    esc(o.id)+'\',\''+esc(c.chave)+'\')">Pôr na agenda: '+(c.chave==="recolha"?"retirada":"entrega")+'</button>').join("")+'</div>';
+}
+function lerPlanoAgendaTela(o){
+  if(editando?.tipo!=="verOrdem"||editando.id!==o.id)return null;
+  const a=avaliarAgendaDaOrdem(o);
+  return {itens:a.compromissos.map(c=>({chave:c.chave,data:$("agHora_"+c.chave)?.dataset.dia||"",hora:$("agHora_"+c.chave)?.value||"",duracaoMin:$("agDur_"+c.chave)?.value||""})),
+    remover:a.removiveis.filter(k=>$("agRemover_"+k)?.checked&&$("agRemover_"+k).dataset.evento===String(o.eventos?.[k]||"")),
+    recriar:a.compromissos.filter(c=>$("agRecriar_"+c.chave)?.checked&&$("agRecriar_"+c.chave).dataset.evento===String(o.eventos?.[c.chave]||"")).map(c=>c.chave)};
 }
 function abrirAgendaManual(id,chave){
   const o=ordemParaIntegracao(id);if(!o)return;
-  const c=compromissosDaOrdem(o).find(x=>x.chave===chave);
-  if(c)window.open(linkAgenda(c),"_blank","noopener");
+  const a=avaliarAgendaDaOrdem(o);if(a.invalidos.length)return toast("Confira as datas da OS.","err");
+  const c=a.compromissos.find(x=>x.chave===chave),escolha=lerPlanoAgendaTela(o)?.itens.find(x=>x.chave===chave);
+  if(!c||!escolha)return;
+  const duracao=inteiroPrazo(escolha.duracaoMin),janela=janelaAgenda(escolha.data,escolha.hora,duracao);
+  if(duracao===null||!janela||escolha.data!==c.data||c.hora&&c.hora!==escolha.hora)return toast("Escolha horário e duração válidos.","err");
+  const plano=lerPlanoAgendaTela(o);
+  if(plano.itens.every(x=>x.hora&&x.duracaoMin)&&validarPlanoAgenda(o,plano).erro)return toast(validarPlanoAgenda(o,plano).erro,"err");
+  if(!confirm("Abrir proposta no Google Agenda: "+c.data+" "+escolha.hora+" por "+duracao+" min? Confira a conta e eventuais conflitos antes de salvar."))return;
+  const link=linkAgenda({...c,hora:escolha.hora,duracaoMin:duracao});
+  if(link)window.open(link,"_blank","noopener");
 }
 function botaoWhats(o){
   const c=CLIENTES.find(x=>x.id===o.clienteId),numero=whatsDo(c);
