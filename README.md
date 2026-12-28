@@ -215,6 +215,13 @@ data apaga o compromisso. Precisa de um Client ID, explicado em
 [`MANUAL-AGENDA-GOOGLE.md`](MANUAL-AGENDA-GOOGLE.md); sem ele, cada chamado mostra um link que abre
 a agenda já preenchida.
 
+**Reenvio da Agenda (v22).** Uma remarcação com erro temporário/autenticação não cria outro
+compromisso. Só ausência confirmada pela API permite recriação. IDs de novas recolhas e entregas
+são estáveis por OS/etapa e o app recupera uma criação sem resposta quando a marca privada coincide.
+Exclusão sem confirmação mantém o ID anterior. Pedidos simultâneos na mesma aba são serializados;
+se a Agenda não confirmar, há aviso para conferir antes de remarcar. Casos com conflito não confirmado
+não são resolvidos automaticamente. Teste 7 usa API simulada, sem enviar nada ao Google.
+
 **Trabalha sem internet.** As gravações não esperam a rede: entram na fila do aparelho e sobem
 sozinhas quando o sinal voltar, com uma faixa no topo a dizer o que falta. Dá para montar o
 orçamento inteiro dentro da carrinha e enviar depois. O catálogo de peças também fica no aparelho.

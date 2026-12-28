@@ -87,42 +87,84 @@ function tokenAgenda(interativo){
 /* "2026-08-25" + "09:00" → {inicio, fim} no formato que a API quer,
    sem passar por UTC: quem diz o fuso é o campo timeZone. */
 
+/* O código HTTP distingue ausência comprovada de falha temporária.
+   Não repetir POST com ID aleatório quando PATCH falha ou resposta se perde. */
 async function chamarAgenda(caminho, metodo, corpo){
-  const token = await tokenAgenda(false);
-  if(!token) return null;
-  const r = await fetch(AGENDA_API + caminho, {
-    method: metodo,
-    headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
-    body: corpo ? JSON.stringify(corpo) : undefined
-  });
-  if(r.status === 401 || r.status === 403){ AGENDA_TOKEN = null; return null; }
-  if(!r.ok) return null;
-  return metodo === "DELETE" ? true : r.json();
+  try{
+    const token = await tokenAgenda(false);
+    if(!token) return {ok:false,status:0,dados:null};
+    const r = await fetch(AGENDA_API + caminho, {
+      method: metodo,
+      headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+      body: corpo ? JSON.stringify(corpo) : undefined
+    });
+    if(r.status===401 || r.status===403) AGENDA_TOKEN=null;
+    if(!r.ok) return {ok:false,status:r.status,dados:null};
+    return {ok:true,status:r.status,dados:metodo==="DELETE" ? null : await r.json()};
+  }catch(_){
+    // Rede, autenticação ou resposta não confirmada. Não sabemos se gravou.
+    return {ok:false,status:0,dados:null};
+  }
 }
 
-/* Cria ou atualiza. Devolve o id do evento, ou null se não deu. */
-async function porNaAgenda(idExistente, dados){
+const eventoAusente = r => r.status===404 || r.status===410;
+
+/* ID estável por OS e etapa, sem expor o código do cliente no ID.
+   Google Calendar aceita base32hex (hexadecimal é um subconjunto).
+   A marca privada permite recuperar apenas uma criação deste app, sem
+   confundir eventos antigos ou externos em caso de conflito HTTP 409.
+   https://developers.google.com/workspace/calendar/api/v3/reference/events/insert
+   https://developers.google.com/workspace/calendar/api/guides/errors */
+async function idAgendaOrdem(ordemId,chave,geracao=0){
+  if(!ordemId || !["recolha","entrega"].includes(chave) ||
+     !globalThis.crypto || !crypto.subtle) return null;
+  const bytes=new TextEncoder().encode("giba-chopeiras-agenda-v1|"+ordemId+"|"+chave+"|"+geracao);
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  return "giba"+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+}
+
+async function porNaAgenda(idExistente,dados,ordemId){
   const janela = janelaAgenda(dados.data, dados.hora);
   if(!janela) return null;
   const evento = {
-    summary: dados.titulo,
-    description: dados.descricao || "",
-    location: dados.local || "",
-    start: {dateTime: janela.inicio, timeZone: AGENDA_FUSO},
-    end:   {dateTime: janela.fim,    timeZone: AGENDA_FUSO}
+    summary:dados.titulo,
+    description:dados.descricao || "",
+    location:dados.local || "",
+    start:{dateTime:janela.inicio,timeZone:AGENDA_FUSO},
+    end:{dateTime:janela.fim,timeZone:AGENDA_FUSO}
   };
   if(idExistente){
-    const r = await chamarAgenda("/" + encodeURIComponent(idExistente), "PATCH", evento);
-    if(r && r.id) return r.id;
-    /* o evento pode ter sido apagado na mão: cria de novo */
+    const r = await chamarAgenda("/"+encodeURIComponent(idExistente),"PATCH",evento);
+    if(r.ok && r.dados && r.dados.id) return r.dados.id;
+    if(!eventoAusente(r)) return null; // mantém ID anterior no registro local
   }
-  const novo = await chamarAgenda("", "POST", evento);
-  return novo && novo.id ? novo.id : null;
+
+  const marca = await idAgendaOrdem(ordemId,dados.chave);
+  if(!marca) return null;
+  // Se o usuário apagou um evento e depois reagendou, avançamos apenas
+  // quando a API confirmar uma geração anterior cancelada.
+  for(let geracao=0;geracao<5;geracao++){
+    const id=await idAgendaOrdem(ordemId,dados.chave,geracao);
+    const corpo=Object.assign({},evento,{id,extendedProperties:{private:{gibaChopeiras:marca}}});
+    const r=await chamarAgenda("","POST",corpo);
+    if(r.ok && r.dados && r.dados.id===id) return id;
+    if(r.status!==409) return null;
+    // POST anterior pode ter dado certo sem confirmação local.
+    const achado=await chamarAgenda("/"+encodeURIComponent(id),"GET");
+    if(!achado.ok || !achado.dados || achado.dados.id!==id) return null;
+    if(achado.dados.status==="cancelled") continue;
+    const prop=achado.dados.extendedProperties;
+    if(!prop || !prop.private || prop.private.gibaChopeiras!==marca) return null;
+    const atual=await chamarAgenda("/"+encodeURIComponent(id),"PATCH",evento);
+    return atual.ok && atual.dados && atual.dados.id===id ? id : null;
+  }
+  return null; // múltiplas gerações: exige conferência em vez de tentar para sempre
 }
 
 async function tirarDaAgenda(id){
-  if(!id) return;
-  await chamarAgenda("/" + encodeURIComponent(id), "DELETE");
+  if(!id) return true;
+  const r=await chamarAgenda("/"+encodeURIComponent(id),"DELETE");
+  return r.ok || eventoAusente(r);
 }
 
 /* Link de "pôr na agenda" à mão — é o que sobra quando não há Client ID
@@ -159,31 +201,51 @@ function compromissosDaOrdem(o){
 /* Põe a agenda de acordo com a ordem: cria o que falta, atualiza o que
    mudou, apaga o que deixou de ter data. Nunca atrapalha o salvamento —
    se a agenda não estiver ligada, sai calada. */
+/* Serializa pedidos da mesma OS, mesmo que o usuário remarca em
+   sequência. O último estado conhecido de IDs fica apenas em memória. */
+const filaAgenda = new Map();
+
 async function sincronizarAgenda(o){
-  if(!agendaDisponivel()) return;
-
-  const antes = Object.assign({}, o.eventos || {});
-  const depois = Object.assign({}, antes);
-  const querem = compromissosDaOrdem(o);
-  const chaves = querem.map(c => c.chave);
-
-  try{
-    for(const c of querem){
-      const id = await porNaAgenda(antes[c.chave], c);
-      if(id) depois[c.chave] = id;
-    }
-    for(const chave of Object.keys(antes)){
-      if(!chaves.includes(chave)){
-        await tirarDaAgenda(antes[chave]);
-        delete depois[chave];
+  if(!agendaDisponivel() || !EU.admin || !o || !o.id) return;
+  const ordemId=o.id;
+  const anterior=filaAgenda.get(ordemId);
+  const rodar=async()=>{
+    const anteriorIds=anterior ? await anterior : null;
+    const antes=Object.assign({},o.eventos || {},anteriorIds || {});
+    // IDs apagados por execução anterior não devem ressurgir por objeto antigo.
+    if(anteriorIds){
+      for(const chave of ["recolha","entrega"]){
+        if(!anteriorIds[chave]) delete antes[chave];
       }
     }
-
-    if(JSON.stringify(antes) !== JSON.stringify(depois)){
-      o.eventos = depois;
-      await db.collection("ordens").doc(o.id).update({eventos: depois});
+    const depois=Object.assign({},antes);
+    const querem=compromissosDaOrdem(o);
+    const chaves=querem.map(c=>c.chave);
+    let falhou=false;
+    for(const c of querem){
+      const id=await porNaAgenda(antes[c.chave],c,ordemId).catch(()=>null);
+      if(id) depois[c.chave]=id;
+      else falhou=true;
     }
-  }catch(e){ /* agenda é conforto, não pode derrubar o chamado */ }
+    for(const chave of ["recolha","entrega"]){
+      if(antes[chave] && !chaves.includes(chave)){
+        if(await tirarDaAgenda(antes[chave])) delete depois[chave];
+        else falhou=true; // ID desconhecido não pode ser descartado
+      }
+    }
+    if(JSON.stringify(o.eventos || {})!==JSON.stringify(depois)){
+      try{
+        o.eventos=depois;
+        await db.collection("ordens").doc(ordemId).update({eventos:depois});
+      }catch(_){falhou=true;}
+    }
+    if(falhou) try{toast("Agenda sem confirmação. Confira os compromissos antes de remarcar.", "err");}catch(_){}
+    return depois;
+  };
+  const tarefa=rodar();
+  filaAgenda.set(ordemId,tarefa);
+  try { await tarefa; }catch(_){}
+  finally{if(filaAgenda.get(ordemId)===tarefa) filaAgenda.delete(ordemId);}
 }
 
 /* Conectar a agenda: pedido explícito, uma vez. */
