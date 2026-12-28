@@ -441,8 +441,13 @@ todos os bytes antes de poder ativar, sem misturar recursos durante publicação
 O rodapé identifica o HTML efetivamente aberto. **Procurar atualização** verifica
 uma instalação completa e exige autorização para descartar rascunho; feche outras abas
 do app antes de ativar. Nenhum dado Firebase/Auth/API é guardado pelo service worker.
-O SDK Firebase é externo; se não estiver disponível em abertura offline, o app informa
-que não verificou o acesso/dados em vez de fingir uma demonstração.
+Os três bundles públicos **Firebase compat 10.14.1** estão locais e intactos,
+iguais à distribuição npm oficial e à CDN; veja vendor/firebase-10.14.1/ORIGEM.md
+e LICENSE.txt. O cache contém somente esses arquivos estáticos, nunca respostas
+Auth/Firestore/API, credenciais ou sessões. O Firebase continua responsável pela
+persistência já existente e pelas regras. Uma sessão previamente confirmada pode
+abrir offline se os dados estiverem disponíveis; perfil limpo não entra sem autenticação.
+Se um asset do SDK estiver indisponível, aparece aviso/retry, sem demonstração falsa.
 
 ## Testes
 

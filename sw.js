@@ -1,10 +1,10 @@
 /* Shell público de uma única versão. Nunca cachear Firebase/Auth/API,
    credenciais, registros, ou recursos de outros aplicativos. */
-const VERSAO = 'chopeiras-v63';
+const VERSAO = 'chopeiras-v64';
 const MANIFESTO = {
-  "version": "chopeiras-v63",
+  "version": "chopeiras-v64",
   "assets": {
-    "index.html": "d4f92c11d1fe275c2ae0f093becaa91a4df794cd234d09506dad25701763ac3d",
+    "index.html": "2606ce0b3a29e9be5cc2d3c0ce8bfb562f32988da3dc9dc7ef0cf4667c912696",
     "style.css": "03139556fac8693fc544f54daa62b90583c3f6c4b80949cd67bf05037eb51826",
     "nucleo.js": "c2bf6871fd52af55e5ff46848934574528cdf3d3ff653707d3cc4959a249c874",
     "arranque.js": "33c7242adcb3586f5f0318c34ff1f79285684daf522a74228f313a430bd2f242",
@@ -23,10 +23,14 @@ const MANIFESTO = {
     "pecas-compressores.json": "1f55b4bcdedfad403b30a73317c79fa441f0c875a4996f2b51d01d113aebc221",
     "icone-192.png": "3052dae0c6a3821636234c275afa2829c96333711ad936b11e02e122b7437b79",
     "icone-512.png": "fb99aec6d387d9b8c0e65eca93b3b80dbc20021a583c8f3afac99e59d3fe9510",
-    "icone-mascara.png": "4e806e9cf974fb4a938dfe27132147b65f32f7c22ed60f2c86c62e384712d8be"
+    "icone-mascara.png": "4e806e9cf974fb4a938dfe27132147b65f32f7c22ed60f2c86c62e384712d8be",
+    "vendor/firebase-10.14.1/firebase-app-compat.js": "2ac3f051aa8c357f050c18b6a8d57867f59ed85b61949acf21142139581f5cc4",
+    "vendor/firebase-10.14.1/firebase-auth-compat.js": "444be4c9e8bb4d16d2778177bb35fcad0f7b5b3927a81e6095a4978bad324572",
+    "vendor/firebase-10.14.1/firebase-firestore-compat.js": "a0f75faf230ae93e1618625b89d32497fed320eae790227c06aace4fc127d9ae",
+    "vendor/firebase-10.14.1/LICENSE.txt": "065e45b5674f9bf76670496e5472611b3fbd87fbeaf99336725430a9909cb687"
   }
 };
-const MANIFESTO_SHA256 = 'aeaf3bfa7e4a118413c34a2469c38b3f1ce66c1e8b428e08d38da32c1aaabca4';
+const MANIFESTO_SHA256 = '625a52aaf8ca6fe3c90488d7d109e110f17139f01463d78b5058eefca18316a4';
 const CACHE=VERSAO+"-"+MANIFESTO_SHA256.slice(0,12);
 const TEMP=CACHE+"-instalando";
 const NUMERO=VERSAO.slice("chopeiras-v".length);

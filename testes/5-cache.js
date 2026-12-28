@@ -83,13 +83,18 @@ const server=http.createServer((req,res)=>{
   semRede=true;await ctx.setOffline(true);
   await pg.reload({waitUntil:'domcontentloaded'});await pg.waitForSelector('#nav button');
   assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+(n+1));
-  // Cold offline sem SDK: somente aviso, sem falsa sessão/demo.
+  // Cold offline com SDK estático presente: perfil limpo não inventa acesso.
   const pg3=await ctx.newPage();await pg3.goto(base+'/chopeiras/',{waitUntil:'domcontentloaded'});
-  await pg3.waitForSelector('#agSDK:not([style*="display: none"])');
+  await pg3.waitForSelector('#agLogin:not([style*="display: none"])');
+  assert.equal(await pg3.evaluate(()=>firebase.SDK_VERSION),'10.14.1');
+  assert.equal(await pg3.locator('#nav button').count(),0);
+  assert(await pg3.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  // Simula perda de um asset APENAS no perfil de teste; falha sem fingir demo.
+  await pg3.evaluate(async k=>{const c=await caches.open(k);await c.delete(new URL('./vendor/firebase-10.14.1/firebase-app-compat.js',location.href));},cacheNovo);
+  await pg3.reload({waitUntil:'domcontentloaded'});await pg3.waitForSelector('#agSDK:not([style*="display: none"])');
   assert.equal(await pg3.locator('#nav button').count(),0);
   assert((await pg3.locator('#agSDK').innerText()).includes('Nenhum cadastro foi apagado'));
-  assert(await pg3.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  console.log('Cache: manifesto verificado, deploy parcial preservado, nova release aguardando, duas abas, cache irmã, offline demo e SDK indisponível em 390px.');
+  console.log('Cache: manifesto, deploy parcial, duas abas, cache irmã, offline demo, SDK estático e perfil limpo, aviso se asset ausente em 390px.');
   await ctx.close();
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exit(1);});

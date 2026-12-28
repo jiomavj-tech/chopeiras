@@ -52,9 +52,11 @@ const original = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8');
 const arranque = fs.readFileSync(path.join(RAIZ, 'arranque.js'), 'utf8');
 fs.writeFileSync(path.join(temporaria, 'arranque.js'), reescreverConfig(arranque, 'teste'));
 fs.writeFileSync(path.join(temporaria, 'arranque-cru.js'), reescreverConfig(arranque, null));
-fs.writeFileSync(path.join(temporaria, 'index.html'), original);
-fs.writeFileSync(path.join(temporaria, 'cru.html'),
-  original.replace('./arranque.js', './arranque-cru.js'));
+/* Suites de API fictícia não carregam o SDK real; a suíte PWA e o
+   teste de emuladores usam os bundles reais em servidor isolado. */
+const htmlFixture=original.replace(/<script src="\.\/vendor\/firebase-10\.14\.1\/firebase-[^"]+"><\/script>/g,"");
+fs.writeFileSync(path.join(temporaria,'index.html'),htmlFixture);
+fs.writeFileSync(path.join(temporaria,'cru.html'),htmlFixture.replace('./arranque.js','./arranque-cru.js'));
 /* O núcleo é carregado por <script src> e precisa de estar ao lado da
    página: sem ele o aplicativo nem arranca, e as quatro suítes falhavam
    todas com o mesmo erro, que não era defeito nenhum do aplicativo. */
