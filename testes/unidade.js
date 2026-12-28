@@ -168,7 +168,10 @@ eq('compromisso atravessa ano', N.janelaAgenda('2026-12-31','23:15'),
 eq('dia impossível recusado',N.janelaAgenda('2026-02-30','09:00'),null);
 eq('hora impossível recusada',N.janelaAgenda('2026-12-31','99:99'),null);
 eq('minuto impossível recusado',N.janelaAgenda('2026-12-31','12:60'),null);
-eq('hora ausente preserva padrão',N.janelaAgenda('2026-12-31','').inicio,'2026-12-31T09:00:00');
+eq('hora ausente não inventa horário',N.janelaAgenda('2026-12-31',''),null);
+eq('timestamp não é data civil',N.janelaAgenda('2026-12-31T20:00:00Z','09:00'),null);
+eq('duração escolhida cruza ano',N.janelaAgenda('2026-12-31','23:45',30).fim,'2027-01-01T00:15:00');
+eq('duração zero recusada',N.janelaAgenda('2026-12-31','09:00',0),null);
 eq('aspas e delimitador no CSV',N.celulaCsv('A;"B"'),'"A;""B"""');
 eq('neutraliza fórmula com espaço',N.celulaCsv(' =1+1'),'"\' =1+1"');
 eq('neutraliza sinal +',N.celulaCsv('+123'),'"\'+123"');

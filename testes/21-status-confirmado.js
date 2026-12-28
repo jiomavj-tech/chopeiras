@@ -38,6 +38,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Status confirmado'));
   assert.deepEqual(await pg.evaluate(()=>[__agendaMock.length,__whatsMock.length]),[0,0]);
   // Gesto separado depois de confirmação: integração usa status efetivamente gravado.
+  await pg.locator('button:has-text("Usar sugestões de horário/duração")').click();
   await pg.locator('button:has-text("Sincronizar agenda Google")').click();
   await pg.waitForFunction(()=>__LOJA.ordens.o1.eventos?.recolha==='evento-ficticio');
   await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Agenda sincronizada'));

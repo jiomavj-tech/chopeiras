@@ -348,21 +348,18 @@ const AGENDA_FUSO   = "America/Sao_Paulo";
 
 const AGENDA_HORAS  = 2;
 
-function janelaAgenda(data, hora){
-  const dia = String(data || "").slice(0,10);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dataCivil(dia)!==dia) return null;
-  const hm = hora == null || hora === "" ? "09:00" : String(hora);
-  if(!/^\d{2}:\d{2}$/.test(hm)) return null;
-  const [h,m] = hm.split(":").map(Number);
-  if(h>23 || m>59) return null;
-  // Faz aritmética civil, sem converter o horário local em outro fuso.
-  const fim = new Date(dia + "T" + hm + ":00Z");
-  fim.setUTCHours(fim.getUTCHours()+AGENDA_HORAS);
-  return {inicio:dia+"T"+hm+":00", fim:fim.toISOString().slice(0,19)};
+function janelaAgenda(data,hora,duracaoMin=AGENDA_HORAS*60){
+  const dia=typeof data==="string"?data:"",hm=typeof hora==="string"?hora:"",duracao=inteiroPrazo(duracaoMin);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dia)||dataCivil(dia)!==dia||!/^\d{2}:\d{2}$/.test(hm)||duracao===null||duracao<1||duracao>1440)return null;
+  const [h,m]=hm.split(":").map(Number);
+  if(h>23||m>59)return null;
+  const fim=new Date(dia+"T"+hm+":00Z");fim.setUTCMinutes(fim.getUTCMinutes()+duracao);
+  if(!Number.isFinite(fim.valueOf())||!/^\d{4}-/.test(fim.toISOString()))return null;
+  return {inicio:dia+"T"+hm+":00",fim:fim.toISOString().slice(0,19)};
 }
 
 function linkAgenda(dados){
-  const janela = janelaAgenda(dados.data, dados.hora);
+  const janela=janelaAgenda(dados.data,dados.hora,dados.duracaoMin);
   if(!janela) return "";
   const cru = s => String(s).replace(/[-:]/g, "");
   return "https://calendar.google.com/calendar/render?action=TEMPLATE" +
