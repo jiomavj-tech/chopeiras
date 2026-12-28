@@ -1117,7 +1117,7 @@ function novoOrcAvulso(){
 
 function mudarItemAvulso(i, campo, v){
   editando.dados.itens[i][campo] = v;
-  if(campo !== "descricao") somaAvulsoViva();
+  somaAvulsoViva();
 }
 function novoItemAvulso(){
   editando.dados.itens.push({descricao:"", qtd:"1", valorUnit:""});
@@ -1128,13 +1128,23 @@ function tirarItemAvulso(i){
   if(!editando.dados.itens.length) editando.dados.itens.push({descricao:"", qtd:"1", valorUnit:""});
   formOrcAvulso();
 }
+/* Mesmo núcleo do orçamento da OS; itens avulsos não têm grupo de
+   peça/serviço e nunca tocam o cadastro nem preços de um chamado. */
+function calcularAvulso(itens){
+  return calcularOrcamento((Array.isArray(itens)?itens:[]).map(i=>({...i,tipo:"servico"})));
+}
 function somaAvulso(){
-  return (editando.dados.itens || []).reduce((t, i) =>
-    t + (paraNumero(i.qtd) || 0) * (paraNumero(i.valorUnit) || 0), 0);
+  const soma=calcularAvulso(editando.dados.itens);
+  return soma.valido?soma.total:null;
+}
+function textoSomaAvulso(){
+  const total=somaAvulso();
+  return total===null?"Conferir itens":reais(total);
 }
 function somaAvulsoViva(){
-  const el = $("somaAvulso");
-  if(el) el.textContent = reais(somaAvulso());
+  const el=$("somaAvulso"),aviso=$("avisoAvulso");
+  if(el) el.textContent=textoSomaAvulso();
+  if(aviso) aviso.textContent=calcularAvulso(editando.dados.itens).erros[0]||"";
 }
 
 function formOrcAvulso(){
@@ -1174,8 +1184,10 @@ function formOrcAvulso(){
         '<tr><td style="font-weight:800;padding-top:8px;border-top:1px solid var(--line)">Total</td>' +
         '<td id="somaAvulso" style="text-align:right;font-weight:800;font-size:17px;' +
           'color:var(--copperhi);padding-top:8px;border-top:1px solid var(--line)">' +
-          esc(reais(somaAvulso())) + '</td></tr>' +
+          esc(textoSomaAvulso()) + '</td></tr>' +
       '</table>' +
+      '<div class="esc" id="avisoAvulso" role="status">'+esc(calcularAvulso(d.itens).erros[0]||"")+'</div>' +
+      '<div class="esc">Valor zero é permitido quando digitado explicitamente. Confira cada linha antes de emitir.</div>' +
 
       '<div class="lin">' +
         '<div><label>Validade (dias)</label><input inputmode="numeric" value="' +
@@ -1198,50 +1210,49 @@ function formOrcAvulso(){
 }
 
 function validarAvulso(){
-  const d = editando.dados;
-  if(!d.nome.trim()){ toast("Falta o nome de quem recebe.", "err"); return null; }
-  const itens = d.itens.filter(i => i.descricao.trim());
-  if(!itens.length){ toast("O orçamento está vazio.", "err"); return null; }
-  return itens;
+  const d=editando.dados;
+  if(!String(d.nome||"").trim()){toast("Falta o nome de quem recebe.","err");return null;}
+  const soma=calcularAvulso(d.itens);
+  if(!soma.valido){toast(soma.erros[0],"err");return null;}
+  const dias=(v,vazio)=>String(v??"").trim()===""?vazio:
+    (/^\d+$/.test(String(v).trim()) && Number.isSafeInteger(Number(v))?Number(v):null);
+  const validade=dias(d.validadeDias,null),prazo=dias(d.prazoDias,0);
+  if(validade===null || validade<=0 || prazo===null){
+    toast("Informe validade positiva e prazo em dias inteiros.","err");return null;
+  }
+  return {...soma,validadeDias:validade,prazoDias:prazo};
 }
 
 function whatsOrcAvulso(){
-  const d = editando.dados;
-  const itens = validarAvulso();
-  if(!itens) return;
-  const numero = soWhats(d.telefone);
-  if(!numero) return toast("Sem telefone para mandar. Gere o PDF.", "err");
-
-  const texto = "Oi! Aqui é o Giba, das chopeiras.\n\n" +
-    (d.titulo ? d.titulo + "\n\n" : "") +
-    "Ficou em " + reais(somaAvulso()) + "." +
-    (paraNumero(d.prazoDias) ? " Fica pronto em " + d.prazoDias + " dia" +
-      (Number(d.prazoDias) === 1 ? "" : "s") + " depois de aprovado." : "") +
-    (paraNumero(d.validadeDias) ? " O valor vale por " + d.validadeDias + " dias." : "") +
+  const d=editando.dados,conferido=validarAvulso();
+  if(!conferido) return;
+  const numero=soWhats(d.telefone);
+  if(!numero) return toast("Sem telefone para mandar. Gere o PDF.","err");
+  const texto="Oi! Aqui é o Giba, das chopeiras.\n\n"+
+    (d.titulo?d.titulo+"\n\n":"")+
+    "Ficou em "+reais(conferido.total)+"."+
+    (conferido.prazoDias?" Fica pronto em "+conferido.prazoDias+" dia"+
+      (conferido.prazoDias===1?"":"s")+" depois de aprovado.":"")+
+    " O valor vale por "+conferido.validadeDias+" dias."+
     "\n\nÉ só me dizer se pode fazer.";
-  window.open("https://wa.me/" + numero + "?text=" + encodeURIComponent(texto), "_blank");
+  window.open("https://wa.me/"+numero+"?text="+encodeURIComponent(texto),"_blank");
 }
 
 async function baixarOrcAvulso(){
-  const d = editando.dados;
-  const itens = validarAvulso();
-  if(!itens) return;
+  const d=editando.dados,conferido=validarAvulso();
+  if(!conferido) return;
   try{
-    const paginas = montarAvulso({
-      titulo: "Orçamento",
-      subtitulo: d.titulo,
-      cliente: d, itens: itens, total: somaAvulso(),
-      validadeDias: d.validadeDias, prazoDias: d.prazoDias,
-      observacoes: d.observacoes,
-      dataEmissao: new Date().toLocaleDateString("pt-BR"),
-      tecnico: EU.nome || "Giba Soluções"
+    const paginas=montarAvulso({
+      titulo:"Orçamento",subtitulo:d.titulo,cliente:d,itens:conferido.itens,total:conferido.total,
+      validadeDias:conferido.validadeDias,prazoDias:conferido.prazoDias,
+      observacoes:d.observacoes,dataEmissao:new Date().toLocaleDateString("pt-BR"),
+      tecnico:EU.nome||"Giba Soluções"
     });
-    baixarPDF(paginas, {
-      tituloPDF: "Orçamento — " + d.nome,
-      tecnico: EU.nome || "Giba Soluções",
-      dataEmissao: new Date().toLocaleDateString("pt-BR")
-    }, "orcamento-" + limparNome(d.nome) + ".pdf");
-  }catch(e){ toast("Não deu para gerar: " + (e.message || e), "err"); }
+    await baixarPDF(paginas,{
+      tituloPDF:"Orçamento — "+d.nome,tecnico:EU.nome||"Giba Soluções",
+      dataEmissao:new Date().toLocaleDateString("pt-BR")
+    },"orcamento-"+limparNome(d.nome)+".pdf");
+  }catch(e){toast("Não deu para gerar: "+(e.message||e),"err");}
 }
 
 /* ═══════ relatório de visita ═══════ */
@@ -1393,11 +1404,13 @@ function montarAvulso(d){
 
   /* itens com valor — o orçamento */
   if(d.itens){
+    const conferido=calcularAvulso(d.itens);
+    if(!conferido.valido || conferido.total!==d.total) throw new Error("Itens ou total do orçamento não conferem.");
     f.titulo("Itens");
-    d.itens.forEach(i => {
+    conferido.itens.forEach(i => {
       f.garantir(18);
-      const qtd = paraNumero(i.qtd) || 0, unit = paraNumero(i.valorUnit) || 0;
-      const val = reais(qtd * unit);
+      const qtd=i.qtd,unit=i.valorUnit;
+      const val=reais(centavosLinha(i)/100);
       const larguraValor = largura(paraWinAnsi(val), 10, true) + 10;
       f.escrever(PAG.ml, f.y - 9, "•", 10, false, COR.fraca);
       f.escrever(PAG.w - PAG.mr - largura(paraWinAnsi(val), 10, true), f.y - 9, val, 10, true, COR.tinta);
@@ -1411,15 +1424,15 @@ function montarAvulso(d){
     f.y -= 6;
     f.risco(PAG.ml, f.y, PAG.w - PAG.mr, f.y, COR.linha, 0.7);
     f.y -= 18;
-    const tot = reais(d.total);
+    const tot = reais(conferido.total);
     f.escrever(PAG.ml, f.y, "Total", 13, true, COR.tinta);
     f.escrever(PAG.w - PAG.mr - largura(paraWinAnsi(tot), 15, true), f.y, tot, 15, true, COR.marca);
     f.y -= 22;
 
     const notas = [];
-    if(paraNumero(d.prazoDias)) notas.push("Fica pronto em " + d.prazoDias + " dia" +
+    if(d.prazoDias) notas.push("Fica pronto em " + d.prazoDias + " dia" +
       (Number(d.prazoDias) === 1 ? "" : "s") + " depois de aprovado.");
-    if(paraNumero(d.validadeDias)) notas.push("Este valor vale por " + d.validadeDias + " dias.");
+    if(d.validadeDias) notas.push("Este valor vale por " + d.validadeDias + " dias.");
     notas.forEach(t => f.paragrafo(t, PAG.ml, f.LU, 9.5, false, COR.fraca, 12.5));
   }
 
