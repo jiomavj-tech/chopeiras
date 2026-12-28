@@ -232,28 +232,46 @@ function montarLaudo(dados, imagens){
     });
   }
 
-  if(dados.servicoExecutado || (dados.servicos || []).length){
+  if(dados.servicoExecutado || (dados.servicos || []).length || dados.criterioPecas===2&&dados.servicosLegadoNaoEstruturado){
     f.titulo("Serviço executado");
     if(dados.servicoExecutado){
       f.paragrafo(dados.servicoExecutado, PAG.ml, f.LU, 10.5, false, COR.tinta, 14);
       if((dados.servicos || []).length) f.y -= 8;
     }
+    if(dados.criterioPecas===2&&dados.servicosLegadoNaoEstruturado)f.paragrafo("Histórico de serviços legado não estruturado. Confira a OS original.",PAG.ml,f.LU,9.5,false,COR.fraca,12.5);
     /* O que foi registado na máquina, item a item, com data. É isto que
        responde "o que foi feito" quando o laudo é lido meses depois. */
     (dados.servicos || []).forEach(sv => {
       f.garantir(20);
       f.escrever(PAG.ml, f.y - 9, "•", 10, false, COR.fraca);
-      f.escrever(PAG.ml + 12, f.y - 9, sv.tipo, 10, true, COR.tinta);
-      f.escrever(PAG.w - PAG.mr - largura(paraWinAnsi(sv.quando), 8.5, false), f.y - 9,
-               sv.quando, 8.5, false, COR.fraca);
-      f.y -= 14;
+      if(dados.criterioPecas===2)f.paragrafo([sv.tipo,sv.quando].filter(Boolean).join(" · "),PAG.ml+12,f.LU-12,10,true,COR.tinta,14);
+      else{
+        f.escrever(PAG.ml + 12, f.y - 9, sv.tipo, 10, true, COR.tinta);
+        f.escrever(PAG.w - PAG.mr - largura(paraWinAnsi(sv.quando), 8.5, false), f.y - 9,
+                 sv.quando, 8.5, false, COR.fraca);
+        f.y -= 14;
+      }
       if(sv.peca)    f.paragrafo(sv.peca,    PAG.ml + 12, f.LU - 12, 9.5, false, COR.tinta, 12.5);
       if(sv.detalhe) f.paragrafo(sv.detalhe, PAG.ml + 12, f.LU - 12, 9.5, false, COR.fraca, 12.5);
       f.y -= 5;
     });
   }
 
-  if((dados.pecas || []).length){
+  if(dados.criterioPecas===2){
+    f.titulo("Peças declaradas substituídas nesta revisão");
+    if(!dados.pecas?.length)f.paragrafo("Nenhuma peça foi declarada nesta revisão. Isto não comprova ausência de troca.",PAG.ml,f.LU,9.5,false,COR.fraca,12.5);
+    (dados.pecas||[]).forEach(p=>{
+      f.paragrafo(p.qtd+" × "+p.descricao+" · declaração confirmada pelo técnico ("+
+        (p.origem==="orcado"?"referência do orçamento":p.origem==="anterior"?"referência da revisão anterior":"registro manual")+")",PAG.ml,f.LU,10,false,COR.tinta,13.5);
+    });
+    if(dados.aprovado){
+      f.titulo("Orçamento aprovado — referência de valores");
+      f.paragrafo("A aprovação do orçamento não comprova execução, substituição ou valor cobrado.",PAG.ml,f.LU,9.5,false,COR.fraca,12.5);
+      (dados.pecasOrcadas||[]).forEach(p=>f.paragrafo(String(p.qtd??"Não informado")+" × "+String(p.descricao||"Peça sem descrição")+
+        " · Valor orçado: "+(centavosLinha(p)===null?"Não informado":reais(centavosLinha(p)/100)),PAG.ml,f.LU,10,false,COR.tinta,13.5));
+      if(dados.totais)f.paragrafo("Total do orçamento aprovado: "+dados.totais,PAG.ml,f.LU,10.5,true,COR.tinta,14);
+    }
+  }else if((dados.pecas || []).length){
     f.titulo("Peças substituídas");
     dados.pecas.forEach(p => {
       f.garantir(15);
@@ -500,7 +518,7 @@ function blocoHistoricoLaudo(o){
       (Array.isArray(l.componentes)?l.componentes.filter(Boolean).map(x=>'<div><b>'+esc(x.nome)+'</b><div style="white-space:pre-wrap">'+esc(x.ensaios)+'</div><div>'+esc(x.conclusao)+'</div></div>').join(""):'')+
       (l.servicoExecutado?'<div><b>Serviço executado</b><div style="white-space:pre-wrap">'+esc(l.servicoExecutado)+'</div></div>':'')+
       (l.recomendacoes?'<div><b>Recomendações</b><div style="white-space:pre-wrap">'+esc(l.recomendacoes)+'</div></div>':'')+
-      (Array.isArray(l.pecas)&&l.pecas.length?'<div><b>Peças registradas</b><div>'+l.pecas.filter(Boolean).map(p=>esc(p.qtd)+' × '+esc(p.descricao)+(l.contexto?.aprovado?' · '+esc(valorOrcTexto(p.valorUnit)):'')).join("<br>")+'</div></div>':'')+
+      (Array.isArray(l.pecas)&&l.pecas.length?'<div><b>'+(l.criterioPecas===2?'Peças declaradas substituídas nesta revisão':'Peças registradas')+'</b><div>'+l.pecas.filter(Boolean).map(p=>esc(p.qtd)+' × '+esc(p.descricao)+(l.criterioPecas!==2&&l.contexto?.aprovado?' · '+esc(valorOrcTexto(p.valorUnit)):'')).join("<br>")+'</div></div>':'')+
       (l.contexto?'<button class="btn sm" id="btPdfRev'+i+'" onclick="baixarLaudo('+i+')">Baixar PDF da revisão</button>':
         '<div class="esc">Registro legado preservado. O contexto documental original não foi armazenado; não será reconstruído como PDF antigo.</div>')+'</details>';
   }).join("");
@@ -547,23 +565,43 @@ function montarLaudoForm(){
   const o=editando?.dados,l=o?.laudo;
   if(!EU.admin || !ordemVisivel(o) || lerEnvioFicha())return toast("Confira a alteração anterior antes de emitir laudo.","err");
   if((!l && !podeLaudo(o)) || (l && !laudoVinculado(l,o)))return toast("Confira a situação e vínculo da OS.","err");
-  const aprovado = o.decisaoCliente && o.decisaoCliente.valor === "aprovado";
-  const pecasDoOrcamento = (aprovado && o.orcamento ? o.orcamento.itens : [])
-    .filter(i => i.tipo === "peca")
-    .map(i => ({descricao:i.descricao, qtd:i.qtd, valorUnit:i.valorUnit}));
-
+  const pecasDoOrcamento=pecasOrcadasLaudo(o);
   editando.laudo = {
     problemaConstatado: l ? l.problemaConstatado : "",
     componentes: l ? JSON.parse(JSON.stringify(l.componentes || [])) : [],
     servicoExecutado: l ? l.servicoExecutado : "",
     recomendacoes: l ? l.recomendacoes : "",
-    pecas: l ? JSON.parse(JSON.stringify(l.pecas || [])) : pecasDoOrcamento,
+    pecas:[],pecasOrcadas:pecasDoOrcamento,pecasAnteriores:JSON.parse(JSON.stringify(Array.isArray(l?.pecas)?l.pecas:[])),
+    quantidadesPecas:{},manualDesc:"",manualQtd:"",
     tecnico: l ? l.tecnico : (EU.nome || "Giba Soluções")
   };
   editando.modo = "laudo";
   verOrdem();
 }
 
+function pecasOrcadasLaudo(o){
+  if(o.decisaoCliente?.valor!=="aprovado"||!Array.isArray(o.orcamento?.itens))return [];
+  return o.orcamento.itens.map((p,indice)=>({p,indice})).filter(x=>x.p?.tipo==="peca")
+    .map(({p,indice})=>({indice,descricao:p.descricao??"",qtd:p.qtd??null,valorUnit:p.valorUnit??null,pecaId:p.pecaId??null}));
+}
+function campoQtdPecaLaudo(origem,i,v){
+  const e=editando?.laudo;if(e&&!e.gravando)e.quantidadesPecas[origem+":"+i]=v;
+}
+function campoManualPecaLaudo(k,v){
+  const e=editando?.laudo;if(e&&!e.gravando&&["manualDesc","manualQtd"].includes(k))e[k]=v;
+}
+function confirmarPecaLaudo(origem,i){
+  const e=editando?.laudo;if(!e||e.gravando||!["orcado","anterior","manual"].includes(origem))return;
+  const p=origem==="orcado"?e.pecasOrcadas[i]:origem==="anterior"?e.pecasAnteriores[i]:{descricao:e.manualDesc};
+  const desc=String(p?.descricao||"").trim(),qtd=decimalCadastro(origem==="manual"?e.manualQtd:e.quantidadesPecas[origem+":"+i],3);
+  if(!desc||qtd===null||qtd<=0)return toast("Informe descrição e quantidade realmente substituída (até três casas).","err");
+  if(e.pecas.some(x=>normalBusca(x.descricao)===normalBusca(desc)))return toast("Peça já declarada. Confira a quantidade ou retire a linha anterior.","err");
+  if(!confirm("Declarar que "+qtd+" × "+desc+" foi realmente substituída nesta OS? Isso não confirma valor cobrado nem muda o orçamento."))return;
+  e.pecas.push({descricao:desc,qtd,origem,referencia:origem==="orcado"?p.indice:origem==="anterior"?i:null,confirmada:true});
+  if(origem==="manual"){e.manualDesc="";e.manualQtd="";}
+  else delete e.quantidadesPecas[origem+":"+i];
+  verOrdem();
+}
 function formLaudo(){
   const e = editando.laudo;
   const usados = e.componentes.map(c => c.nome);
@@ -617,16 +655,14 @@ function formLaudo(){
       'conexão elétrica e testado o ciclo completo." style="min-height:80px" oninput="mudarCampoLaudo(\'servicoExecutado\',this.value)">' +
       esc(e.servicoExecutado) + '</textarea>' +
 
-    '<h3>Peças substituídas</h3>' +
-    (e.pecas.length
-      ? '<div class="esc">Vieram do orçamento aprovado. Tire as que não foram trocadas.</div>' +
-        e.pecas.map((p, i) =>
-          '<div class="itemOrc" style="display:flex;justify-content:space-between;gap:10px;' +
-            'align-items:center"><div>' + esc(p.qtd) + ' × ' + esc(p.descricao) +
-            '<div class="dt">' + esc(reais((Number(p.qtd)||0)*(Number(p.valorUnit)||0))) + '</div></div>' +
-            '<button class="btn dg sm" onclick="tirarPecaLaudo(' + i + ')">×</button></div>').join("")
-      : '<div class="esc">Nenhuma peça — ou o orçamento não foi aprovado, ou o serviço não ' +
-        'trocou nada.</div>') +
+    '<h3>Peças do orçamento aprovado</h3>' +
+    '<div class="esc">Aprovação não comprova execução nem substituição. Os valores abaixo são apenas orçados.</div>'+
+    (e.pecasOrcadas.length?e.pecasOrcadas.map((p,i)=>'<div class="itemOrc"><div>'+esc(p.qtd??"Não informado")+' × '+esc(p.descricao)+'</div><div class="dt">Valor orçado: '+esc(centavosLinha(p)===null?"Não informado":reais(centavosLinha(p)/100))+'</div><label>Quantidade realmente substituída</label><input id="qtdOrcada'+i+'" inputmode="decimal" value="'+esc(e.quantidadesPecas["orcado:"+i]||"")+'" oninput="campoQtdPecaLaudo(\'orcado\','+i+',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'orcado\','+i+')">Declarar substituição</button></div>').join(""):'<div class="esc">Nenhuma peça de orçamento aprovado.</div>')+
+    (e.pecasAnteriores.length?'<h3>Referência da revisão anterior</h3><div class="esc">Registros preservados no laudo anterior; reconfirme somente o que foi verificado para esta revisão.</div>'+e.pecasAnteriores.map((p,i)=>'<div class="itemOrc"><div>'+esc(p?.qtd??"Não informado")+' × '+esc(p?.descricao||"")+'</div><label>Quantidade reconfirmada</label><input inputmode="decimal" value="'+esc(e.quantidadesPecas["anterior:"+i]||"")+'" oninput="campoQtdPecaLaudo(\'anterior\','+i+',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'anterior\','+i+')">Reconfirmar substituição</button></div>').join(""):'')+
+    '<h3>Peças declaradas substituídas nesta revisão</h3>'+
+    (e.pecas.length?e.pecas.map((p,i)=>'<div class="itemOrc"><div>'+esc(p.qtd)+' × '+esc(p.descricao)+'</div><div class="dt">Declaração confirmada; sem valor cobrado atribuído.</div><button class="btn dg sm" onclick="tirarPecaLaudo('+i+')">Retirar declaração</button></div>').join(""):'<div class="esc">Nenhuma peça declarada nesta revisão. Não significa necessariamente que não houve troca.</div>')+
+    '<label>Peça substituída não listada (descrição)</label><input id="pecaManualLaudo" value="'+esc(e.manualDesc||"")+'" oninput="campoManualPecaLaudo(\'manualDesc\',this.value)">'+
+    '<label>Quantidade realmente substituída</label><input id="qtdManualLaudo" inputmode="decimal" value="'+esc(e.manualQtd||"")+'" oninput="campoManualPecaLaudo(\'manualQtd\',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'manual\',0)">Declarar peça manual</button>' +
 
     '<h3>Recomendações</h3>' +
     '<textarea id="l_recomenda" placeholder="Recomendada a limpeza do condensador a cada ' +
@@ -671,7 +707,7 @@ function mudarEnsaio(i, campo, valor){
 function tirarEnsaio(i){if(editando.laudo.gravando)return;editando.laudo.componentes.splice(i,1);verOrdem();}
 function tirarPecaLaudo(i){if(editando.laudo.gravando)return;editando.laudo.pecas.splice(i,1);verOrdem();}
 
-function contextoLaudo(o,c,cho,fotoProvas=[]){
+function contextoLaudo(o,c,cho,fotoProvas=[],criterioNovo=false){
   const comparacao=compararComponentes(cho.fichaOriginal?.itens,cho.componentes);
   const itens=comparacao.atuais.map(({novo:x,antes,estado})=>({
     tipo:String(x.tipo||""),resumo:resumoRegistroComponente(x),
@@ -690,8 +726,17 @@ function contextoLaudo(o,c,cho,fotoProvas=[]){
       gas:cho.compressorGas?"Gás "+cho.compressorGas:""},
     problemaRelatado:String(o.problemaRelatado||""),
     ficha:{desde:cho.fichaOriginal?dataCurta(String(cho.fichaOriginal.quando).slice(0,10)):"",itens},
-    servicos:(Array.isArray(o.servicos)?o.servicos:[]).map(x=>({quando:dataCurta(String(x.quando).slice(0,10)),tipo:String(x.tipo||""),
-      detalhe:String(x.detalhe||""),peca:x.componente?String(x.componente.tipo||"")+": "+resumoComponente(x.componente):""})),
+    servicos:(Array.isArray(o.servicos)?o.servicos:[]).map(x=>{
+      if(!criterioNovo)return {quando:dataCurta(String(x.quando).slice(0,10)),tipo:String(x.tipo||""),detalhe:String(x.detalhe||""),peca:x.componente?String(x.componente.tipo||"")+": "+resumoComponente(x.componente):""};
+      const confirmado=trocaDeclaradaRelatorio(x),dia=dataCivil(x?.quando);
+      return {quando:dia?formatoDataRelatorio(dia):"",tipo:String(x?.tipo||"Serviço sem tipo informado"),detalhe:String(x?.detalhe||""),
+        peca:x?.componente?(confirmado?"Troca declarada com confirmação registrada: ":"Componente documentado, sem confirmação estruturada de troca: ")+String(x.componente.tipo||"")+" — "+resumoRegistroComponente(x.componente)+
+          (confirmado&&x.substituicao.anterior?"; anterior: "+String(x.substituicao.anterior.tipo||"")+" — "+resumoRegistroComponente(x.substituicao.anterior):"")+
+          (confirmado&&x.substituicao.modo==="acrescentar"?"; registro anterior não identificado":"")+
+          (confirmado&&x.substituicao.mesmosDados===true?"; dados anterior e posterior iguais":""):"",quandoOriginal:String(x?.quando??""),componente:x?.componente?JSON.parse(JSON.stringify(x.componente)):null,
+        substituicao:x?.substituicao?JSON.parse(JSON.stringify(x.substituicao)):null};
+    }),
+    ...(criterioNovo?{pecasOrcadas:pecasOrcadasLaudo(o),servicosLegadoNaoEstruturado:o.servicos!=null&&!Array.isArray(o.servicos)}:{}),
     aprovado,totais:aprovado&&o.orcamento?valorOrcTexto(o.orcamento.total):"",
     fotos:Array.isArray(o.fotos)?o.fotos.slice():[],fotoProvas
   };
@@ -712,10 +757,12 @@ async function salvarLaudo(){
     problemaConstatado:$("l_constatado").value.trim(),
     componentes:e.componentes.filter(c=>c.nome).map(c=>({nome:c.nome,ensaios:(c.ensaios||"").trim(),conclusao:(c.conclusao||"").trim()})),
     servicoExecutado:$("l_servico").value.trim(),recomendacoes:$("l_recomenda").value.trim(),
-    pecas:JSON.parse(JSON.stringify(e.pecas||[])),tecnico:$("l_tecnico").value.trim(),
+    pecas:JSON.parse(JSON.stringify(e.pecas||[])),criterioPecas:2,tecnico:$("l_tecnico").value.trim(),
     emitidoEm:new Date().toISOString(),numero:o.laudo?.numero||numeroLaudo(),
     revisao:o.laudo?anteriores.reduce((max,x)=>Math.max(max,revisaoLaudo(x)),revisaoLaudo(o.laudo))+1:1
   };
+  if(laudo.pecas.some(p=>p.confirmada!==true||!String(p.descricao||"").trim()||decimalCadastro(p.qtd,3)===null||p.qtd<=0||!["orcado","anterior","manual"].includes(p.origem)))
+    return toast("Confira explicitamente cada peça declarada antes de emitir.","err");
   if(!laudo.problemaConstatado&&!laudo.servicoExecutado)
     return toast("Um laudo sem problema constatado nem serviço executado não diz nada.","err");
   if(!laudo.tecnico)return toast("Informe quem assina o laudo.","err");
@@ -754,7 +801,7 @@ async function salvarLaudo(){
       }catch(_){/* ausência explícita, não inventa evidência */}
       fotoProvas.push({id,sha});
     }
-    laudo.contexto=contextoLaudo(atual,cliente,maquina,fotoProvas);
+    laudo.contexto=contextoLaudo(atual,cliente,maquina,fotoProvas,true);
     if(!vigente())return;
     const mudanca={laudo,naoLidoCliente:true,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
     if(atual.laudo)mudanca.laudosAnteriores=historicoLaudos(atual).concat([atual.laudo]);
@@ -837,8 +884,9 @@ async function baixarLaudo(indice=null){
     const dados={...ctx,dataLaudo:quando(l.emitidoEm),numeroLaudo:l.numero||"",revisao:revisaoLaudo(l),legado,
       problemaConstatado:l.problemaConstatado,componentes:l.componentes,servicoExecutado:l.servicoExecutado,
       recomendacoes:l.recomendacoes,tecnico:l.tecnico,
-      pecas:(Array.isArray(l.pecas)?l.pecas:[]).map(p=>({descricao:p.descricao,qtd:p.qtd,
-        valor:ctx.aprovado?(centavosLinha(p)===null?"Não informado":reais(centavosLinha(p)/100)):""})),
+      ...(l.criterioPecas===2?{criterioPecas:2}:{}),
+      pecas:(Array.isArray(l.pecas)?l.pecas:[]).map(p=>l.criterioPecas===2?{descricao:p.descricao,qtd:p.qtd,origem:p.origem}:
+        ({descricao:p.descricao,qtd:p.qtd,valor:ctx.aprovado?(centavosLinha(p)===null?"Não informado":reais(centavosLinha(p)/100)):""})),
       fotos:refsFoto,fotosIndisponiveis:indisponiveis};
     if(!vigente())return;
     const paginas=montarLaudo(dados,imagens),blob=escreverPDF(paginas,imagens,dados);

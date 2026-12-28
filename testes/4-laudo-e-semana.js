@@ -190,13 +190,13 @@ const JPEG_2x2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc
   await pg.waitForSelector('button:has-text("Emitir o laudo")', { timeout: 5000 });
   ok('chamado concluído oferece emitir o laudo');
 
-  // ── 8. as peças do orçamento aprovado já vêm preenchidas
+  // ── 8. orçamento é referência, sem presumir execução
   await pg.click('button:has-text("Emitir o laudo")');
   await pg.waitForSelector('#l_constatado');
-  const pecas = await pg.evaluate(() => editando.laudo.pecas);
-  (pecas.length === 1 && pecas[0].descricao.includes('Relé'))
-    ? ok('peças vêm do orçamento aprovado, sem serviço junto')
-    : falha('peças: ' + JSON.stringify(pecas));
+  const pecas = await pg.evaluate(() => ({declaradas:editando.laudo.pecas,orcadas:editando.laudo.pecasOrcadas}));
+  (pecas.declaradas.length===0 && pecas.orcadas.length===1 && pecas.orcadas[0].descricao.includes('Relé'))
+    ? ok('orçamento aparece separado, sem presumir peça substituída')
+    : falha('peças: '+JSON.stringify(pecas));
 
   // ── 9. o ensaio escolhido traz o texto do material do Giba
   await pg.selectOption('select[onchange^="porEnsaio"]', { label: 'Relé de partida voltimétrico' });
@@ -230,6 +230,7 @@ const JPEG_2x2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc
   await pg.fill('#l_recomenda', 'Limpeza do condensador a cada três meses.');
   const conclusao = pg.locator('.itemOrc').first().locator('input').first();
   await conclusao.fill('componente condenado, substituído');
+  await pg.fill('#qtdOrcada0','1');pg.once('dialog',d=>d.accept());await pg.click('button:has-text("Declarar substituição")');
   await pg.click('#btLaudo');
   await pg.waitForTimeout(700);
   const laudo = await pg.evaluate(() => window.__LOJA.ordens.o1.laudo);
