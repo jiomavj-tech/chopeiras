@@ -54,15 +54,18 @@ const server=http.createServer((req,res)=>{
   assert(!(await pg.evaluate(()=>caches.keys())).includes(cacheNovo));
   assert(!(await pg.evaluate(n=>fetch('./nucleo.js?v='+n).then(r=>r.text()),n)).includes('FIXTURE-RELEASE-NOVA'));
   await pg.reload();await pg.waitForSelector('#nav button');assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+n);
-  // Agora conjunto novo completo: fica aguardando, a versão antiga
-  // continua coerente online e não recebe bytes da nova.
+  // Abra uma segunda aba da versão antiga ANTES de instalar a nova,
+  // evitando que o próprio register da segunda aba concorra com update().
+  const pg2=await ctx.newPage();await pg2.goto(base+'/chopeiras/?demo');await pg2.waitForSelector('#nav button');
+  await pg2.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await pg.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  // Agora conjunto novo completo: fica aguardando com duas abas antigas.
   parcial=false;
   await pg.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
   await pg.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting);
   assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+n);
   assert.equal(await pg.evaluate(v=>fetch('./nucleo.js?v='+v).then(r=>r.status),n+1),503);
   assert(!(await pg.evaluate(n=>fetch('./nucleo.js?v='+n).then(r=>r.text()),n)).includes('FIXTURE-RELEASE-NOVA'));
-  const pg2=await ctx.newPage();await pg2.goto(base+'/chopeiras/?demo');await pg2.waitForSelector('#nav button');
   const negado=await pg.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration(),c=new MessageChannel();return new Promise(resolve=>{c.port1.onmessage=e=>resolve(e.data.ok);r.waiting.postMessage({tipo:'ATIVAR_VERSAO'},[c.port2]);});});
   assert.equal(negado,false);await pg2.close();
   await pg.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration(),c=new MessageChannel();await new Promise(resolve=>{navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});r.waiting.postMessage({tipo:'ATIVAR_VERSAO'},[c.port2]);});});
