@@ -4,30 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chopeiras — Giba Soluções</title>
-<meta name="giba-release" content="67">
+<meta name="giba-release" content="68">
 <meta name="description" content="Gestão de manutenção de chopeiras: clientes, equipamentos, ordens de serviço e laudo.">
 <meta name="theme-color" content="#101820">
-<link rel="manifest" href="./manifest.webmanifest?v=67">
-<link rel="icon" href="./icone-192.png?v=67">
-<link rel="apple-touch-icon" href="./icone-192.png?v=67">
-<link rel="stylesheet" href="./style.css?v=67">
+<link rel="manifest" href="./manifest.webmanifest?v=68">
+<link rel="icon" href="./icone-192.png?v=68">
+<link rel="apple-touch-icon" href="./icone-192.png?v=68">
+<link rel="stylesheet" href="./style.css?v=68">
 </head>
 <body>
 <div id="faixaRede"></div>
 <div id="faixaCarga" role="status" hidden></div>
+<div id="faixaAcesso" class="alert yel" role="status" hidden></div>
 <div id="faixaRascunho" role="status" hidden></div>
 
 <!-- ══════════════ PORTÃO DE ACESSO ══════════════ -->
-<script src="./vendor/firebase-10.14.1/firebase-app-compat.js?v=67"></script>
-<script src="./vendor/firebase-10.14.1/firebase-auth-compat.js?v=67"></script>
-<script src="./vendor/firebase-10.14.1/firebase-firestore-compat.js?v=67"></script>
+<script src="./vendor/firebase-10.14.1/firebase-app-compat.js?v=68"></script>
+<script src="./vendor/firebase-10.14.1/firebase-auth-compat.js?v=68"></script>
+<script src="./vendor/firebase-10.14.1/firebase-firestore-compat.js?v=68"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 
 
 <div id="authGate" style="position:fixed;inset:0;z-index:99999;background:var(--bg);display:flex;
      align-items:center;justify-content:center;padding:20px;overflow:auto">
   <div style="max-width:400px;width:100%;text-align:center">
-    <img src="./icone-192.png?v=67" alt="" width="72" height="72" style="border-radius:16px;margin-bottom:14px">
+    <img src="./icone-192.png?v=68" alt="" width="72" height="72" style="border-radius:16px;margin-bottom:14px">
     <div class="brand">Giba Soluções</div>
     <h1 style="margin-bottom:18px">Chopeiras</h1>
 
@@ -50,6 +51,11 @@
     <div id="agSDK" style="display:none">
       <div class="alert red">O componente necessário para verificar o acesso e carregar os dados não chegou. Reconecte à internet e tente novamente. Nenhum cadastro foi apagado; não estamos exibindo uma demonstração.</div>
       <button class="btn pri" onclick="location.reload()">Tentar novamente</button>
+    </div>
+    <div id="agRevalidar" style="display:none">
+      <div id="agRevalidarMsg" class="alert yel" role="status" aria-live="polite" tabindex="-1">Conferindo o acesso no servidor.</div>
+      <button id="agRevalidarBt" class="btn pri" onclick="revalidarSessao()" disabled>Verificar autorização</button>
+      <button class="btn" onclick="agSair()">Sair</button>
     </div>
     <div id="agFalha" style="display:none">
       <div class="alert red">Não foi possível verificar seu acesso agora. Isso não significa que o acesso está pendente.</div>
@@ -108,11 +114,11 @@
 <main class="wrap" id="tela"></main>
 
 <div class="foot">
-  <span id="versaoApp">versão 67</span> ·
+  <span id="versaoApp">versão 68</span> ·
   <a href="#" onclick="procurarAtualizacao();return false;">procurar atualização</a> ·
   <a href="#" onclick="sair();return false;">sair</a> ·
   <a href="#" onclick="verConfiguracao();return false;">como ligar ao Firebase</a>
-  <a href="./vendor/firebase-10.14.1/LICENSE.txt?v=67" target="_blank" rel="noopener">Licenças do SDK</a>
+  <a href="./vendor/firebase-10.14.1/LICENSE.txt?v=68" target="_blank" rel="noopener">Licenças do SDK</a>
   <span id="avisoColada"></span>
 </div>
 
@@ -130,19 +136,19 @@
      base      atalhos, estado em memória, navegação
      depois    uma área por ficheiro, em qualquer ordem entre si
      ═══════════════════════════════════════════════════════════════ -->
-<script src="./nucleo.js?v=67"></script>
-<script src="./arranque.js?v=67"></script>
-<script src="./base.js?v=67"></script>
-<script src="./clientes.js?v=67"></script>
-<script src="./chopeiras.js?v=67"></script>
-<script src="./importar.js?v=67"></script>
-<script src="./acessos.js?v=67"></script>
-<script src="./chamados.js?v=67"></script>
-<script src="./integracoes.js?v=67"></script>
-<script src="./servicos.js?v=67"></script>
-<script src="./orcamento.js?v=67"></script>
-<script src="./documentos.js?v=67"></script>
-<script src="./demo.js?v=67"></script>
+<script src="./nucleo.js?v=68"></script>
+<script src="./arranque.js?v=68"></script>
+<script src="./base.js?v=68"></script>
+<script src="./clientes.js?v=68"></script>
+<script src="./chopeiras.js?v=68"></script>
+<script src="./importar.js?v=68"></script>
+<script src="./acessos.js?v=68"></script>
+<script src="./chamados.js?v=68"></script>
+<script src="./integracoes.js?v=68"></script>
+<script src="./servicos.js?v=68"></script>
+<script src="./orcamento.js?v=68"></script>
+<script src="./documentos.js?v=68"></script>
+<script src="./demo.js?v=68"></script>
 
 
 <script>
