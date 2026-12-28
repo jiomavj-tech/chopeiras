@@ -487,6 +487,25 @@ function dataAgendaPendente(o){
   if(ETAPAS.aEntregar.includes(o.status)) return a.entregaPrevista || "";
   return "";
 }
+/* O roteiro é civil de Santa Catarina, mesmo se o navegador estiver
+   em outro fuso. Não deduz data nem horário de timestamp legado. */
+function hojeAgenda(instante=new Date()){
+  try{
+    const partes=new Intl.DateTimeFormat("en-CA",{timeZone:AGENDA_FUSO,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(instante);
+    const p=Object.fromEntries(partes.map(x=>[x.type,x.value]));
+    return dataCivil(p.year+"-"+p.month+"-"+p.day);
+  }catch(_){return "";}
+}
+function agendaPendenteClassificada(o,referencia=hojeAgenda()){
+  const acao=ETAPAS.aBuscar.includes(o?.status)?"recolha":ETAPAS.aEntregar.includes(o?.status)?"entrega":"";
+  if(!acao)return {acao:"",data:"",original:null,janela:situacaoAConferir(o)?"conferir":"oficina",dias:null};
+  const original=o.agenda?.[acao==="recolha"?"recolhaPrevista":"entregaPrevista"];
+  if(original===null||original===undefined||original==="")return {acao,data:"",original,janela:"semData",dias:null};
+  const data=typeof original==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(original)?dataCivil(original):"";
+  if(!data||!referencia)return {acao,data:"",original,janela:"dataInvalida",dias:null};
+  const dias=diasAte(data,referencia);
+  return {acao,data,original,dias,janela:dias===null?"dataInvalida":dias<0?"atrasados":dias===0?"hoje":dias<=7?"proximos":"alem"};
+}
 
 /* Busca textual conservativa: compara termos, mantém os zeros e não
    confunde identificadores com associações de cadastro. */
@@ -550,8 +569,8 @@ function celulaCsv(v){
 }
 
 function csvSemana(linhas){
-  const cab=["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista","Status original"];
-  return "\uFEFF"+[cab,...linhas.map(x=>[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data,x.statusOriginal])]
+  const cab=["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista","Status original","Janela do roteiro","Data original a conferir","Orçamento"];
+  return "\uFEFF"+[cab,...linhas.map(x=>[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data,x.statusOriginal,x.janela,x.dataOriginal,x.orcamento])]
     .map(l=>l.map(celulaCsv).join(";")).join("\r\n")+"\r\n";
 }
 
@@ -605,7 +624,7 @@ if(typeof module !== "undefined" && module.exports){
     limparNome,
     hojeISO,
     dataCivil,
-    dataAgendaPendente,
+    dataAgendaPendente,hojeAgenda,agendaPendenteClassificada,
     normalBusca,
     termosBusca,
     combinaBusca,
