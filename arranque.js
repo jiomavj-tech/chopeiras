@@ -239,7 +239,7 @@ function pintarRede(){
   const fora = !navigator.onLine;
   const {pendentes:n, falhas, anteriores} = SINCRONIA;
   if(!fora && !n && !falhas && !anteriores){ f.style.display = "none"; f.replaceChildren(); return; }
-  f.style.display = "";
+  f.style.display = "block";
   f.className = falhas || anteriores ? "falha" : fora ? "fora" : "sinc";
   const textos=[];
   if(fora) textos.push("Sem internet.");

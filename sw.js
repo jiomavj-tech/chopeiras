@@ -7,7 +7,7 @@ const MANIFESTO = {
     "index.html": "1062bf0dba8ce845b5661ac95155f6d136a19180c25e9d12b7e6a8e7ca7f1401",
     "style.css": "bcd624bec8b8b1d06d0ec273f79f58d906cb22cd0eb5a80ddde9d1bb7daa0dbc",
     "nucleo.js": "6d512a40a4d4c7618be86f6b184cc3a45cea57159db6ea702321d58a5e4bacdd",
-    "arranque.js": "a0b4bbef6fa7aa12b7906129bf5aa74498b372656025f7fa39356681675ad4b9",
+    "arranque.js": "e541451c5eb6fe1137e032c3c467d3f988289d92facd41eabf65ca8b2c2fcfcc",
     "base.js": "f18daf4f444dfaf8d8eff68f22c916331ceeb8c40d2b41508d724146877f6e1a",
     "clientes.js": "818cb98a7da9553c18a8bf50775013eb1fd51665794bd59fc7df110eb8fc77f4",
     "chopeiras.js": "55ee67a10a8573e8e638d7b6903f4b7e8f21b239120ab5503e8216c4fc77f3e0",
@@ -30,7 +30,7 @@ const MANIFESTO = {
     "vendor/firebase-10.14.1/LICENSE.txt": "065e45b5674f9bf76670496e5472611b3fbd87fbeaf99336725430a9909cb687"
   }
 };
-const MANIFESTO_SHA256 = 'c4c77f82283cb3ffa43bcd2a55295d9eebdec94ae8cddc5dc916e1aa9639b74e';
+const MANIFESTO_SHA256 = 'c1551558a8d7ab4fe696e728298cf88b44c84cd4fb490312d8fc1b2aeeff0a93';
 const CACHE=VERSAO+"-"+MANIFESTO_SHA256.slice(0,12);
 const TEMP=CACHE+"-instalando",REPARO=CACHE+"-reparando";
 const NUMERO=VERSAO.slice("chopeiras-v".length);

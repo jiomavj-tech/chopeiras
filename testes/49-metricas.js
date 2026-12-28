@@ -45,8 +45,10 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.fill('#buscaSemana',id);
   assert.equal(await pg.locator('#listaSemana .reg').count(),1);
   const abrir=pg.locator('#listaSemana button').filter({hasText:'Abrir'});
-  assert((await abrir.boundingBox()).height>=44);await abrir.focus();
-  assert(await abrir.evaluate(e=>getComputedStyle(e).outlineStyle==='solid'));
+  assert((await abrir.boundingBox()).height>=44);
+  // Focus-visible é modalidade de teclado: percorra Tab de verdade em vez de focus() após clique.
+  for(let n=0;n<15&&!(await abrir.evaluate(e=>e===document.activeElement));n++)await pg.keyboard.press('Tab');
+  assert(await abrir.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')&&getComputedStyle(e).outlineStyle==='solid'));
   await pg.keyboard.press('Enter');
   assert.equal(await pg.evaluate(()=>editando.id),id);
   assert((await painel.innerText()).includes('Valores precisam de conferência'));
