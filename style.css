@@ -153,3 +153,10 @@ ol.passos li{margin-bottom:7px}
   outline:2px solid var(--copperhi);outline-offset:2px
 }
 @media(max-width:360px){.semanaLinha{grid-template-columns:minmax(0,1fr)}.semanaLinha .btn{justify-self:start}}
+
+@media(max-width:360px){
+  #tela .card,#tela .reg,#listaSemana,#listaChamados,#listaChopeiras{min-width:0;max-width:100%}
+  #tela .pill,#tela .btn,#tela .esc{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+  #listaSemana .reg .top>.btn,#listaChamados .reg .top>.btn,#listaChopeiras .reg .top>.btn{flex:0 0 auto}
+  .semanaFiltros select{min-width:0;max-width:100%}
+}
