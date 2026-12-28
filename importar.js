@@ -52,6 +52,17 @@ function problemaFotoImportada(v,limite){
   return "";
 }
 
+/* A apresentação não confia em referências antigas: apenas imagens locais
+   com MIME, limite e assinatura coerentes. Nunca transforma URL externa
+   em requisição, nem altera o valor guardado no cadastro. */
+function miniaturaLocal(v){
+  return typeof v==="string" && /^data:image\/(jpeg|png);base64,/.test(v) &&
+    !problemaFotoImportada(v,MAX_THUMB_IMPORTACAO)?v:null;
+}
+function fotoLocal(v){
+  return !problemaFotoImportada(v,MAX_FOTO_IMPORTACAO)?v:null;
+}
+
 async function validarDecodificacaoImportada(lido,vigente){
   const validas=new Map(), problemas=[];
   // Decodifica uma por vez para não multiplicar memória em listas grandes.
@@ -642,7 +653,7 @@ function formImportarEquipamentos(){
       '<label>De qual empresa são</label>' +
       '<select id="imp_cliente" onchange="escolherEmpresaDaLista(this.value)">' +
         '<option value="">— escolha —</option>' +
-        CLIENTES.map(c => '<option value="' + c.id + '"' +
+        CLIENTES.map(c => '<option value="' + esc(c.id) + '"' +
           (c.id === d.clienteId ? " selected" : "") + '>' +
           esc(c.nomeFantasia || c.razaoSocial) + '</option>').join("") +
       '</select>' +

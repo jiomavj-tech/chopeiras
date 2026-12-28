@@ -242,7 +242,7 @@ function cartaoPeca(p){
     '<div style="text-align:right"><div class="nm" style="color:var(--copperhi);white-space:nowrap">' +
       esc(precoCatalogoTexto(p.precoVenda,p.precoDefinido)) + '</div>' +
       '<div class="dt">' + esc(p.unidade || "un") + '</div>' +
-      '<button class="btn sm" style="margin-top:6px" onclick="editarPeca(\'' + p.id + '\')">Abrir</button>' +
+      '<button class="btn sm" style="margin-top:6px" data-id="'+esc(p.id)+'" onclick="editarPeca(this.dataset.id)">Abrir</button>' +
     '</div></div></div>';
 }
 
@@ -253,7 +253,7 @@ function novaPeca(){
 }
 function editarPeca(id){
   const p = PECAS.find(x => x.id === id);
-  if(!p) return;
+  if(!p || !EU.admin) return;
   editando = {tipo:"peca", id:id, dados:JSON.parse(JSON.stringify(p))};
   telaPecas();
 }
@@ -549,7 +549,7 @@ function editorOrcamento(){
         (tipo === "peca" && PECAS.length
           ? '<select style="width:auto;flex:1 1 160px" onchange="itemDoCatalogo(this)">' +
               '<option value="">— do cadastro de peças —</option>' +
-              PECAS.map(p => '<option value="' + p.id + '">' + esc(p.descricao) +
+              PECAS.map(p => '<option value="' + esc(p.id) + '">' + esc(p.descricao) +
                 ' · ' + esc(precoCatalogoTexto(p.precoVenda,p.precoDefinido)) + '</option>').join("") +
             '</select>' : '') +
       '</div>';

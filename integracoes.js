@@ -359,7 +359,7 @@ async function abrirOrdem(id){
 }
 function urlFotoOrdem(dados,ordem){
   if(!dados || !ordem?.clienteId || dados.clienteId!==ordem.clienteId ||
-    typeof dados.dataUrl!=="string" || !/^data:image\/(?:jpeg|png|webp);base64,/i.test(dados.dataUrl))return null;
+    !fotoLocal(dados.dataUrl))return null;
   return dados.dataUrl;
 }
 function carregarFotosOrdem(){

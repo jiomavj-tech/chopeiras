@@ -1935,7 +1935,7 @@ function cartaoSemana(o, g){
       (a.acao?'<div class="dt">'+(a.acao==="recolha"?"Recolha prevista":"Entrega prevista")+(iso?": "+esc(formatoDataRelatorio(iso)):"")+'</div>':'')+
       (a.janela==="dataInvalida"?'<div class="esc">Data original: '+esc(statusOriginalTexto(a.original))+'</div>':'') +
     '</div>' +
-    '<button class="btn sm" onclick="abrirDaSemana(\'' + o.id + '\')">Abrir</button>' +
+    '<button class="btn sm" data-id="'+esc(o.id)+'" onclick="abrirDaSemana(this.dataset.id)">Abrir</button>' +
   '</div>' +
   '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
     '<span class="pill ' + s.pill + '">' + esc(s.rot) + '</span>' + (situacaoAConferir(o)?'<span class="esc">Status original: '+esc(statusOriginalTexto(o.status))+'</span>':'') + selo +
