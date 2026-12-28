@@ -876,7 +876,7 @@ async function baixarLaudo(indice=null,modo="baixar"){
   if(!laudoVinculado(l,o))return toast(mensagemVinculoLaudo(l,o),"err");
   const legado=false;
   const ctx=l.contexto,refsFoto=ctx.fotos.slice();
-  const vigente=()=>editando===ficha && ficha?.tipo==="verOrdem" && ficha.id===o.id && chaveCarga()===conta &&
+  const vigente=()=>acessoLiberadoNaTela()&&editando===ficha && ficha?.tipo==="verOrdem" && ficha.id===o.id && chaveCarga()===conta &&
     ordemVisivel(o) && o.clienteId===empresa && escolher()===l && laudoVinculado(l,o) &&
     (!legado||JSON.stringify(Array.isArray(o.fotos)?o.fotos:[])===JSON.stringify(refsFoto));
   if(!vigente())return;
@@ -918,7 +918,7 @@ async function baixarLaudo(indice=null,modo="baixar"){
       fotos:refsFoto,fotosIndisponiveis:indisponiveis};
     if(!vigente())return;
     const paginas=montarLaudo(dados,imagens),blob=escreverPDF(paginas,imagens,dados);
-    const nome="laudo-"+String(ctx.numero||o.numero).toLowerCase().replace(/[^a-z0-9]+/g,"-")+
+    const nome="laudo-"+limparNome(ctx.numero||o.numero)+
       (legado?"-legado-reemitido":"-r"+revisaoLaudo(l))+".pdf";
     if(!vigente())return;
     await entregarPDF(blob,nome,"Laudo "+ctx.numero,modo,vigente);
@@ -1192,14 +1192,14 @@ function dadosRelatorioHistorico(cho,ordens,cliente,estadoCarga){
 }
 async function baixarRelatorio(chopeiraId,modo="baixar"){
   const conta=chaveCarga(),ficha=editando;
-  const vigente=()=>chaveCarga()===conta && editando===ficha;
+  const vigente=()=>acessoLiberadoNaTela()&&chaveCarga()===conta && editando===ficha;
   const cho=CHOPEIRAS.find(x=>x.id===chopeiraId && (EU.admin || (!!EU.clienteId && x.clienteId===EU.clienteId)));
   if(!cho||!cho.clienteId)return toast("Chopeira não encontrada neste vínculo.", "err");
   const dados=dadosRelatorioHistorico(cho,ordensDaChopeira(chopeiraId),nomeCliente(cho.clienteId),CARGA.estado);
   try{
     const blob = escreverPDF(montarRelatorio(dados), [], dados);
     const nome = "relatorio-" +
-      String(cho.codigo || "chopeira").toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".pdf";
+      limparNome(cho.codigo || "chopeira") + ".pdf";
     if(!vigente())return;
     await entregarPDF(blob,nome,"Relatório "+dados.chopeiraCodigo,modo,vigente);
   }catch(e){
@@ -1423,19 +1423,30 @@ function validarAvulso(){
   return {...soma,validadeDias:validade,prazoDias:prazo};
 }
 
-function whatsOrcAvulso(){
+async function whatsOrcAvulso(){
+  const contexto=contextoMensagem();
+  if(!contexto()||editando?.tipo!=="orcAvulso")return;
   const d=editando.dados,conferido=validarAvulso();
-  if(!conferido) return;
+  if(!conferido)return;
   const numero=soWhats(d.telefone);
-  if(!numero) return toast("Sem telefone para mandar. Gere o PDF.","err");
-  const texto="Oi! Aqui é o Giba, das chopeiras.\n\n"+
-    (d.titulo?d.titulo+"\n\n":"")+
-    "Ficou em "+reais(conferido.total)+"."+
-    (conferido.prazoDias?" Fica pronto em "+conferido.prazoDias+" dia"+
-      (conferido.prazoDias===1?"":"s")+" depois de aprovado.":"")+
-    " O valor vale por "+conferido.validadeDias+" dias."+
-    "\n\nÉ só me dizer se pode fazer.";
-  window.open("https://wa.me/"+numero+"?text="+encodeURIComponent(texto),"_blank");
+  if(!numero)return toast("Telefone ausente ou inválido; confira o número informado.","err");
+  const vigenteRascunho=vigenciaAvulso(d);
+  try{
+    if(d.clienteId){
+      const c=CLIENTES.find(x=>x.id===d.clienteId),atual=await confirmarContatoMensagem(c);
+      if(!contexto()||!vigenteRascunho())return;
+      if(Object.entries(contatoAvulso(atual)).some(([k,v])=>d[k]!==v))
+        throw Error("Destinatário mudou no servidor. Confira o contato antes de continuar.");
+    }
+    if(!contexto()||!vigenteRascunho())return;
+    const texto="Oi! Aqui é o Giba, das chopeiras.\n\n"+
+      (d.titulo?d.titulo+"\n\n":"")+
+      "Ficou em "+reais(conferido.total)+"."+
+      (conferido.prazoDias?" Fica pronto em "+conferido.prazoDias+" dia"+(conferido.prazoDias===1?"":"s")+" depois de aprovado.":"")+
+      " O valor vale por "+conferido.validadeDias+" dias.\n\nÉ só me dizer se pode fazer.";
+    previaMensagem({titulo:"Proposta de orçamento",destinatario:d.nome,numero,texto,
+      vigente:()=>contexto()&&vigenteRascunho(),origem:d.clienteId?"Contato cadastrado conferido no servidor.":"Contato informado neste rascunho; confira o número."});
+  }catch(e){if(contexto())toast(e.message||"Não foi possível conferir o contato.","err");}
 }
 
 async function baixarOrcAvulso(modo="baixar"){
@@ -1578,29 +1589,30 @@ async function baixarVisita(modo="baixar"){
 
 function vigenciaAvulso(d){
   const tela=editando,conta=chaveCarga(),assinatura=JSON.stringify(d);
-  return ()=>EU.admin&&editando===tela&&editando.dados===d&&chaveCarga()===conta&&JSON.stringify(d)===assinatura&&
+  return ()=>EU.admin&&acessoLiberadoNaTela()&&editando===tela&&editando.dados===d&&chaveCarga()===conta&&JSON.stringify(d)===assinatura&&
     (!d.clienteId||CLIENTES.some(c=>c.id===d.clienteId&&Object.entries(contatoAvulso(c)).every(([k,v])=>d[k]===v)))&&
     (tela.tipo!=="visita"||d.itens.every(i=>!i.equipamentoId||CHOPEIRAS.some(c=>c.id===i.equipamentoId&&c.clienteId===d.clienteId&&c.desativada!==true&&rotuloEquipamentoVisita(c)===i.equipamento)));
 }
 async function entregarPDF(blob,nome,titulo,modo,vigente){
-  if(!vigente())return;
+  const autorizado=()=>acessoLiberadoNaTela()&&vigente();
+  if(!autorizado())return;
   $("pdfCompartilharPronto")?.remove();
   if(modo==="baixar"){
     const url=URL.createObjectURL(blob),a=document.createElement("a");
     a.href=url;a.download=nome;document.body.appendChild(a);
-    try{if(vigente()){a.click();toast("PDF preparado no aparelho.","ok");}}
+    try{if(autorizado()){a.click();toast("PDF preparado no aparelho.","ok");}}
     finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);}
     return;
   }
   if(modo!=="compartilhar")return;
   const arquivo=new File([blob],nome,{type:"application/pdf"}),dados={files:[arquivo],title:titulo};
   if(typeof navigator.share!=="function"||typeof navigator.canShare!=="function"||!navigator.canShare({files:[arquivo]})){
-    if(vigente())toast("Compartilhamento não disponível neste aparelho. Use Baixar PDF se desejar.","err");return;
+    if(autorizado())toast("Compartilhamento não disponível neste aparelho. Use Baixar PDF se desejar.","err");return;
   }
   const acionar=async()=>{
-    if(!vigente())return;
+    if(!autorizado())return;
     try{await navigator.share(dados);}
-    catch(e){if(vigente()&&e?.name!=="AbortError")toast("Não foi possível compartilhar. Nenhum download automático foi iniciado.","err");}
+    catch(e){if(autorizado()&&e?.name!=="AbortError")toast("Não foi possível compartilhar. Nenhum download automático foi iniciado.","err");}
   };
   // A leitura das fotos pode expirar a ativação do clique. Nesse caso
   // somente um novo toque explícito abre a folha de compartilhamento.
@@ -1610,7 +1622,7 @@ async function entregarPDF(blob,nome,titulo,modo,vigente){
     mensagem.textContent="PDF pronto para compartilhar: "+nome;mensagem.className="esc";
     botao.type=cancelar.type="button";botao.className="btn pri";botao.textContent="Compartilhar PDF preparado";
     cancelar.className="btn";cancelar.textContent="Cancelar";
-    botao.onclick=()=>{if(!painel.isConnected||!vigente()){painel.remove();return;}painel.remove();void acionar();};
+    botao.onclick=()=>{if(!painel.isConnected||!autorizado()){painel.remove();return;}painel.remove();void acionar();};
     cancelar.onclick=()=>painel.remove();
     painel.append(mensagem,botao,cancelar);
     $("tela").appendChild(painel);botao.focus();return;
@@ -1643,7 +1655,7 @@ function montarAvulso(d){
 
   f.escrever(PAG.ml, f.y - 8, "PARA", 8, true, COR.fraca);
   f.y -= 16;
-  [d.cliente.nome, d.cliente.telefone, d.cliente.local]
+  [identificadorPDF(d.cliente.nome), d.cliente.telefone, d.cliente.local]
     .map(v => (v || "").trim()).filter(Boolean)
     .forEach(l => f.paragrafo(l, PAG.ml, f.LU, 9.5, false, COR.tinta, 12.5));
   f.y -= 6;
@@ -1713,7 +1725,7 @@ function montarAvulso(d){
       const linhas=quebrar(txt,meia,9,false);
       return linhas.length<=3?linhas:[...linhas.slice(0,2),"(nome completo no documento)"];
     };
-    const tec=linhasAssinatura(d.tecnico),cli=linhasAssinatura(d.cliente.nome||"Cliente");
+    const tec=linhasAssinatura(d.tecnico),cli=linhasAssinatura(identificadorPDF(d.cliente.nome||"Cliente"));
     tec.forEach((l,i)=>f.escrever(PAG.ml,f.y-i*11,l,9,false,COR.tinta));
     cli.forEach((l,i)=>f.escrever(PAG.ml+meia+30,f.y-i*11,l,9,false,COR.tinta));
     f.y-=Math.max(tec.length,cli.length,1)*11;
@@ -1823,7 +1835,7 @@ function telaSemana(){
         ...STATUS.filter(st => ABERTOS.includes(st.id)).map(st=>[st.id,st.rot])]
         .map(([id,rot])=>'<option value="'+esc(id)+'"'+(filtroSemana===id?' selected':'')+'>'+esc(rot)+'</option>').join("") +
       '</select></div><button class="btn" onclick="limparSemana()">Limpar</button></div>' +
-    (EU.admin ? '<div class="esc">CSV baixa somente os chamados exibidos na vista e filtros atuais, na mesma ordem, com janela, situação e status original distintos. Arquivo local com nomes de clientes; guarde em segurança.</div>' : '') +
+    (EU.admin ? '<label for="perfilCsv">Conteúdo da exportação CSV</label><select id="perfilCsv"><option value="minimo">Operacional — sem nomes de clientes</option><option value="conferencia">Conferência — inclui nomes e referências</option></select><div class="esc">CSV local apenas da vista e filtros atuais. O modo operacional exclui nomes, originais a conferir e referências internas; códigos continuam sendo identificadores, não anonimização. Confira dados e importe códigos como texto. Para conferir nomes e originais, escolha essa opção antes de baixar.</div>' : '') +
     '</div><div id="listaSemana">' + corpoSemana() + '</div>';
 }
 
@@ -1878,7 +1890,8 @@ function corpoSemana(){
     planoSemana(itens).map(render).join("");
 }
 function baixarSemanaCsv(){
-  if(!EU.admin)return;
+  if(!EU.admin||!acessoLiberadoNaTela()||VISTA!=="semana")return;
+  const perfil=$("perfilCsv"),modo=perfil?.value==="conferencia"?"conferencia":"minimo";
   const indice=indiceNumerosOS();
   const linhas=planoSemana(ordensSemanaVisiveis().filter(o=>combinaSemana(o,indice))).flatMap(itensPlanoSemana).map(o=>{
     const grupo=grupoCartaoSemana(o),a=classificarSemana(o),i=identidadeOS(o,indice);
@@ -1887,11 +1900,11 @@ function baixarSemanaCsv(){
       dataOriginal:a.janela==="dataInvalida"?statusOriginalTexto(a.original):"",orcamento:ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)]||"",identificacao:i.falta,referencia:i.referencia};
   });
   if(!linhas.length)return toast("Nenhum chamado com estes filtros.","err");
-  const blob=new Blob([csvSemana(linhas)],{type:"text/csv;charset=utf-8"});
+  const blob=new Blob([csvSemana(linhas,modo)],{type:"text/csv;charset=utf-8"});
   const url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download="GIBA_"+(vistaSemana==="roteiro"?"Roteiro":"Semana")+"_"+referenciaSemana+".csv";
+  a.href=url;a.download="GIBA_"+(vistaSemana==="roteiro"?"Roteiro":"Semana")+"_"+referenciaSemana+"_"+modo+".csv";
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
-  toast("Lista CSV preparada no aparelho.","ok");
+  if(perfil)perfil.value="minimo";toast("Lista CSV preparada no aparelho.","ok");
 }
 
 function cartaoSemana(o, g,indice){

@@ -33,6 +33,63 @@ function toast(msg, tipo){
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=>{ t.style.display = "none"; }, 3200);
 }
+function acessoLiberadoNaTela(){
+  const g=$("authGate");
+  return !!EU.uid&&!!g&&getComputedStyle(g).display==="none";
+}
+let MENSAGEM_SEQ=0;
+function contextoMensagem(){
+  const conta=chaveCarga(),vista=VISTA,tela=editando,seq=CARGA_SEQ,consulta=++MENSAGEM_SEQ;
+  $("previaMensagem")?.remove();
+  return ()=>EU.admin&&acessoLiberadoNaTela()&&conta===chaveCarga()&&vista===VISTA&&tela===editando&&seq===CARGA_SEQ&&consulta===MENSAGEM_SEQ;
+}
+function dadosContatoMensagem(c){
+  return {id:String(c?.id??""),nome:String(c?.nomeFantasia||c?.razaoSocial||""),contato:String(c?.contato??""),
+    whatsapp:String(c?.whatsapp??""),telefone:String(c?.telefone??"")};
+}
+function origemNumeroMensagem(c){return c?.whatsapp?"WhatsApp informado no cadastro; confira o destinatário.":"Telefone do cadastro; disponibilidade no WhatsApp não confirmada.";}
+async function confirmarContatoMensagem(c){
+  if(!c||!navigator.onLine)throw new Error("Confirme o contato cadastrado com internet antes de preparar a mensagem.");
+  const snap=await db.collection("clientes").doc(c.id).get({source:"server"});
+  if(!snap.exists||snap.id!==c.id||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)
+    throw new Error("Contato não confirmado no servidor.");
+  const atual={...snap.data(),id:snap.id};
+  if(JSON.stringify(dadosContatoMensagem(atual))!==JSON.stringify(dadosContatoMensagem(c)))
+    throw new Error("O contato mudou no servidor. Atualize e confira o destinatário; nenhuma mensagem foi aberta.");
+  return atual;
+}
+function previaMensagem({titulo,destinatario,numero,texto,vigente,origem}){
+  if(!vigente())return;
+  $("previaMensagem")?.remove();
+  const foco=document.activeElement,painel=document.createElement("section");
+  painel.id="previaMensagem";painel.className="card previaMensagem";painel.setAttribute("aria-label","Prévia da mensagem");painel.tabIndex=-1;
+  const el=(tag,t,classe)=>{const e=document.createElement(tag);e.textContent=t;if(classe)e.className=classe;return e;};
+  const h=el("h3",titulo),alvo=el("div",destinatario||"Sem destinatário cadastrado","muted");
+  const contato=el("div",numero?"Número: +"+numero:"Sem número escolhido","esc");
+  const aviso=el("div",(origem||"Confira o conteúdo e o destinatário.")+" Nenhuma mensagem é enviada pelo app automaticamente.","esc");
+  const campo=document.createElement("textarea");campo.readOnly=true;campo.value=texto;campo.setAttribute("aria-label","Texto da mensagem para conferir");campo.style.minHeight="170px";
+  const controles=document.createElement("div");controles.className="btns";
+  const prazo=Date.now()+120000;
+  const pode=()=>painel.isConnected&&vigente()&&Date.now()<=prazo;
+  const fechar=()=>{painel.remove();if(foco?.isConnected)foco.focus({preventScroll:true});};
+  const botao=(rot,fn,pri=false)=>{const b=el("button",rot,"btn"+(pri?" pri":""));b.type="button";
+    b.onclick=()=>{if(!pode()){fechar();if(vigente())toast("Prévia antiga ou cadastro alterado. Prepare novamente.","err");return;}void fn();};
+    controles.appendChild(b);};
+  if(numero)botao("Abrir WhatsApp",()=>{fechar();if(vigente())window.open("https://wa.me/"+numero+"?text="+encodeURIComponent(texto),"_blank","noopener,noreferrer");},true);
+  botao("Copiar texto",async()=>{
+    try{
+      if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(texto);
+      else {campo.select();if(!document.execCommand("copy"))throw Error("Cópia indisponível.");}
+      if(pode())toast("Texto copiado.","ok");
+    }catch(_){if(pode())toast("Não foi possível copiar. Selecione o texto manualmente.","err");}
+  });
+  if(typeof navigator.share==="function")botao("Compartilhar texto",async()=>{
+    try{await navigator.share({title:titulo,text:texto});}
+    catch(e){if(pode()&&e?.name!=="AbortError")toast("Não foi possível compartilhar. Nenhuma cópia automática foi feita.","err");}
+  });
+  const cancelar=el("button","Cancelar prévia","btn");cancelar.type="button";cancelar.onclick=fechar;controles.appendChild(cancelar);
+  painel.append(h,alvo,contato,aviso,campo,controles);$("tela").appendChild(painel);painel.focus();
+}
 function sair(){
   if(!autorizarSaidaRascunho("Sair da conta"))return;
   limparRascunhoTela();

@@ -69,8 +69,16 @@ function cpfValido(v){
 }
 
 function soWhats(v){
-  const d = soDigitos(v);
-  return d.length >= 10 ? (d.length <= 11 ? "55"+d : d) : "";
+  const bruto=String(v??"").trim();
+  // Não junta ramal, dois contatos ou texto em um destino diferente.
+  if(!/^\+?[0-9() .-]+$/.test(bruto)||!bruto)return "";
+  const d=soDigitos(bruto),brasil=n=>/^[1-9][0-9]{9,10}$/.test(n);
+  if(bruto.startsWith("+")){
+    if(d.startsWith("55"))return brasil(d.slice(2))?d:"";
+    return /^[1-9][0-9]{6,14}$/.test(d)?d:"";
+  }
+  if(brasil(d))return "55"+d;
+  return d.startsWith("55")&&brasil(d.slice(2))?d:"";
 }
 
 function ordenar(lista){
@@ -460,7 +468,12 @@ function diaDaOrdem(o){
 }
 
 function limparNome(s){
-  return String(s || "documento").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  // Limita bytes UTF-8 sem partir caracteres; extensão e tipo ficam fora.
+  const slug=String(s||"documento").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-+|-+$/g,"");
+  const cod=new TextEncoder();let nome="",bytes=0;
+  for(const ch of slug){const n=cod.encode(ch).length;if(bytes+n>96)break;nome+=ch;bytes+=n;}
+  return nome.replace(/-+$/g,"")||"documento";
 }
 
 /* Datas de formulários são civis de Santa Catarina. Instantes de
@@ -594,15 +607,21 @@ function combinaBusca(consulta,campos){
    o arquivo não inclui documento, telefone, endereço, fotos ou valores. */
 function celulaCsv(v){
   const bruto=String(v == null ? "" : v);
-  const perigoso=/^[\s\uFEFF]*[=+\-@]/.test(bruto) || /^[\t\r\n]/.test(bruto);
-  const limpo=bruto.replace(/[\r\n\u0000-\u001F]/g," ");
+  const limpo=bruto.replace(/[\u0000-\u001F\u007F-\u009F]/g," ");
+  // Conferir também DEPOIS de remover controles: o primeiro caractere
+  // visível pode ser fórmula, ainda que antes houvesse U+0001.
+  const formula=/^[\s\uFEFF\u200B-\u200F\u202A-\u202E\u2060-\u206F]*[=+\-@＝＋－＠−]/;
+  const perigoso=formula.test(bruto)||formula.test(limpo)||/^[\t\r\n]/.test(bruto);
   return '"' + (perigoso ? "'" : "") + limpo.replace(/"/g,'""') + '"';
 }
 
-function csvSemana(linhas){
-  const cab=["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista","Status original","Janela do roteiro","Data original a conferir","Orçamento","Identificação da OS","Referência interna se número a conferir"];
-  return "\uFEFF"+[cab,...linhas.map(x=>[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data,x.statusOriginal,x.janela,x.dataOriginal,x.orcamento,x.identificacao,x.referencia])]
-    .map(l=>l.map(celulaCsv).join(";")).join("\r\n")+"\r\n";
+function csvSemana(linhas,modo="minimo"){
+  const conf=modo==="conferencia";
+  const cab=conf?["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista","Status original","Janela do roteiro","Data original a conferir","Orçamento","Identificação da OS","Referência interna se número a conferir"]:
+    ["OS","Etiqueta","Situação","Etapa","Data prevista","Janela do roteiro","Orçamento","Identificação da OS"];
+  const campos=x=>conf?[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data,x.statusOriginal,x.janela,x.dataOriginal,x.orcamento,x.identificacao,x.referencia]:
+    [x.numero,x.etiqueta,x.situacao,x.etapa,x.data,x.janela,x.orcamento,x.identificacao];
+  return "\uFEFF"+[cab,...linhas.map(campos)].map(l=>l.map(celulaCsv).join(";")).join("\r\n")+"\r\n";
 }
 
 /* Em Node vira módulo, para os testes; no navegador esta parte não roda
