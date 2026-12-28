@@ -220,13 +220,12 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
         h:enviado.historico.length}));
 
   // ── 8. o WhatsApp leva o total e os dois subtotais
-  const link = await pg.evaluate(() => {
-    let capturado = null; const original = window.open;
-    window.open = u => { capturado = u; };
-    document.querySelector('button[onclick^="avisarWhats"]').click();
-    window.open = original;
-    return capturado;
-  });
+  await pg.evaluate(()=>{window.__capturadoWhats=null;window.__abrirOriginal=window.open;window.open=u=>{window.__capturadoWhats=u;};});
+  await pg.locator('button[onclick^="avisarWhats"]').click();
+  await pg.waitForSelector('#previaMensagem');
+  if(await pg.evaluate(()=>!!__capturadoWhats))throw Error('A mensagem abriu antes da confirmação.');
+  await pg.getByRole('button',{name:'Abrir WhatsApp',exact:true}).click();
+  const link=await pg.evaluate(()=>{window.open=__abrirOriginal;return __capturadoWhats;});
   const texto = link ? decodeURIComponent(link) : '';
   /* Os subtotais saíram da mensagem de propósito: a decomposição
      peças/serviço convida a negociar item a item, e o que o cliente

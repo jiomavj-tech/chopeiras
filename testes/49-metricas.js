@@ -35,6 +35,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   assert(largura.documento<=largura.largura,'largura 320px '+JSON.stringify(largura));
   await pg.selectOption('#filtroSemana','numeroAConferir');
   assert.equal(await pg.locator('#listaSemana .reg').count(),2);
+  await pg.selectOption('#perfilCsv','conferencia');
   const csv=pg.waitForEvent('download');await pg.getByRole('button',{name:'Baixar lista CSV'}).click();
   const bytes=fs.readFileSync(await (await csv).path(),'utf8');
   assert(bytes.includes(id)&&bytes.includes('Número repetido')&&bytes.includes('Número ausente')&&!bytes.includes('OS-VALIDO'));

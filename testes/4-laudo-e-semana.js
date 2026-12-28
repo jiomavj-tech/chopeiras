@@ -145,6 +145,7 @@ const JPEG_2x2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc
     ? ok('agenda atrasada exclui recolha antiga de OS concluída') : falha('filtro atrasado');
   // Exporta só a ordem filtrada; não inclui valores nem dados de contato.
   await pg.evaluate(()=>{const c=CLIENTES.find(x=>x.id==='c1');window.__nomeTesteCsv=c.nomeFantasia;c.nomeFantasia=' =1+1; "Teste"';});
+  await pg.selectOption("#perfilCsv","conferencia");
   const baixar = pg.waitForEvent('download');
   await pg.getByRole('button',{name:'Baixar lista CSV'}).click();
   const baixado=await baixar;

@@ -175,14 +175,12 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
     : falha('linha do tempo: ' + passosTela.join(' / '));
 
   // ── 13. o link do WhatsApp sai com número e recado
-  const link = await pg.evaluate(() => {
-    let capturado = null;
-    const original = window.open;
-    window.open = u => { capturado = u; };
-    document.querySelector('button[onclick^="avisarWhats"]').click();
-    window.open = original;
-    return capturado;
-  });
+  await pg.evaluate(()=>{window.__capturadoWhats=null;window.__abrirOriginal=window.open;window.open=u=>{window.__capturadoWhats=u;};});
+  await pg.locator('button[onclick^="avisarWhats"]').click();
+  await pg.waitForSelector('#previaMensagem');
+  if(await pg.evaluate(()=>!!__capturadoWhats))throw Error('A mensagem abriu antes da confirmação.');
+  await pg.getByRole('button',{name:'Abrir WhatsApp',exact:true}).click();
+  const link=await pg.evaluate(()=>{window.open=__abrirOriginal;return __capturadoWhats;});
   /* A mensagem foi reescrita para a língua do cliente: diz a data do que
      foi combinado e o recado, e deixou de citar o número da OS e a
      decomposição peças/serviço, que são coisas de dentro da oficina. */
