@@ -59,7 +59,7 @@ const server = http.createServer((req,res)=>{
        derruba conexões, tornando a perda de rede verificável. */
     semRede=true;
     await ctx.setOffline(true);
-    assert.equal(await page.evaluate(()=>fetch('./index.html',{cache:'no-store'}).then(()=>true,()=>false)),false,'consulta sem cache não finge rede');
+    assert.equal(await page.evaluate(()=>fetch('./index.html?verificar='+Date.now(),{cache:'no-store'}).then(()=>true,()=>false)),false,'consulta sem cache não finge rede');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForSelector('#nav button');
     assert((await page.locator('#nav').innerText()).includes('Chopeiras'),'demo abre sem internet');
