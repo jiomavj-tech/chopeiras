@@ -120,6 +120,7 @@ function agSair(){ firebase.auth().signOut().then(()=>location.reload()); }
    nenhum dado de cliente, orçamento, documento ou mensagem de erro. */
 let SINCRONIA = {uid:null, pendentes:0, falhas:0, anteriores:false};
 let PERSISTENCIA = "verificando";
+const SINCRONIAS_DA_ABA=new Map();
 
 function guardarSincronia(estado){
   if(!estado.uid) return;
@@ -135,6 +136,9 @@ function guardarSincronia(estado){
 
 function ativarSincroniaUsuario(uid){
   if(SINCRONIA.uid === uid) return;
+  // Ao voltar a uma conta nesta aba, as promessas antigas ainda vivas
+  // devem atualizar o mesmo contador, nunca apagar as novas escritas.
+  if(uid && SINCRONIAS_DA_ABA.has(uid)){SINCRONIA=SINCRONIAS_DA_ABA.get(uid);pintarRede();return;}
   let anterior = {};
   if(uid){
     try { anterior = JSON.parse(sessionStorage.getItem("chopeiras.sincronia." + uid) || "{}") || {}; }
@@ -146,6 +150,7 @@ function ativarSincroniaUsuario(uid){
     falhas:Number.isSafeInteger(anterior.falhas) && anterior.falhas>0 ? anterior.falhas : 0,
     anteriores:!!(anterior.anteriores || anterior.pendentes>0)
   };
+  if(uid)SINCRONIAS_DA_ABA.set(uid,SINCRONIA);
   guardarSincronia(SINCRONIA);
   pintarRede();
 }

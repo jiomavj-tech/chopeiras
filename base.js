@@ -120,6 +120,7 @@ function pintarCarga(){
   if(!f) return;
   const e=CARGA.estado;
   const texto=e==="local" ? "Dados disponíveis no aparelho; atualização do servidor não confirmada."
+    : e==="pendente" ? "Dados incluem alterações locais ainda sem confirmação do servidor. Confira antes de repetir."
     : e==="falha" ? (CARGA.temDados ? "Não foi possível atualizar. Você está vendo dados anteriores; confira de novo antes de alterar."
                                   : "Não foi possível carregar os dados. Tente novamente.")
     : e==="carregando" && CARGA.temDados ? "Consultando dados…" : "";
@@ -150,8 +151,9 @@ async function iniciar(){
     ? 'Painel do administrador · <b>' + esc(EU.email) + '</b>'
     : esc(EU.nome || EU.email);
   desenharNav();
-  await recarregar();
-  if(CARGA.chave!==chave || chaveCarga()!==chave) return;
+  const consulta=recarregar(),seq=CARGA_SEQ;
+  await consulta;
+  if(seq!==CARGA_SEQ || CARGA.chave!==chave || chaveCarga()!==chave) return;
   irPara(EU.admin ? "semana" : "chamados");
 }
 
@@ -252,9 +254,9 @@ async function recarregar(){
   const chave=chaveCarga();
   if(CARGA.chave!==chave){
     // Também cobre mudança de papel em demonstração, sem recarregar a página.
-    CARGA_SEQ++;limparFiltrosIdentidade();
-    CLIENTES=[];CHOPEIRAS=[];USUARIOS=[];ORDENS=[];PECAS=[];
+    limparCarga();
     CARGA={chave,estado:"inicial",temDados:false};
+    $("quemSou").innerHTML=EU.admin?'Painel do administrador · <b>'+esc(EU.email)+'</b>':esc(EU.nome||EU.email);desenharNav();
   }
   const seq=++CARGA_SEQ;
   const vigente=()=>seq===CARGA_SEQ && chave===chaveCarga() && CARGA.chave===chave;
@@ -270,10 +272,10 @@ async function recarregar(){
         db.collection("pecas").orderBy("descricao").get()
       ]);
       snapshots=[c,ch,os,pc];
-      clientes=c.docs.map(d=>({id:d.id,...d.data()}));
-      chopeiras=ch.docs.map(d=>({id:d.id,...d.data()}));
-      ordens=ordenar(os.docs.map(d=>({id:d.id,...d.data()})));
-      pecas=pc.docs.map(d=>({id:d.id,...d.data()}));
+      clientes=c.docs.map(d=>({...d.data(),id:d.id}));
+      chopeiras=ch.docs.map(d=>({...d.data(),id:d.id}));
+      ordens=ordenar(os.docs.map(d=>({...d.data(),id:d.id})));
+      pecas=pc.docs.map(d=>({...d.data(),id:d.id}));
     }else if(clienteId){
       const [c,ch,os]=await Promise.all([
         db.collection("clientes").doc(clienteId).get(),
@@ -281,16 +283,17 @@ async function recarregar(){
         db.collection("ordens").where("clienteId","==",clienteId).get()
       ]);
       snapshots=[c,ch,os];
-      if(c.exists) clientes=[{id:c.id,...c.data()}];
-      chopeiras=ch.docs.map(d=>({id:d.id,...d.data()}))
+      if(c.exists && c.id===clienteId) clientes=[{...c.data(),id:c.id}];
+      chopeiras=ch.docs.map(d=>({...d.data(),id:d.id})).filter(d=>d.clienteId===clienteId)
         .sort((a,b)=>String(a.codigo||"").localeCompare(String(b.codigo||""),"pt-BR"));
-      ordens=ordenar(os.docs.map(d=>({id:d.id,...d.data()})));
+      ordens=ordenar(os.docs.map(d=>({...d.data(),id:d.id})).filter(d=>d.clienteId===clienteId));
     }
     if(!vigente()) return false;
     // Só troca o conjunto completo após todas as leituras/transformações.
     CLIENTES=clientes;CHOPEIRAS=chopeiras;ORDENS=ordens;PECAS=pecas;
     CARGA.temDados=true;
-    CARGA.estado=snapshots.some(x=>x.metadata && (x.metadata.fromCache || x.metadata.hasPendingWrites)) ? "local"
+    CARGA.estado=snapshots.some(x=>x.metadata?.hasPendingWrites) ? "pendente"
+      : snapshots.some(x=>x.metadata?.fromCache) ? "local"
       : snapshots.length && snapshots.every(x=>x.metadata && x.metadata.fromCache===false) ? "servidor" : "carregado";
     pintarCarga();desenharSino();
     return CARGA.estado;

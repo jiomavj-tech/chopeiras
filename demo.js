@@ -286,13 +286,15 @@ function semear(){
 async function atualizar(){
   const conta=chaveCarga(),vista=VISTA,editor=editando;
   toast("Atualizando…");
-  const resultado=await recarregar();
-  if(conta!==chaveCarga()||vista!==VISTA||editor!==editando)return;
+  const consulta=recarregar(),seq=CARGA_SEQ;
+  const resultado=await consulta;
+  if(seq!==CARGA_SEQ||conta!==chaveCarga()||vista!==VISTA||editor!==editando)return;
   // O servidor pode ser consultado sem destruir o formulário em uso.
   if(modoRascunhoTela()){if(resultado)toast("Dados consultados. Formulário preservado; confira alterações antes de gravar.","ok");return;}
   desenhar();
   if(resultado==="servidor") toast("Dados atualizados.", "ok");
   else if(resultado==="local") toast("Dados do aparelho; atualização não confirmada.", "");
+  else if(resultado==="pendente") toast("Alterações locais ainda sem confirmação do servidor.", "");
   else if(resultado==="carregado") toast("Dados carregados.", "ok");
   // Falha já avisada por recarregar; nunca substituir por 'Pronto'.
 
