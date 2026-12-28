@@ -1736,9 +1736,19 @@ function montarAvulso(d){
    pelo id + cliente (não pelo número de série, nem por texto de etiqueta).
    Preservamos zeros à esquerda e não fundimos identidades. */
 let buscaSemana = "";
-let filtroSemana = "";
-const normalSemana = normalBusca;
-function limparFiltrosSemana(){ buscaSemana="";filtroSemana=""; }
+let filtroSemana="",vistaSemana="etapas",instanteSemana=new Date(),referenciaSemana=hojeAgenda(instanteSemana);
+const normalSemana=normalBusca;
+function atualizarReferenciaSemana(){instanteSemana=new Date();referenciaSemana=hojeAgenda(instanteSemana);}
+function limparFiltrosSemana(){buscaSemana="";filtroSemana="";vistaSemana="etapas";atualizarReferenciaSemana();}
+function classificarSemana(o){return agendaPendenteClassificada(o,referenciaSemana);}
+function mudarVistaSemana(v){if(!["etapas","roteiro"].includes(v))return;vistaSemana=v;telaSemana();}
+function situacaoOrcamentoSemana(o){
+  if(o.status!=="orcamento_enviado")return "";
+  const e=estadoRespostaOrcamento(o,instanteSemana);
+  return orcamentoConferido(o.orcamento)&&(e==="aguardando"||e==="vencido")?e:"conferir";
+}
+const JANELAS_ROTEIRO={atrasados:"Agenda atrasada",hoje:"Hoje",proximos:"Próximos 7 dias",alem:"Além dos próximos 7 dias",semData:"Sem data",dataInvalida:"Data inválida a conferir",oficina:"Na oficina, sem atividade externa prevista nesta etapa",conferir:"Situação a conferir"};
+const ROT_ORC_SEMANA={aguardando:"Aguardando resposta",vencido:"Orçamento vencido",conferir:"Orçamento a conferir"};
 
 function dadosSemana(o){
   const c = CHOPEIRAS.find(x => x.id === o.chopeiraId && x.clienteId === o.clienteId) || {};
@@ -1750,19 +1760,19 @@ function dadosSemana(o){
 function combinaSemana(o){
   const {c,cliente,series} = dadosSemana(o);
   const campos = [o.numero,o.chopeiraCodigo,c.codigo,c.marca,c.modelo,c.local,
-    cliente.nomeFantasia,cliente.razaoSocial,status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",
+    cliente.nomeFantasia,cliente.razaoSocial,status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)],
     ...series.flatMap(x => [x.serie,x.tipo,x.modelo])].map(normalSemana);
   if(!normalSemana(buscaSemana).split(/\s+/).filter(Boolean).every(t=>campos.some(x=>x.includes(t)))) return false;
   if(situacaoAConferir(o))return filtroSemana===""||filtroSemana==="conferir";
   if(filtroSemana==="conferir")return false;
-  const d = diasAte(dataAgendaPendente(o));
+  const a=classificarSemana(o);
   switch(filtroSemana){
-    case "atrasados": return d !== null && d < 0;
-    case "hoje": return d === 0;
-    case "semData": return (ETAPAS.aBuscar.includes(o.status) || ETAPAS.aEntregar.includes(o.status)) && d === null;
-    case "vencidos": return orcamentoVencido(o);
-    case "": return true;
-    default: return o.status === filtroSemana;
+    case "atrasados":case "hoje":case "proximos":case "alem":case "semData":case "dataInvalida":return a.janela===filtroSemana;
+    case "vencidos":return situacaoOrcamentoSemana(o)==="vencido";
+    case "orcAConferir":return situacaoOrcamentoSemana(o)==="conferir";
+    case "orcAguardando":return situacaoOrcamentoSemana(o)==="aguardando";
+    case "":return true;
+    default:return o.status===filtroSemana;
   }
 }
 
@@ -1781,20 +1791,19 @@ function limparSemana(){
 
 function telaSemana(){
   if(editando && editando.tipo === "verOrdem") return verOrdem();
+  atualizarReferenciaSemana();
   const todas=ordensDaConta(),abertas=todas.filter(ehAberto),conferir=todas.filter(situacaoAConferir);
   const parados = abertas.filter(o => o.status === "aguardando_peca").length;
-  const esperando = abertas.filter(o => o.status === "orcamento_enviado").length;
-  const vencidos = abertas.filter(orcamentoVencido).length;
-  const atrasados = abertas.filter(o => {
-    const iso = dataAgendaPendente(o);
-    const d = iso ? diasAte(iso) : null;
-    return d !== null && d < 0;
-  }).length;
+  const esperando=abertas.filter(o=>situacaoOrcamentoSemana(o)==="aguardando").length,
+    aConferir=abertas.filter(o=>situacaoOrcamentoSemana(o)==="conferir").length,
+    vencidos=abertas.filter(o=>situacaoOrcamentoSemana(o)==="vencido").length,
+    atrasados=abertas.filter(o=>classificarSemana(o).janela==="atrasados").length;
 
   $("tela").innerHTML =
     '<div class="btns" style="margin:0 0 12px"><button class="btn" onclick="atualizar()">Atualizar</button>' +
       (EU.admin ? '<button class="btn" onclick="baixarSemanaCsv()">Baixar lista CSV</button>' : '') + '</div>' +
     '<div class="card" style="padding:13px">' +
+      '<div class="esc">Total da conta, independente dos filtros</div>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<span class="pill cold">' + abertas.length + ' em aberto</span>' +
         (conferir.length?'<span class="pill pend">'+conferir.length+' com situação a conferir</span>':'') +
@@ -1803,99 +1812,118 @@ function telaSemana(){
           (vencidos===1?"":"s") + ' vencido' + (vencidos===1?"":"s") + '</span>' : '') +
         (parados ? '<span class="pill pend">' + parados + ' esperando peça</span>' : '') +
         (esperando ? '<span class="pill orc">' + esperando + ' esperando resposta</span>' : '') +
+        (aConferir?'<span class="pill pend">'+aConferir+' orçamento(s) a conferir</span>':'') +
       '</div>' +
     '</div>' +
     '<div class="card semanaFiltros">' +
-      '<label for="buscaSemana">Buscar chamados abertos ou a conferir</label>' +
+      '<div class="btns" style="margin-top:0">'+
+        [["etapas","Por etapa"],["roteiro","Roteiro por dia"]].map(([v,t])=>'<button class="btn sm'+(vistaSemana===v?' pri':'')+'" aria-pressed="'+(vistaSemana===v)+'" onclick="mudarVistaSemana(\''+v+'\')">'+t+'</button>').join("")+
+      '</div><label for="buscaSemana">Buscar chamados abertos ou a conferir</label>' +
       '<input id="buscaSemana" type="search" placeholder="Cliente, patrimônio/etiqueta, OS ou série de componente" value="' + esc(buscaSemana) + '" oninput="filtrarSemana()">' +
       '<div class="semanaLinha"><div><label for="filtroSemana">Filtrar por situação</label>' +
       '<select id="filtroSemana" onchange="filtrarSemana()">' +
-      [["","Todos (abertos e a conferir)"],["conferir","Situação a conferir"],["atrasados","Agenda atrasada"],["hoje","Agenda de hoje"],["semData","Buscar/entregar sem data"],["vencidos","Orçamento vencido"],
+      [["","Todos (abertos e a conferir)"],["conferir","Situação a conferir"],["atrasados","Agenda atrasada"],["hoje","Agenda de hoje"],["proximos","Próximos 7 dias"],["alem","Além da janela"],["semData","Buscar/entregar sem data"],["dataInvalida","Data inválida a conferir"],["orcAguardando","Orçamento aguardando resposta"],["vencidos","Orçamento vencido"],["orcAConferir","Orçamento a conferir"],
         ...STATUS.filter(st => ABERTOS.includes(st.id)).map(st=>[st.id,st.rot])]
         .map(([id,rot])=>'<option value="'+esc(id)+'"'+(filtroSemana===id?' selected':'')+'>'+esc(rot)+'</option>').join("") +
       '</select></div><button class="btn" onclick="limparSemana()">Limpar</button></div>' +
-    (EU.admin ? '<div class="esc">CSV baixa somente chamados abertos ou a conferir exibidos pelos filtros, com situação e status original distintos. Arquivo local com nomes de clientes; guarde em segurança.</div>' : '') +
+    (EU.admin ? '<div class="esc">CSV baixa somente os chamados exibidos na vista e filtros atuais, na mesma ordem, com janela, situação e status original distintos. Arquivo local com nomes de clientes; guarde em segurança.</div>' : '') +
     '</div><div id="listaSemana">' + corpoSemana() + '</div>';
 }
 
-function corpoSemana(){
-  const todas=ordensDaConta().filter(o=>ehAberto(o)||situacaoAConferir(o));
-  const itensVisiveis=todas.filter(combinaSemana);
-  const filtrando = !!(buscaSemana.trim() || filtroSemana);
-  const grupo = g => {
-    const itens = itensVisiveis.filter(o => g.status.includes(o.status))
-      .sort((a,b) => {
-        const da = g.data && a.agenda ? a.agenda[g.data] : "";
-        const db_ = g.data && b.agenda ? b.agenda[g.data] : "";
-        if(da && db_) return da.localeCompare(db_);
-        if(da) return -1;
-        if(db_) return 1;
-        return 0;
-      });
-    return '<h3>' + esc(g.rot) + ' (' + itens.length + ')</h3>' +
-      (itens.length ? itens.map(o => cartaoSemana(o, g)).join("") :
-        '<div class="esc">' + esc(filtrando ? "Nenhum chamado neste grupo com os filtros." : g.vazio) + '</div>');
-  };
-
-  const pendentes=itensVisiveis.filter(situacaoAConferir);
-  return (filtrando?'<div class="esc" role="status">'+itensVisiveis.length+' de '+todas.length+' chamados abertos ou a conferir</div>':'')+
-    GRUPOS.map(grupo).join("")+
-    (pendentes.length||filtroSemana==="conferir"?'<h3>Situação a conferir ('+pendentes.length+')</h3>'+
-      '<div class="esc">Não classificados como abertos nem encerrados. Confira o registro original; nenhuma mudança automática.</div>'+
-      pendentes.map(o=>cartaoSemana(o,{id:"conferir",data:null})).join(""):"");
-
-}
-
-function baixarSemanaCsv(){
-  if(!EU.admin) return;
-  const linhas=ordensDaConta().filter(o=>ehAberto(o)||situacaoAConferir(o)).filter(combinaSemana).map(o=>{
-    const grupo=GRUPOS.find(g=>g.status.includes(o.status));
-    return {numero:o.numero,etiqueta:o.chopeiraCodigo,cliente:nomeCliente(o.clienteId),
-      situacao:status(o.status).rot,etapa:grupo?grupo.rot:"A conferir",data:situacaoAConferir(o)?"":dataAgendaPendente(o),statusOriginal:statusOriginalTexto(o.status)};
+function ordensSemanaVisiveis(){return ordensDaConta().filter(o=>ehAberto(o)||situacaoAConferir(o));}
+function ordenarSemana(itens){
+  return itens.slice().sort((a,b)=>{
+    const da=classificarSemana(a).data,db_=classificarSemana(b).data;
+    return (da||"9999-99-99").localeCompare(db_||"9999-99-99")||
+      nomeCliente(a.clienteId).localeCompare(nomeCliente(b.clienteId))||
+      String(a.numero||"").localeCompare(String(b.numero||""))||String(a.id).localeCompare(String(b.id));
   });
-  if(!linhas.length) return toast("Nenhum chamado com estes filtros.", "err");
+}
+function planoSemana(itens,modo=vistaSemana,ref=referenciaSemana){
+  const classificar=o=>agendaPendenteClassificada(o,ref);
+  const g=(rot,lista,sub=false,exibirVazio=false)=>({rot,itens:ordenarSemana(lista),sub,exibirVazio});
+  const porEtapa=()=>[
+    ...GRUPOS.map(x=>({...g(x.rot,itens.filter(o=>x.status.includes(o.status)),false,true),vazio:x.vazio})),
+    g("Situação a conferir",itens.filter(situacaoAConferir),false,filtroSemana==="conferir")];
+  if(modo!=="roteiro")return porEtapa();
+  const grupos=[g("Agenda atrasada",itens.filter(o=>classificar(o).janela==="atrasados"),true,true)];
+  for(let n=0;n<=7;n++){
+    const dia=somaDias(ref,n);
+    grupos.push(g((n===0?"Hoje — ":n===1?"Amanhã — ":"")+formatoDataRelatorio(dia),itens.filter(o=>classificar(o).data===dia&&!!dia),true,true));
+  }
+  grupos.push(g("Além dos próximos 7 dias",itens.filter(o=>classificar(o).janela==="alem"),true,true),
+    g("Sem data registrada",itens.filter(o=>classificar(o).janela==="semData"),true,true),
+    g("Data inválida a conferir",itens.filter(o=>classificar(o).janela==="dataInvalida"),true,true),
+    g("Na oficina",itens.filter(o=>classificar(o).janela==="oficina"),false,true),
+    g("Situação a conferir",itens.filter(situacaoAConferir),false,true));
+  return grupos;
+}
+function itensPlanoSemana(grupo){
+  if(!grupo.sub)return grupo.itens;
+  // Ordem visual/exportação por ação, sem sugerir sequência de deslocamento.
+  return ["recolha","entrega"].flatMap(acao=>grupo.itens.filter(o=>classificarSemana(o).acao===acao));
+}
+function grupoCartaoSemana(o){return GRUPOS.find(x=>x.status.includes(o.status))||{id:"conferir",data:null};}
+function corpoSemana(){
+  const todas=ordensSemanaVisiveis(),itens=todas.filter(combinaSemana),filtrando=!!(buscaSemana.trim()||filtroSemana);
+  const render=grupo=>{
+    if(!grupo.itens.length&&!grupo.exibirVazio)return "";
+    const conteudo=grupo.itens.length?(grupo.sub?
+      ["recolha","entrega"].map(acao=>{
+        const lista=grupo.itens.filter(o=>classificarSemana(o).acao===acao);
+        return lista.length?'<div class="esc"><b>'+(acao==="recolha"?"Recolhas":"Entregas")+' ('+lista.length+')</b></div>'+lista.map(o=>cartaoSemana(o,grupoCartaoSemana(o))).join(""):"";
+      }).join(""):grupo.itens.map(o=>cartaoSemana(o,grupoCartaoSemana(o))).join("")):
+      '<div class="esc">'+esc(filtrando?"Nenhum chamado com os filtros.":grupo.vazio||"Nenhum registro nesta janela.")+'</div>';
+    return '<section aria-label="'+esc(grupo.rot)+'"><h3>'+esc(grupo.rot)+' ('+grupo.itens.length+')</h3>'+conteudo+'</section>';
+  };
+  return (vistaSemana==="roteiro"?'<div class="esc">Datas registradas em Santa Catarina (America/Sao_Paulo). Referência: '+esc(formatoDataRelatorio(referenciaSemana))+'. Sem horários, rota ou confirmação de compromisso inferidos. A lista inclui hoje e os próximos sete dias.</div>':'')+
+    (filtrando?'<div class="esc" role="status">'+itens.length+' de '+todas.length+' chamados abertos ou a conferir</div>':'')+
+    planoSemana(itens).map(render).join("");
+}
+function baixarSemanaCsv(){
+  if(!EU.admin)return;
+  const linhas=planoSemana(ordensSemanaVisiveis().filter(combinaSemana)).flatMap(itensPlanoSemana).map(o=>{
+    const grupo=grupoCartaoSemana(o),a=classificarSemana(o);
+    return {numero:o.numero,etiqueta:o.chopeiraCodigo,cliente:nomeCliente(o.clienteId),situacao:status(o.status).rot,
+      etapa:grupo.rot||"A conferir",data:a.data,statusOriginal:statusOriginalTexto(o.status),janela:JANELAS_ROTEIRO[a.janela],
+      dataOriginal:a.janela==="dataInvalida"?statusOriginalTexto(a.original):"",orcamento:ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)]||""};
+  });
+  if(!linhas.length)return toast("Nenhum chamado com estes filtros.","err");
   const blob=new Blob([csvSemana(linhas)],{type:"text/csv;charset=utf-8"});
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement("a");
-  a.href=url;a.download="GIBA_Semana_"+hojeISO()+".csv";
-  document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),4000);
-  toast("Lista CSV preparada no aparelho.", "ok");
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="GIBA_"+(vistaSemana==="roteiro"?"Roteiro":"Semana")+"_"+referenciaSemana+".csv";
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+  toast("Lista CSV preparada no aparelho.","ok");
 }
 
 function cartaoSemana(o, g){
   const s = status(o.status);
-  const iso = g.data && o.agenda ? o.agenda[g.data] : "";
-  const d = diasAte(iso);
+  const a=classificarSemana(o),iso=a.data,d=a.dias;
   let selo = "";
   if(d !== null){
     if(d < 0)       selo = '<span class="pill dg">atrasado ' + (-d) + ' dia' + (d === -1 ? "" : "s") + '</span>';
     else if(d === 0) selo = '<span class="pill pend">hoje</span>';
     else if(d === 1) selo = '<span class="pill cold">amanhã</span>';
     else             selo = '<span class="pill">em ' + d + ' dias</span>';
-  } else if(g.data){
-    selo = '<span class="pill">sem data</span>';
-  }
+  }else if(a.acao){selo='<span class="pill '+(a.janela==="dataInvalida"?"pend":"")+'">'+(a.janela==="dataInvalida"?"data inválida a conferir":"sem data")+'</span>';}
 
   /* O que empacou dentro da oficina não tem data de agenda, e por isso
      não aparecia em lado nenhum — um chamado podia ficar três semanas
      parado sem nada a assinalá-lo. Estes selos são essa cobrança. */
-  const espera = diasEsperandoResposta(o);
-  if(espera !== null && espera > 0){
+  const estadoOrc=situacaoOrcamentoSemana(o),espera=estadoOrc==="aguardando"?diasEsperandoResposta(o):null;
+  if(espera!==null&&espera>0){
     selo += '<span class="pill ' + (espera > 7 ? "dg" : "orc") + '">sem resposta há ' +
             espera + ' dia' + (espera === 1 ? "" : "s") + '</span>';
   }
-  if(!situacaoAConferir(o)&&orcamentoVencido(o)){
-    selo += '<span class="pill dg">orçamento vencido</span>';
-  }
+  if(estadoOrc==="vencido")selo+='<span class="pill dg">orçamento vencido</span>';
+  if(estadoOrc==="conferir")selo+='<span class="pill pend">orçamento a conferir</span>';
   if(o.status === "aguardando_peca"){
     const parado = diasNoStatus(o);
     selo += '<span class="pill pend">esperando peça' +
             (parado ? " há " + parado + " dia" + (parado === 1 ? "" : "s") : "") + '</span>';
   }
 
-  const urgente = !situacaoAConferir(o)&&((d !== null && d <= 0) || orcamentoVencido(o) ||
-                  (diasEsperandoResposta(o) || 0) > 7);
+  const urgente=!situacaoAConferir(o)&&((d!==null&&d<=0)||estadoOrc==="vencido"||(espera||0)>7);
   const procura = normalSemana(buscaSemana).split(/\s+/).filter(Boolean);
   const series = procura.length ? dadosSemana(o).series.filter(x=>procura.some(t=>normalSemana(x.serie).includes(t))) : [];
   return '<div class="reg' + (urgente ? " pend" : "") + '"><div class="top">' +
@@ -1904,7 +1932,8 @@ function cartaoSemana(o, g){
       (o.numero ? '<div class="dt">OS: '+esc(o.numero)+'</div>' : '') +
       series.map(x=>'<div class="dt">Série do componente '+esc(x.tipo||"não identificado")+': '+esc(x.serie)+'</div>').join("") +
       '<div class="dt">' + esc(nomeCliente(o.clienteId)) + '</div>' +
-      (iso ? '<div class="dt">' + esc(dataCurta(iso)) + '</div>' : '') +
+      (a.acao?'<div class="dt">'+(a.acao==="recolha"?"Recolha prevista":"Entrega prevista")+(iso?": "+esc(formatoDataRelatorio(iso)):"")+'</div>':'')+
+      (a.janela==="dataInvalida"?'<div class="esc">Data original: '+esc(statusOriginalTexto(a.original))+'</div>':'') +
     '</div>' +
     '<button class="btn sm" onclick="abrirDaSemana(\'' + o.id + '\')">Abrir</button>' +
   '</div>' +
@@ -1914,7 +1943,7 @@ function cartaoSemana(o, g){
 }
 
 function abrirDaSemana(id){
-  window.__filtroChamados="abertos";window.__buscaChamados="";
+  window.__filtroChamados=ordensDaConta().some(o=>o.id===id&&situacaoAConferir(o))?"conferir":"abertos";window.__buscaChamados="";
   VISTA = "chamados";
   (EU.admin ? ABAS_ADMIN : ABAS_CLIENTE).forEach(a => {
     const b = $("nav_" + a.id);
