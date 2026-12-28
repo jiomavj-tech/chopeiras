@@ -144,16 +144,18 @@ function filtrarChamados(v){window.__buscaChamados=v;trocarLista("listaChamados"
 function corpoChamados(){
   const filtro=window.__filtroChamados || "abertos",busca=window.__buscaChamados || "";
   const todas=ordensDaConta(),indice=indiceNumerosOS(),grupo=todas.filter(o=>filtro==="todos" || (filtro==="abertos"?ehAberto(o):filtro==="encerrados"?ehEncerrado(o):situacaoAConferir(o)));
-  const lista=grupo.filter(o=>{
+  const termos=termosBusca(busca);
+  const lista=termos.length?grupo.filter(o=>{
     const c=maquinaDoHistorico(o);
     return combinaBusca(busca,[o.chopeiraCodigo,status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",o.problemaRelatado,
       ...(EU.admin ? [o.numero,o.id,nomeCliente(o.clienteId),c?.id,identidadeOS(o,indice).falta] : []),...(c ? camposBuscaChopeira(c) : [])]);
-  });
+  }):grupo;
+  const pagina=paginarLista("chamados",[filtro,busca],lista.length);
   return (termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+grupo.length+' chamados nesta situação</div>' : '') +
-    (lista.length ? lista.map(o=>cartaoOrdem(o,indice)).join("") :
+    controlesPagina("chamados",pagina)+(lista.length ? lista.slice(pagina.inicio,pagina.fim).map(o=>cartaoOrdem(o,indice)).join("") :
       '<div class="vazio">'+(termosBusca(busca).length ? "Nenhum chamado encontrado com esta busca." :
       (filtro==="conferir"?"Nenhum chamado com situação a conferir.":filtro==="encerrados" ? "Nenhum chamado encerrado." : filtro==="abertos" && todas.length ? "Nenhum chamado aberto." :
-       EU.admin ? "Nenhum chamado ainda." : "Nenhum chamado ainda. Quando uma chopeira der problema, abra por aqui."))+'</div>');
+       EU.admin ? "Nenhum chamado ainda." : "Nenhum chamado ainda. Quando uma chopeira der problema, abra por aqui."))+'</div>')+controlesPagina("chamados",pagina,"rodape");
 }
 
 function cartaoOrdem(o,indice){

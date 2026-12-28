@@ -1765,10 +1765,12 @@ function dadosSemana(o){
 }
 
 function combinaSemana(o,indice=indiceNumerosOS()){
-  const {c,cliente,series} = dadosSemana(o);
-  const campos = [o.chopeiraCodigo,...camposBuscaChopeira(c),status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)],
-    ...(EU.admin?[o.numero,o.id,c.id,cliente.nomeFantasia,cliente.razaoSocial,identidadeOS(o,indice).falta]:[])].map(normalSemana);
-  if(!normalSemana(buscaSemana).split(/\s+/).filter(Boolean).every(t=>campos.some(x=>x.includes(t)))) return false;
+  if(termosBusca(buscaSemana).length){
+    const {c,cliente} = dadosSemana(o);
+    const campos = [o.chopeiraCodigo,...camposBuscaChopeira(c),status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",ROT_ORC_SEMANA[situacaoOrcamentoSemana(o)],
+      ...(EU.admin?[o.numero,o.id,c.id,cliente.nomeFantasia,cliente.razaoSocial,identidadeOS(o,indice).falta]:[])];
+    if(!combinaBusca(buscaSemana,campos))return false;
+  }
   if(filtroSemana==="numeroAConferir")return EU.admin&&!!identidadeOS(o,indice).falta;
   if(situacaoAConferir(o))return filtroSemana===""||filtroSemana==="conferir";
   if(filtroSemana==="conferir")return false;
@@ -1835,22 +1837,19 @@ function telaSemana(){
         ...STATUS.filter(st => ABERTOS.includes(st.id)).map(st=>[st.id,st.rot])]
         .map(([id,rot])=>'<option value="'+esc(id)+'"'+(filtroSemana===id?' selected':'')+'>'+esc(rot)+'</option>').join("") +
       '</select></div><button class="btn" onclick="limparSemana()">Limpar</button></div>' +
-    (EU.admin ? '<label for="perfilCsv">Conteúdo da exportação CSV</label><select id="perfilCsv"><option value="minimo">Operacional — sem nomes de clientes</option><option value="conferencia">Conferência — inclui nomes e referências</option></select><div class="esc">CSV local apenas da vista e filtros atuais. O modo operacional exclui nomes, originais a conferir e referências internas; códigos continuam sendo identificadores, não anonimização. Confira dados e importe códigos como texto. Para conferir nomes e originais, escolha essa opção antes de baixar.</div>' : '') +
+    (EU.admin ? '<label for="perfilCsv">Conteúdo da exportação CSV</label><select id="perfilCsv"><option value="minimo">Operacional — sem nomes de clientes</option><option value="conferencia">Conferência — inclui nomes e referências</option></select><div class="esc">CSV local de todos os resultados da vista e filtros atuais, inclusive outras páginas. O modo operacional exclui nomes, originais a conferir e referências internas; códigos continuam sendo identificadores, não anonimização. Confira dados e importe códigos como texto. Para conferir nomes e originais, escolha essa opção antes de baixar.</div>' : '') +
     '</div><div id="listaSemana">' + corpoSemana() + '</div>';
 }
 
 function ordensSemanaVisiveis(){return ordensDaConta().filter(o=>ehAberto(o)||situacaoAConferir(o));}
-function ordenarSemana(itens){
-  return itens.slice().sort((a,b)=>{
-    const da=classificarSemana(a).data,db_=classificarSemana(b).data;
-    return (da||"9999-99-99").localeCompare(db_||"9999-99-99")||
-      nomeCliente(a.clienteId).localeCompare(nomeCliente(b.clienteId))||
-      String(a.numero||"").localeCompare(String(b.numero||""))||String(a.id).localeCompare(String(b.id));
-  });
+function ordenarSemana(itens,ref=referenciaSemana){
+  const chaves=itens.map(o=>({o,data:agendaPendenteClassificada(o,ref).data||"9999-99-99",cliente:nomeCliente(o.clienteId),numero:String(o.numero||""),id:String(o.id)}));
+  return chaves.sort((a,b)=>a.data.localeCompare(b.data)||a.cliente.localeCompare(b.cliente)||a.numero.localeCompare(b.numero)||a.id.localeCompare(b.id)).map(x=>x.o);
 }
 function planoSemana(itens,modo=vistaSemana,ref=referenciaSemana){
-  const classificar=o=>agendaPendenteClassificada(o,ref);
-  const g=(rot,lista,sub=false,exibirVazio=false)=>({rot,itens:ordenarSemana(lista),sub,exibirVazio});
+  const classificado=new Map(itens.map(o=>[o,agendaPendenteClassificada(o,ref)]));
+  const classificar=o=>classificado.get(o);
+  const g=(rot,lista,sub=false,exibirVazio=false)=>({rot,itens:ordenarSemana(lista,ref),sub,exibirVazio});
   const porEtapa=()=>[
     ...GRUPOS.map(x=>({...g(x.rot,itens.filter(o=>x.status.includes(o.status)),false,true),vazio:x.vazio})),
     g("Situação a conferir",itens.filter(situacaoAConferir),false,filtroSemana==="conferir")];
@@ -1875,6 +1874,13 @@ function itensPlanoSemana(grupo){
 function grupoCartaoSemana(o){return GRUPOS.find(x=>x.status.includes(o.status))||{id:"conferir",data:null};}
 function corpoSemana(){
   const todas=ordensSemanaVisiveis(),indice=indiceNumerosOS(),itens=todas.filter(o=>combinaSemana(o,indice)),filtrando=!!(buscaSemana.trim()||filtroSemana);
+  const plano=planoSemana(itens),pagina=paginarLista("semana",[vistaSemana,buscaSemana,filtroSemana],itens.length);
+  let deslocamento=0;
+  const grupos=plano.map(grupo=>{
+    if(pagina.paginas<=1)return grupo;
+    const ordenados=itensPlanoSemana(grupo),total=ordenados.length,ini=deslocamento;deslocamento+=total;
+    return {...grupo,total,itens:ordenados.slice(Math.max(0,pagina.inicio-ini),Math.max(0,pagina.fim-ini)),exibirVazio:false};
+  });
   const render=grupo=>{
     if(!grupo.itens.length&&!grupo.exibirVazio)return "";
     const conteudo=grupo.itens.length?(grupo.sub?
@@ -1883,11 +1889,11 @@ function corpoSemana(){
         return lista.length?'<div class="esc"><b>'+(acao==="recolha"?"Recolhas":"Entregas")+' ('+lista.length+')</b></div>'+lista.map(o=>cartaoSemana(o,grupoCartaoSemana(o),indice)).join(""):"";
       }).join(""):grupo.itens.map(o=>cartaoSemana(o,grupoCartaoSemana(o),indice)).join("")):
       '<div class="esc">'+esc(filtrando?"Nenhum chamado com os filtros.":grupo.vazio||"Nenhum registro nesta janela.")+'</div>';
-    return '<section aria-label="'+esc(grupo.rot)+'"><h3>'+esc(grupo.rot)+' ('+grupo.itens.length+')</h3>'+conteudo+'</section>';
+    return '<section aria-label="'+esc(grupo.rot)+'"><h3>'+esc(grupo.rot)+' ('+(grupo.total??grupo.itens.length)+')</h3>'+(grupo.total!==undefined&&grupo.total!==grupo.itens.length?'<div class="esc">'+grupo.itens.length+' nesta página</div>':'')+conteudo+'</section>';
   };
   return (vistaSemana==="roteiro"?'<div class="esc">Datas registradas em Santa Catarina (America/Sao_Paulo). Referência: '+esc(formatoDataRelatorio(referenciaSemana))+'. Sem horários, rota ou confirmação de compromisso inferidos. A lista inclui hoje e os próximos sete dias.</div>':'')+
     (filtrando?'<div class="esc" role="status">'+itens.length+' de '+todas.length+' chamados abertos ou a conferir</div>':'')+
-    planoSemana(itens).map(render).join("");
+    controlesPagina("semana",pagina)+grupos.map(render).join("")+controlesPagina("semana",pagina,"rodape");
 }
 function baixarSemanaCsv(){
   if(!EU.admin||!acessoLiberadoNaTela()||VISTA!=="semana")return;
