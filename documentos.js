@@ -1237,42 +1237,77 @@ function telaDocumentos(){
 function blocoQuemE(d){
   return '<h3>Para quem</h3>' +
     '<label>Empresa cadastrada</label>' +
-    '<select onchange="escolherClienteAvulso(this.value)">' +
+    '<select id="av_cliente" onchange="escolherClienteAvulso(this.value)">' +
       '<option value="">— não cadastrado / escrever à mão —</option>' +
       CLIENTES.map(c => '<option value="' + esc(c.id) + '"' +
         (d.clienteId === c.id ? " selected" : "") + '>' +
-        esc(c.nomeFantasia || c.razaoSocial || "sem nome") + '</option>').join("") +
+        esc(c.nomeFantasia || c.razaoSocial || "sem nome") + (c.arquivadaAdmin===true?" (arquivado)":"") + '</option>').join("") +
     '</select>' +
     '<div class="lin">' +
       '<div><label>Nome</label><input id="av_nome" value="' + esc(d.nome) +
-        '" oninput="editando.dados.nome=this.value"></div>' +
+        '" '+(d.clienteId?'readonly':'onchange="mudarNomeAvulso(this.value)"')+'></div>' +
       '<div><label>Telefone</label><input id="av_tel" value="' + esc(d.telefone) +
-        '" oninput="editando.dados.telefone=this.value"></div>' +
+        '" '+(d.clienteId?'readonly':'oninput="editando.dados.telefone=this.value"')+'></div>' +
     '</div>' +
     '<label>Local</label><input id="av_local" value="' + esc(d.local) +
-      '" oninput="editando.dados.local=this.value">';
+      '" '+(d.clienteId?'readonly':'oninput="editando.dados.local=this.value"')+'>'+
+    '<div class="esc">'+(d.clienteId?'Contato do cadastro; para outro destinatário, escolha-o antes de preencher o documento.':'Alterar o destinatário de um rascunho preenchido exige confirmação.')+'</div>';
 }
 
+function contatoAvulso(c){
+  return {nome:String(c?.nomeFantasia||c?.razaoSocial||""),telefone:String(c?.whatsapp||c?.telefone||""),local:[c?.endereco,c?.cidade].filter(Boolean).join(" · ")};
+}
+function dadosAvulsoVazios(tipo){
+  const base={clienteId:"",nome:"",telefone:"",local:"",observacoes:""};
+  return tipo==="visita"?{...base,data:hojeISO(),itens:[{equipamento:"",detalhe:""}]}:
+    {...base,titulo:"",itens:[{descricao:"",qtd:"1",valorUnit:""}],validadeDias:"15",prazoDias:""};
+}
+function avulsoPreenchido(tipo,d){
+  const vazio=dadosAvulsoVazios(tipo);
+  return JSON.stringify(d)!==JSON.stringify(vazio)&&(
+    [d.clienteId,d.nome,d.telefone,d.local,d.observacoes,d.titulo,d.prazoDias].some(v=>String(v??"").trim())||
+    (tipo==="visita"?d.data!==vazio.data||d.itens.some(i=>i.equipamentoId||i.equipamento||i.detalhe):
+      d.validadeDias!==vazio.validadeDias||d.itens.some(i=>i.descricao||String(i.valorUnit??"")!==""||String(i.qtd??"")!=="1")));
+}
+function repintarAvulso(){editando.tipo==="visita"?formVisita():formOrcAvulso();}
 function escolherClienteAvulso(id){
-  const d = editando.dados;
-  d.clienteId = id;
-  const c = CLIENTES.find(x => x.id === id);
-  if(c){
-    d.nome = c.nomeFantasia || c.razaoSocial || "";
-    d.telefone = c.whatsapp || c.telefone || "";
-    d.local = [c.endereco, c.cidade].filter(Boolean).join(" · ");
+  if(!EU.admin||!["visita","orcAvulso"].includes(editando?.tipo))return;
+  const tela=editando,d=tela.dados;
+  if(id===d.clienteId)return;
+  const c=id?CLIENTES.find(x=>x.id===id):null;
+  if(id&&!c){repintarAvulso();return toast("Cadastro não disponível. Rascunho preservado.","err");}
+  if(avulsoPreenchido(tela.tipo,d)&&!confirm("Trocar destinatário? O conteúdo e o contato do documento atual serão descartados. Cancelar mantém o rascunho como está.")){
+    repintarAvulso();return;
   }
-  editando.tipo === "visita" ? formVisita() : formOrcAvulso();
+  tela.dados={...dadosAvulsoVazios(tela.tipo),clienteId:id,...contatoAvulso(c)};
+  repintarAvulso();
+}
+function mudarNomeAvulso(nome){
+  if(!EU.admin||!["visita","orcAvulso"].includes(editando?.tipo))return;
+  const tela=editando,d=tela.dados;
+  if(d.clienteId||nome===d.nome)return;
+  if(String(d.nome||"").trim()&&avulsoPreenchido(tela.tipo,d)){
+    if(!confirm("Alterar o nome do destinatário? Para evitar misturar clientes, o contato e conteúdo serão descartados. Cancelar mantém tudo.")){
+      repintarAvulso();return;
+    }
+    tela.dados={...dadosAvulsoVazios(tela.tipo),nome};repintarAvulso();return;
+  }
+  d.nome=nome;
+}
+function destinatarioAvulsoValido(d){
+  if(!EU.admin)return false;
+  if(!d.clienteId)return true;
+  const c=CLIENTES.find(x=>x.id===d.clienteId);
+  if(!c||Object.entries(contatoAvulso(c)).some(([k,v])=>d[k]!==v)){
+    toast("O contato do cadastro mudou ou não está disponível. Preserve o rascunho e confira o destinatário antes de gerar.","err");return false;
+  }
+  return true;
 }
 
 /* ═══════ orçamento avulso ═══════ */
 
 function novoOrcAvulso(){
-  editando = {tipo:"orcAvulso", dados:{
-    clienteId:"", nome:"", telefone:"", local:"",
-    titulo:"", itens:[{descricao:"", qtd:"1", valorUnit:""}],
-    validadeDias:"15", prazoDias:"", observacoes:""
-  }};
+  editando = {tipo:"orcAvulso", dados:dadosAvulsoVazios("orcAvulso")};
   telaDocumentos();
 }
 
@@ -1372,6 +1407,7 @@ function formOrcAvulso(){
 
 function validarAvulso(){
   const d=editando.dados;
+  if(!destinatarioAvulsoValido(d))return null;
   if(!String(d.nome||"").trim()){toast("Falta o nome de quem recebe.","err");return null;}
   const soma=calcularAvulso(d.itens);
   if(!soma.valido){toast(soma.erros[0],"err");return null;}
@@ -1419,16 +1455,20 @@ async function baixarOrcAvulso(){
 /* ═══════ relatório de visita ═══════ */
 
 function novaVisita(){
-  editando = {tipo:"visita", dados:{
-    clienteId:"", nome:"", telefone:"", local:"",
-    data: hojeISO(),
-    itens:[{equipamento:"", detalhe:""}],
-    observacoes:""
-  }};
+  editando = {tipo:"visita", dados:dadosAvulsoVazios("visita")};
   telaDocumentos();
 }
 
-function mudarItemVisita(i, campo, v){ editando.dados.itens[i][campo] = v; }
+function mudarItemVisita(i,campo,v){
+  const item=editando.dados.itens[i];
+  if(campo==="equipamento"&&item.equipamentoId)return;
+  item[campo]=v;
+}
+function rotuloEquipamentoVisita(c){
+  const texto=(c.codigo||"Sem etiqueta")+
+    ([c.marca,c.modelo].filter(Boolean).length?" — "+[c.marca,c.modelo].filter(Boolean).join(" "):"");
+  return texto+" · cadastro "+c.id;
+}
 function novoItemVisita(){
   editando.dados.itens.push({equipamento:"", detalhe:""});
   formVisita();
@@ -1444,14 +1484,13 @@ function tirarItemVisita(i){
 function trazerChopeirasDaVisita(){
   const d = editando.dados;
   if(!d.clienteId) return toast("Escolha a empresa primeiro.", "err");
-  const chs = CHOPEIRAS.filter(c => c.clienteId === d.clienteId);
-  if(!chs.length) return toast("Esta empresa não tem chopeira cadastrada.", "err");
-  const jaTem = e => d.itens.some(i => i.equipamento === e);
-  let n = 0;
-  chs.forEach(c => {
-    const rot = (c.codigo || "sem número") +
-      ([c.marca, c.modelo].filter(Boolean).length ? " — " + [c.marca, c.modelo].filter(Boolean).join(" ") : "");
-    if(!jaTem(rot)){ d.itens.push({equipamento: rot, detalhe:""}); n++; }
+  if(!destinatarioAvulsoValido(d))return;
+  const chs=CHOPEIRAS.filter(c=>c.clienteId===d.clienteId&&c.desativada!==true&&c.id);
+  if(!chs.length)return toast("Esta empresa não tem equipamento ativo cadastrado.","err");
+  const jaTem=id=>d.itens.some(i=>i.equipamentoId===id);
+  let n=0;
+  chs.forEach(c=>{
+    if(!jaTem(c.id)){d.itens.push({equipamento:rotuloEquipamentoVisita(c),detalhe:"",equipamentoId:c.id,clienteId:c.clienteId});n++;}
   });
   d.itens = d.itens.filter(i => i.equipamento || i.detalhe);
   if(!d.itens.length) d.itens.push({equipamento:"", detalhe:""});
@@ -1471,8 +1510,8 @@ function formVisita(){
 
       '<h3>O que foi visto</h3>' +
       (d.clienteId ? '<div class="btns" style="margin-top:0">' +
-        '<button class="btn" onclick="trazerChopeirasDaVisita()">Trazer as chopeiras desta empresa</button>' +
-      '</div>' : '') +
+        '<button class="btn" onclick="trazerChopeirasDaVisita()">Trazer as chopeiras ativas desta empresa</button>' +
+      '</div><div class="esc">Equipamentos desativados não entram automaticamente; registros anteriores permanecem no histórico.</div>' : '') +
       d.itens.map((i, n) =>
         '<div class="itemOrc">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
@@ -1481,7 +1520,7 @@ function formVisita(){
           '</div>' +
           '<label>Equipamento</label>' +
           '<input value="' + esc(i.equipamento) + '" placeholder="CH-014 — Beertec 2 torneiras" ' +
-            'oninput="mudarItemVisita(' + n + ',\'equipamento\',this.value)">' +
+            (i.equipamentoId?'readonly':'oninput="mudarItemVisita(' + n + ',\'equipamento\',this.value)"')+'>' +
           '<label>O que foi visto</label>' +
           '<textarea oninput="mudarItemVisita(' + n + ',\'detalhe\',this.value)">' +
             esc(i.detalhe) + '</textarea>' +
@@ -1499,16 +1538,22 @@ function formVisita(){
 }
 
 async function baixarVisita(){
-  const d = editando.dados;
-  if(!d.nome.trim()) return toast("Falta o nome de quem recebe.", "err");
-  const itens = d.itens.filter(i => i.equipamento.trim() || i.detalhe.trim());
-  if(!itens.length) return toast("Não há nada registado na visita.", "err");
+  const d=editando.dados;
+  if(!destinatarioAvulsoValido(d))return;
+  if(!d.nome.trim())return toast("Falta o nome de quem recebe.","err");
+  const dia=typeof d.data==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d.data)?dataCivil(d.data):"";
+  if(!dia||dia>hojeISO())return toast("Informe uma data de visita válida, não futura.","err");
+  const itens=d.itens.filter(i=>i.equipamentoId||i.equipamento.trim()||i.detalhe.trim());
+  if(!itens.length)return toast("Não há nada registado na visita.","err");
+  if(itens.some(i=>i.equipamentoId&&(!d.clienteId||i.clienteId!==d.clienteId||
+    !CHOPEIRAS.some(c=>c.id===i.equipamentoId&&c.clienteId===d.clienteId&&c.desativada!==true&&rotuloEquipamentoVisita(c)===i.equipamento))))
+    return toast("Equipamento mudou ou não está mais ativo neste vínculo. Confira o registro antes de gerar; rascunho preservado.","err");
   try{
     const paginas = montarAvulso({
       titulo: "Relatório de visita",
       subtitulo: "",
       cliente: d, visita: itens,
-      dataVisita: dataCurta(d.data),
+      dataVisita: formatoDataRelatorio(dia),
       observacoes: d.observacoes,
       assinaturas: true,
       dataEmissao: new Date().toLocaleDateString("pt-BR"),
