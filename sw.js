@@ -1,10 +1,10 @@
 /* Shell público de uma única versão. Nunca cachear Firebase/Auth/API,
    credenciais, registros, ou recursos de outros aplicativos. */
-const VERSAO = 'chopeiras-v74';
+const VERSAO = 'chopeiras-v75';
 const MANIFESTO = {
-  "version": "chopeiras-v74",
+  "version": "chopeiras-v75",
   "assets": {
-    "index.html": "003b94d0c5d2da86054052f3fbfd004edd48156c08ba3e836af010f7c3f7cbb6",
+    "index.html": "2b31575cdd171879fe0346bea8b164aa876f530a722bd081842f923b4f3b6129",
     "style.css": "20995fea36258d5cf44fbb89e30377d460209210a34cd01426ef9fcaa4b1cd21",
     "nucleo.js": "6920b0f1cb3ca3eb12d390ce0b374328abe4c1d877aa2e3e84f243058bff5df0",
     "arranque.js": "854ef16ad4aa79a1466ac8d51e3402f6e321dae7cc36d4aed0e8cc0964c8e1b5",
@@ -14,8 +14,8 @@ const MANIFESTO = {
     "importar.js": "741d883366e75c2db96584aaaf6117fcf90baf603f7cc4c38e33f4c05a4ea774",
     "acessos.js": "79b22635e9c63901aaf02a4bb43bec99f70f8d19cfff02137031a9c440473658",
     "chamados.js": "f1898ca59f752be46d0932b68185734956546c268ef1d6e613ef2166d31210c2",
-    "integracoes.js": "a235fcf8890c78e9e308e255d850e7dd94ad8a18799c7e38a25f8c6a729d630c",
-    "servicos.js": "7b2f5ce1ca58b4e94ae2196fce53f354731ebb0fcee45340777f84d03836a172",
+    "integracoes.js": "001cc927171b66a7c12309d78c15329a97de05ce048b41bedbe1f135b8cc0908",
+    "servicos.js": "869575409bfabd70681ca2de10d0a1ecee7169dc8670da0c04b846b7526af1cc",
     "orcamento.js": "e5a7497c3f99e47a8a84eb69dec0cb6caa3d06adb5a89abda13a9d6ece3db0c6",
     "documentos.js": "f03a49463044d7e26f382cdd51e7de905fc3065ff9206579e719e56acbfea256",
     "demo.js": "d2e70cb869dc966d2235629ee5985664786d77bd09e0f77d0f272e8fdcc2e8e8",
@@ -30,7 +30,7 @@ const MANIFESTO = {
     "vendor/firebase-10.14.1/LICENSE.txt": "065e45b5674f9bf76670496e5472611b3fbd87fbeaf99336725430a9909cb687"
   }
 };
-const MANIFESTO_SHA256 = 'fff33d8353ba7efad682e8f6052e16b047c4c8cc24d3a6b51e90b0f394eb3b3d';
+const MANIFESTO_SHA256 = '25828a5973d20c226643b329c8ae40b81d734868b0cb05827cce57471ddca053';
 const CACHE=VERSAO+"-"+MANIFESTO_SHA256.slice(0,12);
 const TEMP=CACHE+"-instalando",REPARO=CACHE+"-reparando";
 const NUMERO=VERSAO.slice("chopeiras-v".length);
