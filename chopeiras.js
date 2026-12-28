@@ -457,7 +457,7 @@ function lerEnvioFicha(chave=chaveEnvioFicha()){
   try{
     const raw=sessionStorage.getItem(chave);if(!raw)return null;
     const r=JSON.parse(raw);
-    if(!r || typeof r.id!=="string" || !Array.isArray(r.campos) || typeof r.depois!=="string")throw new Error("recibo inválido");
+    if(!r || typeof r.id!=="string" || !Array.isArray(r.campos) || typeof r.depois!=="string" || (r.colecao && !["chopeiras","ordens"].includes(r.colecao)))throw new Error("recibo inválido");
     return r;
   }catch(_){return {inacessivel:true};}
 }
@@ -471,29 +471,29 @@ function avisoEnvioFicha(){
   const r=lerEnvioFicha();
   if(!r)return "";
   if(r.inacessivel)return '<div class="alert red">Recibo de ficha indisponível. Confira o cadastro antes de tentar de novo.</div>';
-  return '<div class="alert yel">Há uma edição de equipamento por confirmar nesta aba. Não repita antes de conferir.</div>'+
+  return '<div class="alert yel">Há uma edição de ficha ou serviço por confirmar nesta aba. Não repita antes de conferir.</div>'+
     '<button class="btn" onclick="conferirEnvioFicha()">Conferir edição anterior</button>';
 }
 let conferindoEnvioFicha=false;
 async function conferirEnvioFicha(){
-  const conta=chaveCarga(),tela=editando,chave=chaveEnvioFicha(),r=lerEnvioFicha(chave);
-  if(!EU.admin || !r || r.inacessivel || conferindoEnvioFicha || tela?.gravando)return;
+  const conta=chaveCarga(),tela=editando,vista=VISTA,chave=chaveEnvioFicha(),r=lerEnvioFicha(chave);
+  if(!EU.admin || !r || r.inacessivel || conferindoEnvioFicha || tela?.gravando || tela?.servico?.gravando)return;
   conferindoEnvioFicha=true;
-  const vigente=()=>chaveCarga()===conta && editando===tela && VISTA==="chopeiras";
+  const vigente=()=>chaveCarga()===conta && editando===tela && VISTA===vista;
   const painel=$("reciboFicha");
   if(painel)painel.textContent="Aguardando fila e conferindo ficha no servidor…";
   try{
     if(!navigator.onLine && !window.__demoLoja)throw new Error("Sem internet.");
     await db.aguardarGravacoes();
     if(!vigente())return;
-    const s=await db.collection("chopeiras").doc(r.id).get({source:"server"});
+    const s=await db.collection(r.colecao||"chopeiras").doc(r.id).get({source:"server"});
     if(!vigente())return;
     if(s.metadata && (s.metadata.fromCache || s.metadata.hasPendingWrites))throw new Error("Ficha não confirmada no servidor.");
     const prova=await provaImportacao(s.exists?s.data():null,r.campos);
     if(!vigente())return;
     if(prova===r.depois){
       retirarEnvioFicha(chave,r.id);await recarregar();
-      if(vigente()){irPara("chopeiras");toast("Edição anterior confirmada. Não precisa repetir.","ok");}
+      if(vigente()){irPara(vista);toast("Edição anterior confirmada. Não precisa repetir.","ok");}
     }else if(prova===r.antes){
       if(confirm("A fila foi conferida e não consta a edição esperada. Liberar nova tentativa?")){
         retirarEnvioFicha(chave,r.id);toast("Nova tentativa liberada. Confira os dados.","ok");
