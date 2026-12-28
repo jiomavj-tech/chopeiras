@@ -439,9 +439,10 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
 
   const maqTroca = await pg.evaluate(() =>
     Object.values(window.__LOJA.chopeiras).find(c => c.codigo === 'CH-014'));
-  (maqTroca.componentes || []).some(c => c.modelo === 'DML 053')
-    ? ok('a peça trocada entra também na ficha da máquina')
-    : falha('ficha sem a peça: ' + JSON.stringify(maqTroca.componentes));
+  !(maqTroca.componentes || []).some(c => c.modelo === 'DML 053') &&
+    os.servicos.some(s=>s.componente?.modelo==='DML 053')
+    ? ok('componente da OS histórica permanece na OS, sem inferir ficha atual')
+    : falha('história alterou ficha atual ou perdeu evidência: ' + JSON.stringify(maqTroca.componentes));
 
   /* Máquina e chamado na mesma importação: a máquina ainda não está na
      lista em memória quando o chamado é gravado. Era descartado em

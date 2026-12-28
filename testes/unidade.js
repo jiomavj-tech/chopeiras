@@ -300,6 +300,14 @@ certo('observações são emendadas, não trocadas',
 eq('componente que já está na ficha não entra duas vezes',
    mudanca.componentes.length, 0);
 
+const compA={tipo:"Compressor",marca:"Marca A",modelo:"M",serie:"",spec:"1/3",obs:"original"};
+const compB={...compA,serie:"0002"};
+eq("multiconjunto sem série preserva uma linha adicional declarada",IMP.planejarComponentesImportados([compA],[compA,compA]).componentes,[compA]);
+eq("reimportação da multiplicidade exata não acrescenta",IMP.planejarComponentesImportados([compA,compA],[compA,compA]).componentes,[]);
+certo("sem série e observação divergente exige conferência",IMP.planejarComponentesImportados([compA],[{...compA,obs:"outra"}]).problemas.length);
+certo("série idêntica com especificação divergente exige conferência",IMP.planejarComponentesImportados([compB],[{...compB,spec:"outra"}]).problemas.length);
+certo("série repetida na fonte bloqueada",IMP.planejarComponentesImportados([],[compB,compB]).problemas.length);
+eq("séries distintas preservam registros separados",IMP.planejarComponentesImportados([compB],[{...compB,serie:"0003"}]).componentes.length,1);
 /* Importar a mesma lista duas vezes não pode emendar o mesmo texto de
    novo — senão a ficha cresce a cada toque no botão. */
 const outraVez = IMP.oQueMuda(linhaUp,

@@ -169,11 +169,9 @@ function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
       if(problema) problemas.push(onde+": a miniatura "+problema+".");
     }
 
+    if(bruto.componentes!=null&&!Array.isArray(bruto.componentes))problemas.push(onde+": componentes deve ser uma lista.");
     const comps = Array.isArray(bruto.componentes) ? bruto.componentes : [];
-    comps.forEach(c => Object.keys(c || {}).forEach(k => {
-      if(CAMPOS_COMPONENTE_IMP.indexOf(k) < 0)
-        problemas.push(onde + ': componente com campo desconhecido "' + k + '".');
-    }));
+    comps.forEach((c,i)=>validarComponenteImportado(c,onde+", componente "+(i+1),problemas));
 
     const limpo = {};
     CAMPOS_IMPORTAVEIS.forEach(k => {
@@ -184,9 +182,10 @@ function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
     limpo.fotos = fotos;
     limpo.componentes = comps.map(c => {
       const x = componenteVazio();
-      CAMPOS_COMPONENTE_IMP.forEach(k => { x[k] = String((c && c[k]) || "").trim(); });
+      CAMPOS_COMPONENTE_IMP.forEach(k => { x[k] = String((c && c[k]) ?? "").trim(); });
       return x;
     }).filter(componentePreenchido);
+    problemas.push(...planejarComponentesImportados([],limpo.componentes).problemas.map(p=>onde+": "+p));
 
     limpo.jaExiste = codigosExistentes.indexOf(chave) >= 0;
 
@@ -299,8 +298,9 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
 
       let comp = null;
       if(sv && sv.componente){
+        validarComponenteImportado(sv.componente,ondeS+", componente",problemas);
         comp = componenteVazio();
-        CAMPOS_COMPONENTE_IMP.forEach(k => { comp[k] = String(sv.componente[k] || "").trim(); });
+        CAMPOS_COMPONENTE_IMP.forEach(k => { comp[k] = String(sv.componente[k] ?? "").trim(); });
         if(!componentePreenchido(comp)) comp = null;
       }
       /* Mesma exigência da tela: ou diz o que foi feito, ou diz qual peça
@@ -423,6 +423,52 @@ function lerPecas(brutas, problemas, cadastro=undefined){
 
    Devolve {campos, observacoes, componentes, mantidos} para a tela poder
    dizer, campo a campo, o que muda e o que fica. */
+/* Igualdade de todos os campos, como multiconjunto. Não inferir que
+   registros semelhantes representam a mesma peça física. */
+function validarComponenteImportado(c,onde,problemas){
+  if(!c||typeof c!=="object"||Array.isArray(c)){problemas.push(onde+": registro inválido.");return;}
+  Object.keys(c).forEach(k=>{if(!CAMPOS_COMPONENTE_IMP.includes(k))problemas.push(onde+': campo desconhecido "'+k+'".');});
+  if(c.serie!=null&&typeof c.serie!=="string")problemas.push(onde+": série deve ser texto para preservar zeros.");
+  if(CAMPOS_COMPONENTE_IMP.some(k=>c[k]!=null&&typeof c[k]!=="string"))problemas.push(onde+": campos de componente devem ser texto.");
+  if(CAMPOS_COMPONENTE_IMP.some(k=>String(c[k]??"").trim())&&!String(c.tipo??"").trim())problemas.push(onde+": tipo de componente não informado.");
+}
+const chaveExataComp=x=>JSON.stringify(CAMPOS_COMPONENTE_IMP.map(k=>String(x?.[k]??"").trim()));
+const normalComp=v=>String(v??"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
+function serieCompImport(x){
+ const v=normalComp(x?.serie);
+ return !v||/^(?:s\/?n|sem numero|sem serie|nao sei|nao informad[oa]|desconhecid[oa]|a conferir|a confirmar|sem dados|sem informacao|-|—|\?)$/.test(v)?"":v;
+}
+function planejarComponentesImportados(atuais,novos){
+  const problemas=[],acrescentar=[],usados=new Set();
+  if(!Array.isArray(novos)||!novos.length)return {componentes:[],problemas};
+  if(atuais!=null&&!Array.isArray(atuais)||Array.isArray(atuais)&&atuais.some(x=>!x||typeof x!=="object"||Array.isArray(x)))
+    return {componentes:[],problemas:["Ficha de componentes legada inválida; confira manualmente."]};
+  const antes=atuais||[];
+  for(const [i,n] of novos.entries()){
+    const seria=serieCompImport(n),exata=chaveExataComp(n);
+    if(seria&&novos.filter(x=>serieCompImport(x)===seria).length>1){
+      problemas.push("Série de componente repetida na lista (linha "+(i+1)+"). Confira a identidade.");continue;
+    }
+    const seriais=seria?antes.filter(x=>serieCompImport(x)===seria):[];
+    if(seriais.length>1){problemas.push("Série coincide com mais de um registro da ficha (linha "+(i+1)+"). Confira manualmente.");continue;}
+    const j=antes.findIndex((x,j)=>!usados.has(j)&&chaveExataComp(x)===exata);
+    if(j>=0){usados.add(j);continue;}
+    if(seriais.length){problemas.push("Série já registrada com dados diferentes (linha "+(i+1)+"). Confira marca, modelo, especificação e observação sem substituir.");continue;}
+    // Sem série distinta de ambos os lados, identificação parcial compatível
+    // exige revisão, não descarte nem acréscimo automático. Quantidade
+    // explicitamente repetida de registro exato é respeitada.
+    const semelhante=antes.some(x=>{
+      if(chaveExataComp(x)===exata)return false;
+      if(seria&&serieCompImport(x))return false;
+      if(normalComp(n.tipo)!==normalComp(x.tipo))return false;
+      const compativel=k=>!normalComp(n[k])||!normalComp(x[k])||normalComp(n[k])===normalComp(x[k]);
+      return compativel("marca")&&compativel("modelo") || !!normalComp(n.modelo)&&normalComp(n.modelo)===normalComp(x.modelo);
+    });
+    if(semelhante){problemas.push("Componente semelhante sem série inequívoca (linha "+(i+1)+"). Confira os registros manualmente.");continue;}
+    acrescentar.push(n);
+  }
+  return {componentes:acrescentar,problemas};
+}
 function oQueMuda(linha, atual){
   const campos = {}, mantidos = [];
   CAMPOS_IMPORTAVEIS.forEach(k => {
@@ -438,13 +484,9 @@ function oQueMuda(linha, atual){
     ? (jaEscrito ? jaEscrito + "\n\n" + linha.observacoes : linha.observacoes)
     : null;
 
-  const tinha = (atual.componentes || []).map(c =>
-    (String(c.tipo||"") + "|" + String(c.modelo||"") + "|" + String(c.serie||"")).toLowerCase());
-  const componentes = (linha.componentes || []).filter(c =>
-    tinha.indexOf((String(c.tipo||"") + "|" + String(c.modelo||"") + "|" +
-                   String(c.serie||"")).toLowerCase()) < 0);
-
-  return {campos: campos, observacoes: observacoes, componentes: componentes, mantidos: mantidos};
+  const plano=planejarComponentesImportados(atual.componentes,linha.componentes);
+  if(plano.componentes.length&&atual.trocas!=null&&!Array.isArray(atual.trocas))plano.problemas.push("Histórico de componentes legado inválido; confira manualmente.");
+  return {campos:campos,observacoes:observacoes,componentes:plano.componentes,mantidos:mantidos,problemasComponentes:plano.problemas};
 }
 
 /* Nunca escolher o primeiro registro com etiqueta repetida.
@@ -484,6 +526,8 @@ function conferirIdentidades(lido, clienteId){
         problemas.push('Etiqueta "'+codigo+'" pertence a outra empresa ('+nomeCliente(alvo.clienteId)+'). Escolha a empresa correta ou separe a lista.');
         return;
       }
+      const linha=lido.equipamentos.find(e=>chaveEtiqueta(e.codigo)===chaveEtiqueta(codigo));
+      if(linha&&linha.componentes.length)problemas.push(...oQueMuda(linha,alvo).problemasComponentes.map(p=>"Etiqueta "+codigo+": "+p));
       alvos.push(alvo);
     } else {
       const coincidencias=CHOPEIRAS.filter(c=>Array.isArray(c.componentes) &&
@@ -750,7 +794,7 @@ function linhaChamado(c){
       ? '<div class="dt">' + esc(c.problemaRelatado.slice(0, 90)) + '</div>' : '') +
     (c.servicos.length
       ? '<div class="dt">' + c.servicos.map(sv =>
-          esc(sv.tipo + (sv.detalhe ? ': ' + sv.detalhe.slice(0, 60) : ''))).join('<br>') + '</div>'
+          esc(sv.tipo + (sv.detalhe ? ': ' + sv.detalhe.slice(0, 60) : '')+(sv.componente?' · '+resumoRegistroComponente(sv.componente):''))).join('<br>') + '</div><div class="esc">Registros da OS histórica; não alteram a ficha atual.</div>'
       : '<div class="dt">sem serviço registado</div>') +
     '</div></div></div>';
 }
@@ -761,7 +805,7 @@ function linhaAtualizacao(e){
   if(preenche.length)
     diz.push('preenche ' + preenche.map(k => (NOME_CAMPO[k] || k) + ' = ' +
       esc(m.campos[k])).join(', '));
-  if(m.componentes.length) diz.push('junta ' + m.componentes.length +
+  if(m.componentes.length) diz.push('acrescenta ' + m.componentes.length +
     ' à ficha técnica');
   if(m.observacoes) diz.push('acrescenta às observações');
   if(e.fotos.length) diz.push(e.fotos.length + ' foto' + (e.fotos.length === 1 ? '' : 's'));
@@ -769,6 +813,7 @@ function linhaAtualizacao(e){
   return '<div class="reg"><div class="top"><div style="min-width:0">' +
     '<div class="nm">' + esc(e.codigo) + '</div>' + empresaDoCodigo(e.codigo) +
     '<div class="dt">' + diz.join(' · ') + '</div>' +
+    (m.componentes.length?'<div class="esc" style="overflow-wrap:anywhere">Registros a acrescentar (não prova troca física):<br>'+m.componentes.map(x=>esc(resumoRegistroComponente(x))).join('<br>')+'</div>':'') +
     (m.mantidos.length
       ? '<div class="dt">não mexo em: ' +
         m.mantidos.map(k => esc(NOME_CAMPO[k] || k)).join(', ') +
@@ -804,6 +849,7 @@ function linhaConferencia(e){
       ? '<div class="dt mono">' + esc([e.compressorMarca, e.compressorModelo].filter(Boolean).join(" ")) +
         (e.compressorGas ? ' · ' + esc(e.compressorGas) : '') + '</div>'
       : '<div class="dt">compressor não identificado no documento</div>') +
+    (ficha?'<div class="esc" style="overflow-wrap:anywhere">Registros da ficha:<br>'+e.componentes.map(x=>esc(resumoRegistroComponente(x))).join('<br>')+'</div>':'')+
     '</div>' +
     '<div class="dt" style="text-align:right;flex:0 0 auto">' +
       (nf ? umaFoto + '<br>' : '') +
@@ -1072,14 +1118,21 @@ async function gravarLista(){
     const ids=fotos.map(([r])=>r.id);
     const mudanca=Object.assign({},e.muda?.campos||{});
     if(e.muda?.observacoes)mudanca.observacoes=e.muda.observacoes;
-    if(e.muda?.componentes.length)mudanca.componentes=(alvo.componentes||[]).concat(e.muda.componentes);
+    if(e.muda?.problemasComponentes?.length)throw erroConferencia("Componentes precisam de conferência antes de gravar.");
+    if(e.muda?.componentes.length){
+      const anteriores=alvo.componentes||[],quando=new Date().toISOString(),quem=EU.nome||EU.email||"Giba";
+      mudanca.componentes=anteriores.concat(e.muda.componentes);
+      if(!alvo.fichaOriginal)mudanca.fichaOriginal={quando,quem,itens:anteriores.length?anteriores:mudanca.componentes};
+      if(anteriores.length||alvo.fichaOriginal)mudanca.trocas=(alvo.trocas||[]).concat(e.muda.componentes.map(x=>({tipo:x.tipo,natureza:"Registro acrescentado por importação",antes:"(não constava)",depois:resumoRegistroComponente(x),quando,quem,ordemId:""})));
+    }
     if(ids.length){
       const antigas=fotosDa(alvo),todas=antigas.concat(ids);
       mudanca.fotos=todas;mudanca.fotoId=alvo.fotoId||todas[0]||null;
       if(!alvo.thumb && e.thumb)mudanca.thumb=e.thumb;
     }
     const campos=Object.keys(mudanca).sort();
-    const camposVinculo=[...new Set([...campos,"codigo","clienteId","fotoId","fotos","thumb"])];
+    if(!campos.length)return;
+    const camposVinculo=[...new Set([...campos,"codigo","clienteId","fotoId","fotos","thumb",...(e.componentes.length?["componentes","fichaOriginal","trocas"]:[])])];
     const antes=await provaImportacao(alvo,camposVinculo);
     await gravarPasso(e.passo,"chopeiras",ref,campos,alvo,{...alvo,...mudanca},()=>db.runTransaction(async tx=>{
       const snap=await tx.get(ref);conferirVigencia();
@@ -1092,6 +1145,15 @@ async function gravarLista(){
   try{
     if(!diario || diario.pendenteHash || !previa.hash)throw new Error("Confira o recibo anterior antes de gravar.");
     await conferirPrecosNoServidor();
+    const comComponentes=listaConfirmada.equipamentos.filter(e=>e.componentes.length&&e.acao!=="novo");
+    if(comComponentes.length){
+      const lista=await lerServidor("chopeiras"),campos=["codigo","clienteId","componentes","fichaOriginal","trocas"];
+      for(const e of comComponentes){
+        const local=equipamentoPeloCodigo(e.codigo),servidor=local&&lista.find(x=>x.id===local.id);
+        if(!local||!servidor||await provaImportacao(local,campos)!==await provaImportacao(servidor,campos))
+          throw erroConferencia("Ficha de componentes mudou no servidor. Confira novamente antes de importar.");
+      }
+    }
     for(const e of novos){
       const lista=await lerServidor("chopeiras");
       if(lista.some(x=>chaveEtiqueta(x.codigo)===chaveEtiqueta(e.codigo)) ||
@@ -1104,7 +1166,8 @@ async function gravarLista(){
         compressorHp:e.compressorHp,compressorGas:e.compressorGas,compressorAplicacao:e.compressorAplicacao,
         observacoes:e.observacoes,componentes:e.componentes,provisorio:e.provisorio,
         thumb:e.thumb||null,fotoId:ids[0]||null,fotos:ids,criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
-      await gravarPasso(e.passo,"chopeiras",ref,["codigo","clienteId","fotos"],null,dados,()=>loteCriacao([...fotos,[ref,dados]]));
+      if(e.componentes.length)dados.fichaOriginal={quando:new Date().toISOString(),quem:EU.nome||EU.email||"Giba",itens:e.componentes};
+      await gravarPasso(e.passo,"chopeiras",ref,["codigo","clienteId","fotos","componentes","fichaOriginal"],null,dados,()=>loteCriacao([...fotos,[ref,dados]]));
       criadasAgora.push({id:ref.id,...dados});feitos++;fotosFeitas+=ids.length;
     }
     for(const e of [...comFotos,...paraAtualizar]){
@@ -1127,15 +1190,13 @@ async function gravarLista(){
         problemaRelatado:c.problemaRelatado,fotos:[],thumb:maq.thumb||null,historico,agenda:{recolhaPrevista:"",entregaPrevista:""},
         abertoPor:{uid:EU.uid,nome:EU.nome||"",email:EU.email},naoLidoAdmin:false,naoLidoCliente:false,servicos,
         refImportacao:c.ref,abertoEm:carimbo(c.quando),atualizadoEm:carimbo(c.quando)};
-      const trocas=c.servicos.map(sv=>sv.componente).filter(Boolean);
-      await gravarPasso(c.passo,"ordens",ref,["numero","refImportacao","clienteId","chopeiraId"],null,dados,()=>db.runTransaction(async tx=>{
+      // Componentes documentados em uma OS histórica permanecem na própria
+      // OS; não comprovam quais peças estão instaladas hoje.
+      await gravarPasso(c.passo,"ordens",ref,["numero","refImportacao","clienteId","chopeiraId","servicos"],null,dados,()=>db.runTransaction(async tx=>{
         const snap=await tx.get(refMaq);conferirVigencia();
         if(!snap.exists || snap.data().clienteId!==maq.clienteId || chaveEtiqueta(snap.data().codigo)!==chaveEtiqueta(maq.codigo))
           throw erroConferencia("O vínculo da máquina mudou no servidor.");
-        const componentes=snap.data().componentes||[],chave=x=>[x.tipo||"",x.modelo||"",x.serie||""].join("|").toLowerCase();
-        const vistos=new Set(componentes.map(chave)),faltam=[];
-        for(const x of trocas){if(!vistos.has(chave(x))){faltam.push(x);vistos.add(chave(x));}}
-        tx.set(ref,dados);if(faltam.length)tx.update(refMaq,{componentes:componentes.concat(faltam)});
+        tx.set(ref,dados);
       },true));
       chamadosFeitos++;
     }
@@ -1179,7 +1240,7 @@ async function gravarLista(){
 
 if(typeof module !== "undefined" && module.exports){
   module.exports = {lerListaEquipamentos: lerListaEquipamentos,
-                    oQueMuda: oQueMuda,
+                    oQueMuda: oQueMuda,planejarComponentesImportados,
                     CAMPOS_IMPORTAVEIS: CAMPOS_IMPORTAVEIS,
                     lerPecas,precoValidoImportacao,assinaturaPrecos};
 }
