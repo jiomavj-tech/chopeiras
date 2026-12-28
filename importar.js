@@ -955,8 +955,7 @@ async function gravarLista(){
       if(!alvo) continue;
       const ids = await guardarFotos(e.fotos, alvo.clienteId || d.clienteId);
       fotosFeitas += ids.length;
-      const antigas = (Array.isArray(alvo.fotos) && alvo.fotos.length)
-        ? alvo.fotos : (alvo.fotoId ? [alvo.fotoId] : []);
+      const antigas = fotosDa(alvo);
       const todas = antigas.concat(ids);
       const mudanca = {fotos: todas, fotoId: todas[0] || null};
       if(!alvo.thumb && e.thumb) mudanca.thumb = e.thumb;
@@ -976,8 +975,7 @@ async function gravarLista(){
       if(e.fotos.length){
         const ids = await guardarFotos(e.fotos, alvo.clienteId || d.clienteId);
         fotosFeitas += ids.length;
-        const antigas = (Array.isArray(alvo.fotos) && alvo.fotos.length)
-          ? alvo.fotos : (alvo.fotoId ? [alvo.fotoId] : []);
+        const antigas = fotosDa(alvo);
         const todas = antigas.concat(ids);
         mudanca.fotos = todas;
         mudanca.fotoId = todas[0] || null;
