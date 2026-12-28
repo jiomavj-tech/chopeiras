@@ -376,9 +376,13 @@ uma vez, com o `style.css`: sem rede o aplicativo abria sem estilo nenhum. Agora
 compara o que o `index.html` pede com o que o `sw.js` guarda, e falha se divergirem. O número no rodapé é lido
 da cache do service worker, e não escrito à mão: escrito à mão diverge, e uma página a dizer
 "versão 5" quando o aparelho já tem a 6 é pior do que não dizer nada. O rodapé tem ainda
-**procurar atualização**, para quando um aparelho ficou com a versão antiga guardada. O `sw.js` busca o HTML **pela rede primeiro** e só recorre à cache se não houver
+**procurar atualização**, para quando um aparelho ficou com a versão antiga guardada. O `sw.js` busca o HTML e arquivos públicos do aplicativo **pela rede primeiro** e só recorre à cache se não houver
 ligação: um service worker que serve a cache primeiro faz a versão antiga continuar a aparecer
 depois de publicada uma correção, e o sintoma é indistinguível de um erro no código.
+Desde a versão 17, a instalação só ativa a nova versão com o conjunto de arquivos completo; ela
+remove apenas caches antigas `chopeiras-vN`, conserva as dos demais aplicativos, e nunca guarda
+respostas HTTP com erro. A consulta manual de atualização ignora o cache. O teste 5 verifica o
+service worker real, com dois apps fictícios na mesma origem, em tela de 390 px e modo demonstração offline.
 
 ## Testes
 

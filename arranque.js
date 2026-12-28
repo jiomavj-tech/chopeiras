@@ -205,9 +205,10 @@ async function procurarAtualizacao(){
   if(!("serviceWorker" in navigator)){ location.reload(); return; }
   toast("Procurando atualiza\u00e7\u00e3o\u2026", "");
   try{
-    const regs = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(regs.map(r => r.update()));
-    await fetch("./index.html", {cache:"no-store"});   /* confirma que h\u00e1 rede */
+    const reg = await navigator.serviceWorker.getRegistration(new URL("./", location.href));
+    if(reg) await reg.update();   /* somente nosso app */
+    const resposta = await fetch("./index.html", {cache:"no-store"});
+    if(!resposta.ok) throw new Error("Não foi possível consultar a versão");
     toast("Recarregando com a vers\u00e3o mais nova\u2026", "ok");
     setTimeout(() => location.reload(), 800);
   }catch(e){
