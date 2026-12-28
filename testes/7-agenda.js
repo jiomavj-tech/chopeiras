@@ -19,6 +19,7 @@ const ctx=vm.createContext({
 });
 vm.runInContext(fs.readFileSync(raiz+'/nucleo.js','utf8')+'\n'+fs.readFileSync(raiz+'/integracoes.js','utf8')+'\n tokenAgenda=async()=> "token-ficticio"; agendaDisponivel=()=>true;',ctx);
 const executar=expr=>vm.runInContext(expr,ctx);
+ctx.autorizacao=()=>({autorizado:true,persistir:async eventos=>escritas.push({id:"OS-ficticia",v:{eventos:JSON.parse(JSON.stringify(eventos))}})});
 const dados={chave:'entrega',data:'2026-12-31',hora:'23:15',titulo:'Entrega teste'};
 const ordem={id:'OS-ficticia',agenda:{entregaPrevista:'2026-12-31'},numero:'OS-TESTE'};
 const p=(id)=>{ctx.dados=dados;ctx.id=id;return executar('porNaAgenda(id,dados,"OS-ficticia")');};
@@ -64,16 +65,19 @@ function limpar(){chamadas=[];avisos=[];escritas=[];}
   const reaberto=await p(null);
   assert.notEqual(reaberto,criado);
   assert.equal(reaberto,await executar('idAgendaOrdem("OS-ficticia","entrega",1)'));
+  // Sem gesto explícito, nenhum acesso externo.
+  limpar();ctx.o={...ordem};
+  assert.equal((await executar('sincronizarAgenda(o)')).ok,false);assert.equal(chamadas.length,0);
   // Delete falha: ID segue intacto.
   limpar();ctx.o={...ordem,agenda:{},eventos:{entrega:'legado'}};
   responder=()=>({status:503});
-  await executar('sincronizarAgenda(o)');
+  await executar('sincronizarAgenda(o,autorizacao())');
   assert.equal(ctx.o.eventos.entrega,'legado');
   assert.equal(escritas.length,0);
   assert(avisos.length>0);
   // Delete confirmado já ausente: remove só então.
   limpar();responder=()=>({status:410});
-  await executar('sincronizarAgenda(o)');
+  await executar('sincronizarAgenda(o,autorizacao())');
   assert.equal(ctx.o.eventos.entrega,undefined);
   assert.equal(escritas.length,1);
   // Duas sincronizações simultâneas da OS, a segunda remarca sem novo POST.
@@ -83,7 +87,7 @@ function limpar(){chamadas=[];avisos=[];escritas=[];}
     if(c.metodo==='PATCH') return {status:200,data:{id:decodeURIComponent(c.path.slice(1))}};
     throw Error('método inesperado');
   };
-  await executar('Promise.all([sincronizarAgenda(o),sincronizarAgenda(o)])');
+  await executar('Promise.all([sincronizarAgenda(o,autorizacao()),sincronizarAgenda(o,autorizacao())])');
   assert.deepEqual(chamadas.map(c=>c.metodo),['POST','PATCH']);
   assert.equal(ctx.o.eventos.entrega,criado);
   console.log('Agenda simulada: PATCH/DELETE, falha de rede, ID estável, recuperação POST, colisão, reagendamento e fila aprovados.');

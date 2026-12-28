@@ -205,47 +205,78 @@ function compromissosDaOrdem(o){
    sequência. O último estado conhecido de IDs fica apenas em memória. */
 const filaAgenda = new Map();
 
-async function sincronizarAgenda(o){
-  if(!agendaDisponivel() || !EU.admin || !o || !o.id) return;
-  const ordemId=o.id;
-  const anterior=filaAgenda.get(ordemId);
+async function sincronizarAgenda(o,opcoes){
+  if(!opcoes?.autorizado || !agendaDisponivel() || !EU.admin || !o?.id)return {ok:false};
+  const ordemId=o.id,vigente=opcoes.vigente||(()=>true),anterior=filaAgenda.get(ordemId);
+  let falhou=false;
   const rodar=async()=>{
-    const anteriorIds=anterior ? await anterior : null;
-    const antes=Object.assign({},o.eventos || {},anteriorIds || {});
-    // IDs apagados por execução anterior não devem ressurgir por objeto antigo.
-    if(anteriorIds){
-      for(const chave of ["recolha","entrega"]){
-        if(!anteriorIds[chave]) delete antes[chave];
-      }
-    }
-    const depois=Object.assign({},antes);
-    const querem=compromissosDaOrdem(o);
-    const chaves=querem.map(c=>c.chave);
-    let falhou=false;
+    const anteriorIds=anterior?await anterior:null;
+    const antes=Object.assign({},o.eventos||{},anteriorIds||{});
+    if(anteriorIds){for(const k of ["recolha","entrega"]){if(!anteriorIds[k])delete antes[k];}}
+    const depois={...antes},querem=compromissosDaOrdem(o),chaves=querem.map(c=>c.chave);
     for(const c of querem){
+      if(!vigente()){falhou=true;return depois;}
       const id=await porNaAgenda(antes[c.chave],c,ordemId).catch(()=>null);
-      if(id) depois[c.chave]=id;
-      else falhou=true;
+      if(id)depois[c.chave]=id;else falhou=true;
     }
-    for(const chave of ["recolha","entrega"]){
-      if(antes[chave] && !chaves.includes(chave)){
-        if(await tirarDaAgenda(antes[chave])) delete depois[chave];
-        else falhou=true; // ID desconhecido não pode ser descartado
+    for(const k of ["recolha","entrega"]){
+      if(!vigente()){falhou=true;return depois;}
+      if(antes[k]&&!chaves.includes(k)){
+        if(await tirarDaAgenda(antes[k]))delete depois[k];else falhou=true;
       }
     }
-    if(JSON.stringify(o.eventos || {})!==JSON.stringify(depois)){
+    if(JSON.stringify(o.eventos||{})!==JSON.stringify(depois)){
       try{
-        o.eventos=depois;
-        await db.collection("ordens").doc(ordemId).update({eventos:depois});
+        if(!vigente())throw new Error("Conta mudou.");
+        await opcoes.persistir(depois);
+        o.eventos=depois; // somente após confirmação do vínculo gravado
       }catch(_){falhou=true;}
     }
-    if(falhou) try{toast("Agenda sem confirmação. Confira os compromissos antes de remarcar.", "err");}catch(_){}
+    if(falhou && vigente())toast("Agenda sem confirmação. Confira os compromissos antes de remarcar.","err");
     return depois;
   };
-  const tarefa=rodar();
-  filaAgenda.set(ordemId,tarefa);
-  try { await tarefa; }catch(_){}
-  finally{if(filaAgenda.get(ordemId)===tarefa) filaAgenda.delete(ordemId);}
+  const tarefa=rodar();filaAgenda.set(ordemId,tarefa);
+  try{await tarefa;return {ok:!falhou};}
+  catch(_){return {ok:false};}
+  finally{if(filaAgenda.get(ordemId)===tarefa)filaAgenda.delete(ordemId);}
+}
+let sincronizandoAgendaManual=false;
+async function sincronizarAgendaConfirmada(id){
+  const o=ordemParaIntegracao(id);
+  if(!o || sincronizandoAgendaManual)return;
+  if(!agendaDisponivel() || window.__demoLoja)return toast("Conecte a agenda Google na aba Acessos.","err");
+  const conta=chaveCarga(),vigente=()=>chaveCarga()===conta && EU.admin;
+  const campos=["clienteId","chopeiraId","status","agenda","entrega","eventos"];
+  sincronizandoAgendaManual=true;
+  try{
+    const ref=db.collection("ordens").doc(o.id),base=await provaImportacao(o,campos);
+    const snap=await ref.get({source:"server"});
+    if(!vigente())return;
+    if(!snap.exists || (snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites)) ||
+      await provaImportacao(snap.data(),campos)!==base)
+      throw new Error("A OS mudou. Atualize e confira antes de sincronizar.");
+    if(!vigente() || lerEnvioFicha())return;
+    if(!confirm("Sincronizar esta OS com o Google Agenda usando as datas confirmadas? Isso pode criar, remarcar ou remover os compromissos vinculados."))return;
+    const resultado=await sincronizarAgenda(o,{autorizado:true,vigente,persistir:async eventos=>{
+      await db.runTransaction(async tx=>{
+        const s=await tx.get(ref);
+        if(!vigente() || !s.exists || await provaImportacao(s.data(),campos)!==base)
+          throw new Error("A OS mudou durante a sincronização. Confira a agenda.");
+        if(!vigente())throw new Error("Conta mudou.");
+        tx.update(ref,{eventos});
+      },true);
+    }});
+    if(!vigente())return;
+    const final=await ref.get({source:"server"});
+    if(!vigente())return;
+    const camposData=campos.filter(k=>k!=="eventos");
+    const confirmado=final.exists && !(final.metadata&&(final.metadata.fromCache||final.metadata.hasPendingWrites)) &&
+      await provaImportacao(final.data(),camposData)===await provaImportacao(snap.data(),camposData) &&
+      JSON.stringify(canonImportacao(final.data().eventos||{}))===JSON.stringify(canonImportacao(o.eventos||{}));
+    if(vigente()&&resultado?.ok&&confirmado)toast("Agenda sincronizada e vínculo confirmado.","ok");
+    else if(vigente())toast("Agenda sem confirmação completa ou OS alterada. Confira antes de repetir.","err");
+  }catch(err){if(vigente())toast("Não deu para sincronizar: "+(err.message||err),"err");}
+  finally{sincronizandoAgendaManual=false;}
 }
 
 /* Conectar a agenda: pedido explícito, uma vez. */
@@ -277,9 +308,8 @@ function cartaoAgenda(){
   const cid = agendaClientId();
   return '<h3>Agenda do Google</h3>' +
     '<div class="card">' +
-      '<div class="muted">Com a agenda ligada, marcar recolha ou entrega cria o ' +
-        'compromisso sozinho — e remarcar muda a data no mesmo compromisso, ' +
-        'sem duplicar.</div>' +
+      '<div class="muted">Com a agenda ligada, confirme a mudança do chamado e clique em Sincronizar agenda Google. ' +
+        'O aplicativo usa as datas registradas e mantém o mesmo compromisso ao remarcar, sem duplicar.</div>' +
       '<label>Client ID do Google</label>' +
       '<input id="cfgClientId" placeholder="000000-xxxx.apps.googleusercontent.com" value="' +
         esc(cid) + '">' +
@@ -295,20 +325,6 @@ function cartaoAgenda(){
                         : 'Guardado. Clique em Conectar — o Google vai pedir permissão uma vez.')) +
       '</div>' +
     '</div>';
-}
-
-/* Notificar quando muda o status */
-/* Isto antes montava o link e fazia console.log — ou seja, o cliente
-   nunca recebia nada, embora parecesse que sim. Agora pergunta e abre
-   o WhatsApp, que é a única forma de a mensagem sair mesmo. Perguntar
-   em vez de abrir sozinho é de propósito: abrir sozinho é intrusivo e
-   o navegador do telemóvel costuma bloquear. */
-function ofereceAvisarCliente(ordem, cliente){
-  if(!cliente) return;
-  if(!whatsDo(cliente)) return;
-  if(confirm("Avisar o cliente no WhatsApp agora?\n\n" + recadoCliente(ordem))){
-    avisarWhats(ordem.id);
-  }
 }
 
 /* ── ver e mover ──────────────────────────────────────────────────── */

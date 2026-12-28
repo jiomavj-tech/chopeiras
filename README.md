@@ -231,7 +231,7 @@ equipamentos de um cliente, com patrimônio e número de série, não pode ficar
 pessoa abre. Por isso a tela recebe o arquivo do seu aparelho, e não um arquivo publicado ao lado
 do aplicativo.
 
-**Agenda do Google.** Marcar recolha ou entrega cria o compromisso sozinho, e **remarcar muda a
+**Agenda do Google.** Após confirmar o status, clique em **Sincronizar agenda Google** e confirme a ação; **remarcar muda a
 data no mesmo compromisso** em vez de duplicar — o id do evento fica guardado na ordem. Apagar a
 data apaga o compromisso. Precisa de um Client ID, explicado em
 [`MANUAL-AGENDA-GOOGLE.md`](MANUAL-AGENDA-GOOGLE.md); sem ele, cada chamado mostra um link que abre
@@ -244,9 +244,7 @@ Exclusão sem confirmação mantém o ID anterior. Pedidos simultâneos na mesma
 se a Agenda não confirmar, há aviso para conferir antes de remarcar. Casos com conflito não confirmado
 não são resolvidos automaticamente. Teste 7 usa API simulada, sem enviar nada ao Google.
 
-**Trabalha sem internet.** As gravações não esperam a rede: entram na fila do aparelho e sobem
-sozinhas quando o sinal voltar, com uma faixa no topo a dizer o que falta. Dá para montar o
-orçamento inteiro dentro da carrinha e enviar depois. O catálogo de peças também fica no aparelho.
+**Trabalha sem internet.** Consultas em cache e formulários permitem preparar o trabalho, e as alterações comuns que admitem fila aguardam a conexão. Operações críticas (abertura e status de OS, orçamento, ficha, serviços e importação) exigem conferência/confirmação do servidor; conserve o formulário aberto até voltar o sinal. O catálogo de peças também fica no aparelho.
 Desde a versão 18 a faixa distingue alteração aguardando confirmação, falha e recarga com escrita
 não confirmada. Advertências ficam na sessão da aba por conta, sem guardar conteúdo de clientes ou
 erros, e só somem após conferência manual. Se a persistência não estiver disponível, não se presume

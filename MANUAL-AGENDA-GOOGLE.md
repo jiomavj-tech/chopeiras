@@ -3,8 +3,8 @@
 Sem isto o app funciona igual: cada chamado mostra um botão
 **"Pôr na agenda"** que abre o Google Agenda já preenchido, e você
 confirma. O que está abaixo serve para o compromisso ser criado
-**sozinho** — e, ao remarcar, mudar a data no mesmo compromisso em vez
-de criar outro.
+pelo botão **Sincronizar agenda Google**, depois que o status foi confirmado —
+e, ao remarcar, mudar a data no mesmo compromisso em vez de criar outro.
 
 Faz-se uma vez só.
 
@@ -58,6 +58,8 @@ Faz-se uma vez só.
 Pronto.
 
 ## O que passa a acontecer
+
+Registre a alteração no chamado, aguarde a confirmação, depois clique em **Sincronizar agenda Google** e confirme a ação. Nenhum compromisso é criado ou modificado automaticamente ao salvar o status.
 
 - Marcar **recolha prevista** cria "Retirar chopeira — *cliente*" às 9h
 - Marcar **entrega** cria "Entregar chopeira — *cliente*" às 14h, ou na
