@@ -1,72 +1,91 @@
-/* Service worker real, em origem de teste com dois aplicativos e sem Firebase. */
-const assert = require('node:assert/strict');
-const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
-const raiz = path.join(__dirname,'..');
-const versao = fs.readFileSync(path.join(raiz,'sw.js'),'utf8').match(/const VERSAO = '(chopeiras-v\d+)'/)[1];
-const tipos = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.webmanifest':'application/manifest+json'};
-let htmlFalhou = false, mudou = false, semRede = false;
-const server = http.createServer((req,res)=>{
-  if(semRede){req.socket.destroy();return;}
-  const p = new URL(req.url,'http://localhost').pathname;
-  if(p === '/seed') {res.writeHead(200,{'content-type':'text/html'});return res.end('<h1>Teste isolado</h1>');}
-  if(p === '/outro/dados') {res.writeHead(200);return res.end('outro app');}
-  if(!p.startsWith('/chopeiras/')) {res.writeHead(404);return res.end();}
-  const nome = p.slice('/chopeiras/'.length) || 'index.html';
-  if(nome === 'index.html' && htmlFalhou) {res.writeHead(503);return res.end('erro temporário');}
-  const alvo = path.join(raiz,nome);
-  try{
-    let dados = fs.readFileSync(alvo);
-    if(nome === 'nucleo.js' && mudou) dados = Buffer.concat([dados,Buffer.from('\n// versao de teste atualizada')]);
-    res.writeHead(200,{'content-type':tipos[path.extname(alvo)] || 'application/octet-stream','cache-control':'no-cache'});
-    res.end(dados);
-  }catch(e){res.writeHead(404);res.end();}
+/* Service worker real, release parcial e completa em servidor de teste.
+   Banco, identidade e apps alheios não são acessados. */
+const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
+const raiz=path.join(__dirname,'..'),manifesto=JSON.parse(fs.readFileSync(path.join(raiz,'release-manifest.json'),'utf8'));
+const versao=manifesto.version,n=Number(versao.slice('chopeiras-v'.length)),proxima='chopeiras-v'+(n+1);
+const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+const sw=fs.readFileSync(path.join(raiz,'sw.js'),'utf8'),cache=versao+'-'+hash(fs.readFileSync(path.join(raiz,'release-manifest.json'))).slice(0,12);
+const original=Object.fromEntries(Object.keys(manifesto.assets).map(p=>[p,fs.readFileSync(path.join(raiz,p))]));
+const novo={...original,'index.html':Buffer.from(original['index.html'].toString().replaceAll('?v='+n,'?v='+(n+1))
+ .replace('name="giba-release" content="'+n+'"','name="giba-release" content="'+(n+1)+'"').replace('id="versaoApp">versão '+n+'<','id="versaoApp">versão '+(n+1)+'<')),
+ 'nucleo.js':Buffer.concat([original['nucleo.js'],Buffer.from('\n// FIXTURE-RELEASE-NOVA\n')])};
+const m={version:proxima,assets:Object.fromEntries(Object.entries(novo).map(([p,b])=>[p,hash(b)]))};
+const json=JSON.stringify(m,null,2)+'\n',cacheNovo=proxima+'-'+hash(json).slice(0,12);
+const swNovo=sw.replace("const VERSAO = '"+versao+"'","const VERSAO = '"+proxima+"'")
+ .replace(/const MANIFESTO = \{[\s\S]*?\};\nconst MANIFESTO_SHA256 = '[a-f0-9]*';/,'const MANIFESTO = '+json.trim()+";\nconst MANIFESTO_SHA256 = '"+hash(json)+"';");
+let releaseNova=false,parcial=false,semRede=false,htmlFalhou=false,pedidoParcial=false;
+const tipos={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.webmanifest':'application/manifest+json'};
+const server=http.createServer((req,res)=>{
+ if(semRede){req.socket.destroy();return;}
+ const p=new URL(req.url,'http://localhost').pathname;
+ if(p==='/seed')return res.end('<h1>Teste isolado</h1>');
+ if(p==='/outro/dados')return res.end('outro app');
+ if(!p.startsWith('/chopeiras/')){res.writeHead(404);return res.end();}
+ const nome=p.slice('/chopeiras/'.length)||'index.html';
+ if(releaseNova&&parcial&&nome==='nucleo.js'&&new URL(req.url,'http://localhost').searchParams.get('v')===String(n+1))pedidoParcial=true;
+ if(nome==='index.html'&&htmlFalhou){res.writeHead(503);return res.end('erro temporário');}
+ const dados=nome==='sw.js'?(releaseNova?swNovo:sw):releaseNova&&!(parcial&&nome==='nucleo.js')?novo[nome]:original[nome];
+ if(!dados){res.writeHead(404);return res.end();}
+ res.writeHead(200,{'content-type':tipos[path.extname(nome)]||'application/octet-stream','cache-control':'no-cache'});res.end(dados);
 });
 (async()=>{
-  await new Promise(r=>server.listen(0,'127.0.0.1',r));
-  const base = 'http://127.0.0.1:'+server.address().port;
-  const browser = await chromium.launch({executablePath:process.env.CHROMIUM || undefined});
-  try{
-    const ctx = await browser.newContext({viewport:{width:390,height:844}});
-    const page = await ctx.newPage();
-    await ctx.route(/gstatic\.com|googleapis\.com|accounts\.google\.com/, r=>r.abort());
-    await page.goto(base+'/seed');
-    await page.evaluate(async()=>{
-      for(const k of ['outro-app-v1','chopeiras-v0']){
-        const c=await caches.open(k); await c.put('/seed',new Response('amostra'));
-      }
-    });
-    await page.goto(base+'/chopeiras/?demo');
-    await page.waitForSelector('#nav button');
-    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-    const ks = await page.evaluate(()=>caches.keys());
-    assert(ks.includes(versao),'cache atual ativa');
-    assert(ks.includes('outro-app-v1'),'cache do outro app preservada');
-    assert(!ks.includes('chopeiras-v0'),'cache antiga do próprio app removida');
-    assert(await page.evaluate(async()=>{
-      const c=await caches.open('outro-app-v1'); return !!await c.match('/seed');
-    }),'conteúdo do outro aplicativo preservado');
-    mudou = true;
-    assert((await page.evaluate(()=>fetch('./nucleo.js').then(r=>r.text()))).includes('versao de teste atualizada'),'busca online código novo');
-    assert.equal(await page.evaluate(()=>fetch('/outro/dados').then(r=>r.text())),'outro app');
-    assert.equal(await page.evaluate(async()=>!!await (await caches.open(await caches.keys().then(ks=>ks.find(k=>/^chopeiras-v\d+$/.test(k))))).match('/outro/dados')),false,'não guarda recurso do outro app');
-    htmlFalhou=true;
-    assert.equal(await page.evaluate(()=>fetch('./index.html').then(r=>r.status)),503,'erro HTTP não vira HTML válido');
-    htmlFalhou=false;
-    /* CDP pode não aplicar offline ao processo do SW; o servidor também
-       derruba conexões, tornando a perda de rede verificável. */
-    semRede=true;
-    await ctx.setOffline(true);
-    assert.equal(await page.evaluate(()=>fetch('./index.html?verificar='+Date.now(),{cache:'no-store'}).then(()=>true,()=>false)),false,'consulta sem cache não finge rede');
-    await page.reload({waitUntil:'domcontentloaded'});
-    await page.waitForSelector('#nav button');
-    assert((await page.locator('#nav').innerText()).includes('Chopeiras'),'demo abre sem internet');
-    assert((await page.evaluate(()=>fetch('./nucleo.js').then(r=>r.text()))).includes('versao de teste atualizada'),'fallback usa código atualizado');
-    console.log('Cache: isolamento, atualização, erro HTTP, no-store e abertura offline em 390 px aprovados (10 verificações).');
-    await ctx.close();
-  }finally{
-    await browser.close();server.close();
-  }
-})().catch(e=>{console.error(e);server.close();process.exit(1)});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const base='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
+ try{
+  const ctx=await browser.newContext({viewport:{width:390,height:844}});
+  const pg=await ctx.newPage();await ctx.route(/gstatic\.com|googleapis\.com|accounts\.google\.com/,r=>r.abort());
+  await pg.goto(base+'/seed');await pg.evaluate(async()=>{for(const k of ['outro-app-v1','chopeiras-v0']){const c=await caches.open(k);await c.put('/seed',new Response('amostra'));}});
+  await pg.goto(base+'/chopeiras/?demo');await pg.waitForSelector('#nav button');await pg.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  assert((await pg.evaluate(()=>caches.keys())).includes(cache));
+  assert((await pg.evaluate(()=>caches.keys())).includes('outro-app-v1'));
+  assert(!(await pg.evaluate(()=>caches.keys())).includes('chopeiras-v0'));
+  assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+n);
+  assert.equal(await pg.evaluate(()=>fetch('/outro/dados').then(r=>r.text())),'outro app');
+  assert.equal(await pg.evaluate(async k=>!!await(await caches.open(k)).match('/outro/dados'),cache),false);
+  // Deploy parcial: o SW novo e HTML já chegaram, mas núcleo ainda é
+  // antigo. Instalação deve falhar sem contaminar ou apagar cache ativa.
+  releaseNova=true;parcial=true;
+  await pg.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
+  for(let i=0;i<100&&!pedidoParcial;i++)await new Promise(r=>setTimeout(r,50));assert(pedidoParcial,'instalação parcial realmente tentou buscar o núcleo');
+  await pg.waitForFunction(async()=>{const r=await navigator.serviceWorker.getRegistration();return !r.installing&&!r.waiting;});
+  assert((await pg.evaluate(()=>caches.keys())).includes(cache));
+  assert(!(await pg.evaluate(()=>caches.keys())).includes(cacheNovo));
+  assert(!(await pg.evaluate(n=>fetch('./nucleo.js?v='+n).then(r=>r.text()),n)).includes('FIXTURE-RELEASE-NOVA'));
+  await pg.reload();await pg.waitForSelector('#nav button');assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+n);
+  // Agora conjunto novo completo: fica aguardando, a versão antiga
+  // continua coerente online e não recebe bytes da nova.
+  parcial=false;
+  await pg.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
+  await pg.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting);
+  assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+n);
+  assert.equal(await pg.evaluate(v=>fetch('./nucleo.js?v='+v).then(r=>r.status),n+1),503);
+  assert(!(await pg.evaluate(n=>fetch('./nucleo.js?v='+n).then(r=>r.text()),n)).includes('FIXTURE-RELEASE-NOVA'));
+  const pg2=await ctx.newPage();await pg2.goto(base+'/chopeiras/?demo');await pg2.waitForSelector('#nav button');
+  const negado=await pg.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration(),c=new MessageChannel();return new Promise(resolve=>{c.port1.onmessage=e=>resolve(e.data.ok);r.waiting.postMessage({tipo:'ATIVAR_VERSAO'},[c.port2]);});});
+  assert.equal(negado,false);await pg2.close();
+  await pg.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration(),c=new MessageChannel();await new Promise(resolve=>{navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});r.waiting.postMessage({tipo:'ATIVAR_VERSAO'},[c.port2]);});});
+  await pg.reload();await pg.waitForSelector('#nav button');
+  assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+(n+1));
+  assert((await pg.evaluate(v=>fetch('./nucleo.js?v='+v).then(r=>r.text()),n+1)).includes('FIXTURE-RELEASE-NOVA'));
+  assert.equal(await pg.evaluate(v=>fetch('./nucleo.js?v='+v).then(r=>r.status),n),503);
+  assert((await pg.evaluate(()=>caches.keys())).includes(cacheNovo));assert(!(await pg.evaluate(()=>caches.keys())).includes(cache));
+  assert((await pg.evaluate(()=>caches.keys())).includes('outro-app-v1'));
+  htmlFalhou=true;
+  assert.equal(await pg.evaluate(()=>fetch('./index.html?verificar='+Date.now(),{cache:'no-store'}).then(r=>r.status)),503);
+  assert.equal(await pg.evaluate(()=>fetch('./index.html').then(r=>r.status)),200);
+  htmlFalhou=false;
+  semRede=true;await ctx.setOffline(true);
+  await pg.reload({waitUntil:'domcontentloaded'});await pg.waitForSelector('#nav button');
+  assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+(n+1));
+  // Cold offline sem SDK: somente aviso, sem falsa sessão/demo.
+  const pg3=await ctx.newPage();await pg3.goto(base+'/chopeiras/',{waitUntil:'domcontentloaded'});
+  await pg3.waitForSelector('#agSDK:not([style*="display: none"])');
+  assert.equal(await pg3.locator('#nav button').count(),0);
+  assert((await pg3.locator('#agSDK').innerText()).includes('Nenhum cadastro foi apagado'));
+  assert(await pg3.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('Cache: manifesto verificado, deploy parcial preservado, nova release aguardando, duas abas, cache irmã, offline demo e SDK indisponível em 390px.');
+  await ctx.close();
+ }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);server.close();process.exit(1);});

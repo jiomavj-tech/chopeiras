@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chopeiras — Giba Soluções</title>
+<meta name="giba-release" content="63">
 <meta name="description" content="Gestão de manutenção de chopeiras: clientes, equipamentos, ordens de serviço e laudo.">
 <meta name="theme-color" content="#101820">
-<link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icone-192.png">
-<link rel="apple-touch-icon" href="./icone-192.png">
-<link rel="stylesheet" href="./style.css">
+<link rel="manifest" href="./manifest.webmanifest?v=63">
+<link rel="icon" href="./icone-192.png?v=63">
+<link rel="apple-touch-icon" href="./icone-192.png?v=63">
+<link rel="stylesheet" href="./style.css?v=63">
 </head>
 <body>
 <div id="faixaRede"></div>
@@ -26,7 +27,7 @@
 <div id="authGate" style="position:fixed;inset:0;z-index:99999;background:var(--bg);display:flex;
      align-items:center;justify-content:center;padding:20px;overflow:auto">
   <div style="max-width:400px;width:100%;text-align:center">
-    <img src="./icone-192.png" alt="" width="72" height="72" style="border-radius:16px;margin-bottom:14px">
+    <img src="./icone-192.png?v=63" alt="" width="72" height="72" style="border-radius:16px;margin-bottom:14px">
     <div class="brand">Giba Soluções</div>
     <h1 style="margin-bottom:18px">Chopeiras</h1>
 
@@ -46,6 +47,10 @@
       <button class="btn sm" style="margin-top:12px" onclick="agSair()">Sair</button>
     </div>
 
+    <div id="agSDK" style="display:none">
+      <div class="alert red">O componente necessário para verificar o acesso e carregar os dados não chegou. Reconecte à internet e tente novamente. Nenhum cadastro foi apagado; não estamos exibindo uma demonstração.</div>
+      <button class="btn pri" onclick="location.reload()">Tentar novamente</button>
+    </div>
     <div id="agFalha" style="display:none">
       <div class="alert red">Não foi possível verificar seu acesso agora. Isso não significa que o acesso está pendente.</div>
       <button class="btn pri" onclick="location.reload()">Tentar novamente</button>
@@ -103,7 +108,7 @@
 <main class="wrap" id="tela"></main>
 
 <div class="foot">
-  <span id="versaoApp">versão 62</span> ·
+  <span id="versaoApp">versão 63</span> ·
   <a href="#" onclick="procurarAtualizacao();return false;">procurar atualização</a> ·
   <a href="#" onclick="sair();return false;">sair</a> ·
   <a href="#" onclick="verConfiguracao();return false;">como ligar ao Firebase</a>
@@ -124,19 +129,19 @@
      base      atalhos, estado em memória, navegação
      depois    uma área por ficheiro, em qualquer ordem entre si
      ═══════════════════════════════════════════════════════════════ -->
-<script src="./nucleo.js"></script>
-<script src="./arranque.js"></script>
-<script src="./base.js"></script>
-<script src="./clientes.js"></script>
-<script src="./chopeiras.js"></script>
-<script src="./importar.js"></script>
-<script src="./acessos.js"></script>
-<script src="./chamados.js"></script>
-<script src="./integracoes.js"></script>
-<script src="./servicos.js"></script>
-<script src="./orcamento.js"></script>
-<script src="./documentos.js"></script>
-<script src="./demo.js"></script>
+<script src="./nucleo.js?v=63"></script>
+<script src="./arranque.js?v=63"></script>
+<script src="./base.js?v=63"></script>
+<script src="./clientes.js?v=63"></script>
+<script src="./chopeiras.js?v=63"></script>
+<script src="./importar.js?v=63"></script>
+<script src="./acessos.js?v=63"></script>
+<script src="./chamados.js?v=63"></script>
+<script src="./integracoes.js?v=63"></script>
+<script src="./servicos.js?v=63"></script>
+<script src="./orcamento.js?v=63"></script>
+<script src="./documentos.js?v=63"></script>
+<script src="./demo.js?v=63"></script>
 
 
 <script>

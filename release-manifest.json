@@ -1,0 +1,25 @@
+{
+  "version": "chopeiras-v63",
+  "assets": {
+    "index.html": "d4f92c11d1fe275c2ae0f093becaa91a4df794cd234d09506dad25701763ac3d",
+    "style.css": "03139556fac8693fc544f54daa62b90583c3f6c4b80949cd67bf05037eb51826",
+    "nucleo.js": "c2bf6871fd52af55e5ff46848934574528cdf3d3ff653707d3cc4959a249c874",
+    "arranque.js": "33c7242adcb3586f5f0318c34ff1f79285684daf522a74228f313a430bd2f242",
+    "base.js": "7adffd5f8574003c0de133f03ebde3e7d428aad67d1cf8d4da8c41ca2b0c3923",
+    "clientes.js": "c638a02c4eb597859eba64de4cc25303cdcd5c9d47a1ff72b365b1751b2dc7a5",
+    "chopeiras.js": "949447d155e3a9834251cdbebb5b0caa917088f0c6b4185e7413684fc35ae0b5",
+    "importar.js": "451250e109a774ee5243540a9bcbecadf9c17a9cf97c8dd766ffacd6fda328be",
+    "acessos.js": "7b5d248584a5f6e4dbadddaf66dd5025fcc0ed3e2d50d0d95a510ad7ccba4c20",
+    "chamados.js": "b4dcf6d62363772343ba734ea860cf61d1cd867265edc41b061cb791420f93e1",
+    "integracoes.js": "0393c71eb1c22011b669549e7ed34f5c89bcba02bd64240ad47e8900b150df5a",
+    "servicos.js": "c59ba3b6f4b1821d9785349d146a0212be181047c30a2779ee97f250b9ee8be7",
+    "orcamento.js": "387f1730bfb56af2b571302e9825da97b997d6335d31feccfedb9c5b5c52dae3",
+    "documentos.js": "ed029c160cb3c8a728c300cb80a4bb4d093183b1e63379980f08bb1de39e2950",
+    "demo.js": "01a99f9446dd3af0b87f27814ef4a880f40e35e16f66db0c79b1277111b43d42",
+    "manifest.webmanifest": "17ca43468c0d56b6bec884b5e41b6dedfbcc2209fa3aaa2abc4e9b7fbb0d13a0",
+    "pecas-compressores.json": "1f55b4bcdedfad403b30a73317c79fa441f0c875a4996f2b51d01d113aebc221",
+    "icone-192.png": "3052dae0c6a3821636234c275afa2829c96333711ad936b11e02e122b7437b79",
+    "icone-512.png": "fb99aec6d387d9b8c0e65eca93b3b80dbc20021a583c8f3afac99e59d3fe9510",
+    "icone-mascara.png": "4e806e9cf974fb4a938dfe27132147b65f32f7c22ed60f2c86c62e384712d8be"
+  }
+}
