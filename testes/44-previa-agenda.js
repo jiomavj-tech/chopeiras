@@ -58,7 +58,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.fill('#agHora_entrega','23:45');await pg.fill('#agDur_entrega','30');
   aceitar=false;await pg.click('button:has-text("Abrir no Google Agenda")');assert.equal(await pg.evaluate(()=>__links.length),0);
   aceitar=true;await pg.click('button:has-text("Abrir no Google Agenda")');
-  const url=await pg.evaluate(()=>__links[0]);assert(url.includes('20261231T234500%2F20270101T001500')&&url.includes('America%2FSao_Paulo'));
+  const url=new URL(await pg.evaluate(()=>__links[0]));assert.equal(url.searchParams.get('dates'),'20261231T234500/20270101T001500');assert.equal(url.searchParams.get('ctz'),'America/Sao_Paulo');
   assert(await pg.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   console.log('Prévia: horário/duração explícitos, registrado distinto, sobreposição bloqueada, cancelar, remoção escolhida, timestamp inválido preserva evento, SC/virada anual, somente mock.');
  }finally{await b.close();}
