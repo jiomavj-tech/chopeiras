@@ -71,7 +71,7 @@ service cloud.firestore {
        permite a pessoa entrar já ligada à empresa certa, sem ter de
        ler a lista de clientes (que ela não pode ver).             */
     match /convites/{email} {
-      allow read:  if autenticado() && email == meuEmail();
+      allow read:  if ehAdmin() || (autenticado() && email == meuEmail());
       allow write: if ehAdmin();
     }
 
@@ -116,6 +116,7 @@ service cloud.firestore {
            para trás. Sem esta linha, a mesma porta que liberta quem
            entrou cedo demais desfazia um bloqueio: bloqueava-se alguém e
            ele voltava a entrar-se sozinho no acesso seguinte. */
+        && resource.data.get('ativo', false) != true
         && resource.data.get('bloqueado', false) != true
         && request.resource.data.get('bloqueado', false) != true
         && request.resource.data.diff(resource.data).affectedKeys()
