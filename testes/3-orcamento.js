@@ -155,7 +155,7 @@ const falha = t => { passos.push('  FALHA ' + t); erros.push(t); };
   await pg.waitForTimeout(800);
   const depoisDeRepetir = await pg.evaluate(() => Object.keys(window.__LOJA.pecas).length);
   t = await pg.textContent('#toast');
-  (depoisDeRepetir === nPecas && t.includes("já estão"))
+  (depoisDeRepetir === nPecas && t.includes("já cadastrados"))
     ? ok('trazer duas vezes não duplica nada')
     : falha('segunda importação: ' + depoisDeRepetir + ' peças, aviso ' + t);
 

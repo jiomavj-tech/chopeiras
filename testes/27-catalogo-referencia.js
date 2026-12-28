@@ -20,7 +20,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   fonte=[item('EX','Existente'),...Array.from({length:100},(_,i)=>item('SYN-'+i,'Referência '+i)),item('','Sem código')];
   await pg.evaluate(()=>__lotesTeste=[null,'resposta-perdida']);
   await pg.click('#btImportar');
-  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('interrompida'),null,{timeout:30000});
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('resposta sintética perdida')&&Object.keys(__LOJA.pecas).length===102,null,{timeout:30000});
   assert.equal(await pg.evaluate(()=>Object.keys(__LOJA.pecas).length),102);
   assert.equal(await pg.evaluate(()=>JSON.stringify(__LOJA.pecas.existente)),base);
   assert(await pg.evaluate(()=>Object.values(__LOJA.pecas).filter(x=>x.codigo!=='EX').every(x=>x.precoVenda===null&&x.precoDefinido===false)));
