@@ -51,9 +51,8 @@ Faz-se uma vez só.
 1. Abra o app e entre como administrador
 2. Vá na aba **Acessos** e desça até **Agenda do Google**
 3. Cole o ID do cliente no campo e clique em **Guardar**
-4. Clique em **Conectar agenda** — o Google pede permissão uma vez
-5. Se aparecer o aviso "app não verificado", clique em **Avançado** →
-   **Acessar Chopeiras (não seguro)**. É o seu próprio app.
+4. Clique em **Conectar agenda** — confira a conta e a permissão solicitada
+5. Se houver aviso de aplicativo não verificado, confira se o projeto, conta e ID do cliente são realmente os seus. Não prossiga com projeto desconhecido. Se a autorização não for possível, mantenha o modo manual e revise a configuração do projeto.
 
 Pronto.
 
@@ -61,16 +60,14 @@ Pronto.
 
 Registre a alteração no chamado, aguarde a confirmação, depois clique em **Sincronizar agenda Google** e confirme a ação. Nenhum compromisso é criado ou modificado automaticamente ao salvar o status.
 
-- Marcar **recolha prevista** cria "Retirar chopeira — *cliente*" às 9h
-- Marcar **entrega** cria "Entregar chopeira — *cliente*" às 14h, ou na
-  hora exata se você preencher data/hora, com o endereço no local
-- **Remarcar muda a data no mesmo compromisso** — não duplica
-- **Apagar a data apaga o compromisso** da agenda
-- Os compromissos duram 2 horas e ficam no fuso de São Paulo
+- Recolha e entrega usam datas registradas. Na prévia, 9h e 14h e 120 minutos são sugestões, não horários confirmados. Escolha horário e duração válidos antes de sincronizar.
+- A data/hora de entrega registrada deve ser respeitada; datas inválidas ou ambíguas não são inferidas.
+- **Remarcar** altera o mesmo compromisso vinculado, após confirmar a identidade. Uma recriação exige ausência comprovada e autorização explícita; erros temporários não criam outro evento.
+- **Retirar uma data** só remove compromisso vinculado após a confirmação da integração; se a exclusão não se confirmar, o ID anterior é preservado.
+- O fuso é America/Sao_Paulo. O aplicativo não inventa roteiro, horário ou compromisso; confira conflitos antes de confirmar.
+- Se houver aviso de sincronização sem confirmação, consulte os compromissos antes de tentar novamente. A API foi exercitada em teste simulado, não com eventos reais.
 
 ## Se parar de funcionar
 
-A permissão do Google vale por algumas horas e é renovada calada. Se
-você trocar de navegador ou limpar os dados do site, volte na aba
-**Acessos** e clique em **Conectar agenda** de novo. O ID do cliente
-continua guardado.
+O token vale por tempo limitado e o aplicativo tenta renová-lo; a renovação pode falhar. Se
+você trocar de navegador, volte na aba **Acessos**, confira o ID do cliente e clique em **Conectar agenda** de novo. Não limpe dados do site para reconectar: o ID é guardado localmente e pode precisar ser informado novamente.
