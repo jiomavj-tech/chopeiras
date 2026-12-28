@@ -1048,6 +1048,7 @@ function diaRelatorioOrdem(o){
   const v=o?.abertoEm;
   try{return dataCivil(v&&typeof v.toDate==="function"?v.toDate():v);}catch(_){return "";}
 }
+function formatoDataRelatorio(dia){return dia?dia.slice(8,10)+"/"+dia.slice(5,7)+"/"+dia.slice(0,4):"Data não informada";}
 function trocaDeclaradaRelatorio(s){
   const x=s?.substituicao,c=s?.componente;
   if(s?.tipo!=="Troca de peça"||!c||!String(c.tipo||"").trim()||!x)return false;
@@ -1059,7 +1060,7 @@ function textoServicoRelatorio(s,confirmada){
   const c=s.componente&&typeof s.componente==="object"?s.componente:null;
   const comp=x=>[x?.tipo,resumoRegistroComponente(x)].filter(Boolean).join(" — ");
   const dia=dataCivil(s.quando),texto=[];
-  if(dia)texto.push(dataCurta(dia));
+  if(dia)texto.push(formatoDataRelatorio(dia));
   if(confirmada){
     texto.push(s.substituicao.modo==="substituir"?"Troca declarada, registro anterior selecionado":"Troca declarada, registro anterior não identificado");
     if(s.substituicao.anterior)texto.push("Anterior: "+comp(s.substituicao.anterior));
@@ -1086,7 +1087,7 @@ function dadosRelatorioHistorico(cho,ordens,cliente,estadoCarga){
     }
     const st=STATUS.find(x=>x.id===o.status);
     const dia=diaRelatorioOrdem(o);
-    return {dia,data:dia?dataCurta(dia):"Data não informada",numeroOS:o.numero||"",numeroLaudo:o.laudo?.numero||"",
+    return {dia,data:formatoDataRelatorio(dia),numeroOS:o.numero||"",numeroLaudo:o.laudo?.numero||"",
       anteriores:historicoLaudos(o).map(x=>x?.numero).filter(Boolean),
       problema:String(o.problemaRelatado||"").trim(),trocas,outros,
       situacao:st?"Situação registrada: "+st.rot:"Situação registrada não confirmada"+(o.status?" ("+String(o.status)+")":"")};
