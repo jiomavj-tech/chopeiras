@@ -330,6 +330,7 @@ if(!CONFIGURADO || QUER_DEMO){
   firebase.auth().onAuthStateChanged(function(user){
     const seq=++PORTAO_SEQ;
     document.getElementById("authGate").style.display="flex";
+    if(typeof EU!=="undefined")EU={uid:null,email:"",nome:"",foto:"",papel:"",clienteId:null,admin:false};
     if(typeof limparCarga==="function") limparCarga();
     ativarSincroniaUsuario(user ? user.uid : null);
     if(!user){ agMostrar("agLogin"); return; }
@@ -338,78 +339,110 @@ if(!CONFIGURADO || QUER_DEMO){
   });
 }
 
-/* O portão decide três coisas: quem é a pessoa, se está liberada,
-   e a qual empresa pertence. */
-async function portao(user, seq=PORTAO_SEQ){
-  const email = (user.email || "").toLowerCase();
-  const admin = email === ADMIN_EMAIL.toLowerCase();
-  const ref = db.collection("usuarios").doc(user.uid);
-
-  try{
-    let snap = await ref.get();
-    if(seq!==PORTAO_SEQ) return;
-
-    /* O convite é o que liga a pessoa à empresa. É conferido em TODO
-       acesso, e não só no primeiro: quem entrou antes de o administrador
-       liberar o e-mail ficaria pendente para sempre, mesmo depois de
-       liberado — que foi exatamente o que aconteceu. */
-    async function convite(){
-      try{
-        const c = await db.collection("convites").doc(email).get();
-        return c.exists ? c.data() : null;
-      }catch(e){ return null; }
-    }
-
-    if(!snap.exists){
-      const cv = await convite();
-      if(seq!==PORTAO_SEQ) return;
-      await ref.set({
-        nome:  user.displayName || "",
-        email: email,
-        foto:  user.photoURL || "",
-        papel: "cliente",
-        ativo: !!cv,
-        clienteId: cv ? cv.clienteId : null,
-        criadoEm: firebase.firestore.FieldValue.serverTimestamp(),
-        ultimoAcesso: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      snap = await ref.get();
-    } else {
-      ref.update({ultimoAcesso: firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{});
-
-      /* Já existia e ainda está na fila: se o administrador liberou o
-         e-mail nesse meio tempo, a pessoa entra agora, sem recadastro. */
-      const d0 = snap.data() || {};
-      if(!admin && d0.ativo !== true){
-        const cv = await convite();
-        if(seq!==PORTAO_SEQ) return;
-        if(cv){
-          await ref.update({ativo: true, clienteId: cv.clienteId});
-          snap = await ref.get();
-        }
+/* O portão decide identidade e acesso. Permissão de acesso nunca é
+   concedida a partir de escrita otimista nem de convite em cache. */
+function usuarioPortaoConfirmado(s){
+  return !!s&&!(s.metadata&&(s.metadata.fromCache||s.metadata.hasPendingWrites));
+}
+function usuarioAtivoPortao(d,admin){return !!d&&(admin||d.ativo===true&&d.bloqueado!==true);}
+function falhaRedePortao(e){
+  const codigo=String(e?.code||"").split("/").pop();
+  return ["unavailable","deadline-exceeded"].includes(codigo)||(!navigator.onLine&&!["permission-denied","unauthenticated"].includes(codigo));
+}
+async function admitirUsuarioPortao(user,email,admin,ref,vigente){
+  if(typeof db.runTransaction!=="function")throw new Error("Transação de acesso indisponível.");
+  const banco=db;
+  await banco.runTransaction(async tx=>{
+    const s=await tx.get(ref);
+    if(!vigente())throw new Error("Conta mudou.");
+    if(!usuarioPortaoConfirmado(s))throw new Error("Consulta de usuário não confirmada.");
+    const d=s.exists?s.data():null;
+    // Conta existente ativa ou bloqueada não muda com um convite.
+    if(d&&(admin||d.ativo===true||d.bloqueado===true))return;
+    if(d&&(d.papel!=="cliente"||String(d.email||"").toLowerCase()!==email))return;
+    let cv=null;
+    if(!admin){
+      const convite=await tx.get(banco.collection("convites").doc(email));
+      if(!vigente()||!usuarioPortaoConfirmado(convite))throw new Error("Consulta de convite não confirmada.");
+      if(convite.exists){
+        cv=convite.data();
+        if(typeof cv?.clienteId!=="string"||!cv.clienteId.trim())throw new Error("Convite sem empresa confirmada.");
       }
     }
-
-    if(seq!==PORTAO_SEQ) return;
-    const d = snap.data() || {};
-    if(admin || d.ativo === true){
-      EU = {
-        uid: user.uid,
-        email: email,
-        nome: d.nome || user.displayName || "",
-        foto: d.foto || user.photoURL || "",
-        papel: admin ? "admin" : (d.papel || "cliente"),
-        clienteId: d.clienteId || null,
-        admin: admin
-      };
-      document.getElementById("authGate").style.display = "none";
+    if(!vigente())throw new Error("Conta mudou.");
+    if(!d){
+      tx.set(ref,{nome:user.displayName||"",email,foto:user.photoURL||"",papel:"cliente",
+        ativo:!!cv,clienteId:cv?cv.clienteId:null,
+        criadoEm:firebase.firestore.FieldValue.serverTimestamp(),
+        ultimoAcesso:firebase.firestore.FieldValue.serverTimestamp()});
+      return;
+    }
+    // Convite não transfere um vínculo pendente que já aponta para outra
+    // empresa. Não consome o convite: as regras atuais não permitem.
+    if(cv&&(!d.clienteId||d.clienteId===cv.clienteId))
+      tx.update(ref,{ativo:true,clienteId:cv.clienteId,ultimoAcesso:firebase.firestore.FieldValue.serverTimestamp()});
+  },true);
+}
+async function portao(user,seq=PORTAO_SEQ){
+  const email=String(user?.email||"").toLowerCase(),admin=email===ADMIN_EMAIL.toLowerCase();
+  const vigente=()=>seq===PORTAO_SEQ;
+  try{
+    if(!user?.uid||!email)throw new Error("Identidade do acesso não disponível.");
+    const ref=db.collection("usuarios").doc(user.uid);
+    let snap,local=false;
+    try{
+      snap=await ref.get({source:"server"});
+      if(!usuarioPortaoConfirmado(snap))throw new Error("Consulta de usuário não confirmada.");
+    }catch(e){
+      // Somente acesso já confirmado anteriormente pode usar dados em
+      // cache quando a rede falha. Nunca criar/liberar usuário offline.
+      if(!falhaRedePortao(e))throw e;
+      snap=await ref.get({source:"cache"});
+      if(!snap.exists||snap.metadata?.hasPendingWrites||!usuarioAtivoPortao(snap.data(),admin))throw e;
+      local=true;
+    }
+    if(!vigente())return;
+    const d0=snap.exists?snap.data():null;
+    if(!local&&(!d0||(!admin&&d0.ativo!==true&&d0.bloqueado!==true))){
+      try{await admitirUsuarioPortao(user,email,admin,ref,vigente);}
+      catch(e){
+        // Resposta perdida não autoriza assumir liberação. Uma nova
+        // consulta ao servidor prova o estado atual, sem repetir a escrita.
+        if(!vigente())return;
+        try{
+          const confirmado=await ref.get({source:"server"});
+          if(!usuarioPortaoConfirmado(confirmado)||!confirmado.exists||!usuarioAtivoPortao(confirmado.data(),admin))throw e;
+          snap=confirmado;
+        }catch(_){throw e;}
+      }
+      if(!vigente())return;
+      snap=await ref.get({source:"server"});
+      if(!usuarioPortaoConfirmado(snap)||!snap.exists)throw new Error("Acesso não confirmado no servidor.");
+    }
+    if(!vigente())return;
+    const d=snap.data()||{};
+    if(usuarioAtivoPortao(d,admin)){
+      EU={uid:user.uid,email,nome:d.nome||user.displayName||"",foto:d.foto||user.photoURL||"",
+        papel:admin?"admin":(d.papel||"cliente"),clienteId:d.clienteId||null,admin};
+      document.getElementById("authGate").style.display="none";
       iniciar();
-    } else {
-      document.getElementById("agEmail").textContent = user.email || "";
+      // Último acesso é metadado, não permissão. Atualização online não
+      // muda empresa, não libera conta e não usa fila otimista.
+      if(!local&&d0&&usuarioAtivoPortao(d0,admin)&&typeof db.runTransaction==="function"){
+        db.runTransaction(async tx=>{
+          const atual=await tx.get(ref);
+          if(vigente()&&usuarioPortaoConfirmado(atual)&&atual.exists&&usuarioAtivoPortao(atual.data(),admin))
+            tx.update(ref,{ultimoAcesso:firebase.firestore.FieldValue.serverTimestamp()});
+        }).catch(()=>{});
+      }
+    }else{
+      document.getElementById("agEmail").textContent=user.email||"";
+      const msg=document.getElementById("agPendenteMsg");
+      if(msg)msg.textContent=d.bloqueado===true?"Seu acesso está bloqueado. Fale com o Giba; um convite não desfaz o bloqueio.":
+        "Seu acesso ainda não foi liberado. Assim que o Giba aprovar, é só abrir de novo — não precisa cadastrar outra vez.";
       agMostrar("agPendente");
     }
   }catch(_){
-    if(seq!==PORTAO_SEQ) return;
-    agMostrar("agFalha");
+    if(vigente())agMostrar("agFalha");
   }
 }
