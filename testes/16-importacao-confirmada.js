@@ -20,7 +20,7 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
   async function abrir(){
     await pg.evaluate(()=>{irPara('chopeiras');importarEquipamentos();});
     await pg.locator('#imp_texto').fill(entrada);
-    await pg.locator('button:has-text("Conferir")').click();
+    await pg.getByRole('button',{name:'Conferir',exact:true}).click();
     await pg.waitForFunction(()=>!!editando.dados.lido&&!editando.dados.validando);
   }
   await abrir();
@@ -38,11 +38,11 @@ const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAA
   await pg.reload();await pg.waitForSelector('#nav button');
   await pg.evaluate(()=>{irPara('chopeiras');importarEquipamentos();});
   await pg.locator('#imp_texto').fill(entrada);
-  await pg.locator('button:has-text("Conferir")').click();
+  await pg.getByRole('button',{name:'Conferir',exact:true}).click();
   assert.equal(await pg.locator('#btImportarEq').count(),0);
   await pg.locator('button:has-text("Conferir operação anterior")').first().click();
   await pg.waitForFunction(()=>!lerDiarioImportacao().pendenteHash && !editando.dados.gravando);
-  await pg.locator('button:has-text("Conferir")').click();
+  await pg.getByRole('button',{name:'Conferir',exact:true}).click();
   await pg.waitForFunction(()=>!!editando.dados.lido&&!editando.dados.validando);
   assert.equal(await pg.evaluate(()=>editando.dados.lido.confirmados),2);
   assert.equal(await pg.evaluate(()=>editando.dados.lido.equipamentos.length),0);

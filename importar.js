@@ -933,7 +933,7 @@ async function conferirLista(){
   d.lido=null;d.conferencia=null;d.validando=false;
   if(!cadastroAptoImportacao()) return avisoCargaImportacao();
   const diario=lerDiarioImportacao();
-  if(!diario || diario.pendenteHash){trocarLista("imp_resultado",avisoDiarioImportacao());return;}
+  if(!diario || diario.pendenteHash){trocarLista("imp_resultado",'<div class="esc">Resolva o aviso de recibo acima antes de conferir o arquivo.</div>');return;}
   if(!texto){
     trocarLista("imp_resultado","");
     return toast("Cole a lista, ou escolha o arquivo.", "err");
@@ -1171,7 +1171,7 @@ async function gravarLista(){
     await recarregar();
     if(editando===tela && chaveCarga()===conta){
       telaChopeiras();
-      trocarLista("imp_resultado",'<div class="alert red">'+esc(iniciouEscrita?"Importação interrompida. "+resumo+" Confira o recibo e o mesmo arquivo antes de continuar.":"Importação bloqueada antes de qualquer gravação. "+(err.message||err))+'</div>'+avisoDiarioImportacao());
+      trocarLista("imp_resultado",'<div class="alert red">'+esc(iniciouEscrita?"Importação interrompida. "+resumo+" Confira o recibo e o mesmo arquivo antes de continuar.":"Importação bloqueada antes de qualquer gravação. "+(err.message||err))+'</div>');
     }
   }finally{d.gravando=false;}
 }
