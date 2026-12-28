@@ -100,7 +100,7 @@ const chaveCarga = () => JSON.stringify([EU.uid,!!EU.admin,EU.clienteId || null]
 function limparFiltrosIdentidade(){
   window.__buscaChamados="";
   window.__filtroChamados="abertos";
-  window.__buscaCho="";window.__buscaCli="";window.__buscaPec="";
+  window.__buscaCho="";window.__filtroFichas="todas";window.__buscaCli="";window.__buscaPec="";
   if(typeof limparFiltrosSemana==="function") limparFiltrosSemana();
 }
 function limparCarga(){

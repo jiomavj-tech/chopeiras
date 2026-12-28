@@ -33,6 +33,9 @@ function telaChopeiras(){
     '<label for="buscaChopeiras">Buscar equipamento</label>' +
     '<div class="busca"><input id="buscaChopeiras" type="search" placeholder="Etiqueta, marca, local, componente ou série" value="'+esc(window.__buscaCho||"")+
       '" oninput="filtrarChopeiras(this.value)"></div>' +
+    (EU.admin ? '<label for="filtroFichas">Conferência de cadastro</label><select id="filtroFichas" onchange="filtrarFichas(this.value)">'+
+      FILTROS_FICHAS.map(([v,rot])=>'<option value="'+v+'"'+(v===(window.__filtroFichas||"todas")?' selected':'')+'>'+rot+'</option>').join("")+'</select>'+
+      '<div class="esc">Pendências de informação, não defeitos. O compressor pode ter dados na ficha de componentes; confira o resumo sem inferir modelo ou gás.</div>':'') +
     '<div id="listaChopeiras">' + corpoChopeiras() + '</div>';
 }
 
@@ -55,12 +58,30 @@ function seriesBuscaChopeira(c,consulta){
     .map(x=>'<div class="dt">Série do componente '+esc(x.tipo||"não identificado")+': '+esc(x.serie)+'</div>').join("");
 }
 
+const FILTROS_FICHAS=[
+  ["todas","Todas as fichas"],["pendentes","Com informações por conferir"],
+  ["provisoria","Provisórias"],["identificacao","Etiqueta, marca ou modelo"],
+  ["compressor","Modelo no resumo do compressor"],["gas","Gás no resumo do compressor"],
+  ["componentes","Sem componente identificado"],["foto","Sem referência de foto"],
+  ["desconhecido","Informação marcada como desconhecida"]
+];
+
+function filtrarFichas(v){
+  window.__filtroFichas=v;
+  trocarLista("listaChopeiras",corpoChopeiras());
+}
+
 function corpoChopeiras(){
   const busca=window.__buscaCho || "";
-  const visiveis=CHOPEIRAS.filter(c=>EU.admin || c.clienteId===EU.clienteId);
-  const lista=visiveis.filter(c=>combinaBusca(busca,
-    [...camposBuscaChopeira(c),EU.admin ? nomeCliente(c.clienteId) : ""]));
-  return (termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+visiveis.length+' equipamentos</div>' : '') +
+  const visiveis=CHOPEIRAS.filter(c=>EU.admin || (EU.clienteId && c.clienteId===EU.clienteId));
+  const filtro=EU.admin?(window.__filtroFichas||"todas"):"todas";
+  const lista=visiveis.filter(c=>{
+    const p=pendenciasFicha(c);
+    return (filtro==="todas" || (filtro==="pendentes"?p.length>0:
+      p.some(x=>x.chave===filtro || (filtro==="desconhecido" && x.estado===filtro)))) &&
+      combinaBusca(busca,[...camposBuscaChopeira(c),EU.admin ? nomeCliente(c.clienteId) : ""]);
+  });
+  return (EU.admin || termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+visiveis.length+' equipamentos</div>' : '') +
     (lista.length ? lista.map(cartaoChopeira).join("") :
       '<div class="vazio">'+(visiveis.length ? "Nada encontrado." :
         (EU.admin ? "Nenhuma chopeira cadastrada ainda." : "Nenhuma chopeira cadastrada na sua empresa ainda."))+'</div>');
@@ -90,6 +111,7 @@ function cartaoChopeira(c){
     (c.torneiras ? '<span class="pill">'+esc(c.torneiras)+' torneira'+(Number(c.torneiras)===1?"":"s")+'</span>' : '') +
     (c.compressorGas ? '<span class="pill cold">'+esc(c.compressorGas)+'</span>' : '') +
     (c.provisorio ? '<span class="pill pend">ficha por completar</span>' : '') +
+    (EU.admin ? pendenciasFicha(c).filter(p=>p.chave!=="provisoria").map(p=>'<span class="pill">'+esc(p.rot)+'</span>').join("") : '') +
   '</div></div>';
 }
 
