@@ -93,15 +93,16 @@ function corpoChopeiras(){
   const visiveis=CHOPEIRAS.filter(c=>EU.admin || (EU.clienteId && c.clienteId===EU.clienteId));
   const filtro=EU.admin?(window.__filtroFichas||"todas"):"todas",indice=indiceEtiquetasPorEmpresa(visiveis);
   const lista=visiveis.filter(c=>{
-    const p=pendenciasFicha(c);
+    const p=filtro==="todas"||filtro==="ativas"||filtro==="desativadas"?[]:pendenciasFicha(c);
     return (filtro==="todas" || (filtro==="ativas"?c.desativada!==true:filtro==="desativadas"?c.desativada===true:filtro==="pendentes"?p.length>0:
       p.some(x=>x.chave===filtro || (filtro==="desconhecido" && x.estado===filtro)))) &&
       combinaBusca(busca,[...camposBuscaChopeira(c),...(EU.admin?[nomeCliente(c.clienteId),c.id]:[])]);
   });
+  const pagina=paginarLista("chopeiras",[filtro,busca],lista.length);
   return (EU.admin || termosBusca(busca).length ? '<div class="esc" role="status">'+lista.length+' de '+visiveis.length+' equipamentos</div>' : '') +
-    (lista.length ? lista.map(c=>cartaoChopeira(c,indice)).join("") :
+    controlesPagina("chopeiras",pagina)+(lista.length ? lista.slice(pagina.inicio,pagina.fim).map(c=>cartaoChopeira(c,indice)).join("") :
       '<div class="vazio">'+(visiveis.length ? "Nada encontrado." :
-        (EU.admin ? "Nenhuma chopeira cadastrada ainda." : "Nenhuma chopeira cadastrada na sua empresa ainda."))+'</div>');
+        (EU.admin ? "Nenhuma chopeira cadastrada ainda." : "Nenhuma chopeira cadastrada na sua empresa ainda."))+'</div>')+controlesPagina("chopeiras",pagina,"rodape");
 }
 
 function filtrarChopeiras(v){

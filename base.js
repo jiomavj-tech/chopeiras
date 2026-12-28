@@ -24,6 +24,37 @@ function trocarLista(id, html){
   if(alvo) alvo.innerHTML = html;
 }
 
+/* Limite local de DOM. Busca e contadores percorrem todos os dados já
+   carregados; paginação só decide quais cartões renderizar, não altera
+   escopo do servidor e não é usada na exportação. */
+const TAM_PAGINA_LISTA=40;
+const PAGINAS_LISTAS=new Map();
+function paginarLista(vista,chave,total){
+  const k=JSON.stringify([chaveCarga(),chave]),anterior=PAGINAS_LISTAS.get(vista);
+  const paginas=Math.max(1,Math.ceil(total/TAM_PAGINA_LISTA));
+  const pagina=Math.min(paginas,anterior?.chave===k?anterior.pagina:1);
+  const p={chave:k,pagina,paginas,total,inicio:(pagina-1)*TAM_PAGINA_LISTA,fim:Math.min(total,pagina*TAM_PAGINA_LISTA)};
+  PAGINAS_LISTAS.set(vista,p);
+  return p;
+}
+function controlesPagina(vista,p,local="topo"){
+  if(p.paginas<=1)return "";
+  const botao=(delta,rot,ativo)=>'<button class="btn sm" data-vista="'+vista+'" data-delta="'+delta+'" onclick="mudarPaginaLista(this.dataset.vista,Number(this.dataset.delta))"'+(ativo?'':' disabled')+'>'+rot+'</button>';
+  return '<div class="paginacaoLista" role="group" aria-label="Paginação — '+(local==="topo"?"acima":"abaixo")+'">'+
+    '<div class="esc" '+(local==="topo"?'id="resumoPaginaLista" tabindex="-1" role="status"':'')+'>Registros '+(p.inicio+1)+'–'+p.fim+' de '+p.total+' · página '+p.pagina+' de '+p.paginas+'</div>'+
+    '<div class="btns">'+botao(-1,"Anterior",p.pagina>1)+botao(1,"Próxima",p.pagina<p.paginas)+'</div></div>';
+}
+function mudarPaginaLista(vista,delta){
+  if(VISTA!==vista||editando||!acessoLiberadoNaTela()||![-1,1].includes(delta))return;
+  const p=PAGINAS_LISTAS.get(vista);
+  if(!p||p.pagina+delta<1||p.pagina+delta>p.paginas)return;
+  p.pagina+=delta;
+  if(vista==="semana")trocarLista("listaSemana",corpoSemana());
+  else if(vista==="chamados")trocarLista("listaChamados",corpoChamados());
+  else if(vista==="chopeiras")trocarLista("listaChopeiras",corpoChopeiras());
+  const resumo=$("resumoPaginaLista");
+  if(resumo){resumo.focus();resumo.scrollIntoView({block:"nearest"});}
+}
 function toast(msg, tipo){
   const t = $("toast");
   t.textContent = msg;
@@ -160,6 +191,7 @@ let CARGA_SEQ=0;
 const chaveCarga = () => JSON.stringify([EU.uid,!!EU.admin,EU.clienteId || null]);
 
 function limparFiltrosIdentidade(){
+  PAGINAS_LISTAS.clear();
   window.__buscaChamados="";
   window.__filtroChamados="abertos";
   window.__buscaCho="";window.__filtroFichas="todas";window.__buscaCli="";window.__buscaPec="";

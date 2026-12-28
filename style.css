@@ -164,3 +164,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,t
 .previaMensagem textarea{white-space:pre-wrap;min-width:0}
 .previaMensagem .btn{white-space:normal;min-height:44px;max-width:100%}
 #perfilCsv{min-width:0;max-width:100%}
+
+/* Paginar não esconde os totais da busca; botões mantêm o foco acessível. */
+.paginacaoLista{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;padding:8px 0;border-bottom:1px solid var(--line)}
+.paginacaoLista .btns{margin:0}
+#resumoPaginaLista:focus{outline:2px solid var(--copperhi);outline-offset:3px}
+/* Pendências de fichas podem formar um selo maior que o cartão em 320px. */
+#listaChopeiras .reg .pill{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.paginacaoLista .btn{min-height:44px}
