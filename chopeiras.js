@@ -470,17 +470,23 @@ function guardarEnvioFicha(chave,r){
 function retirarEnvioFicha(chave,id){
   if(lerEnvioFicha(chave)?.id===id){try{sessionStorage.removeItem(chave);}catch(_){}}
 }
+function reciboDecisaoVisivel(r){
+  return !!(!EU.admin&&EU.clienteId&&r&&!r.inacessivel&&r.colecao==="ordens"&&r.origem==="orcamento-cliente"&&r.clienteId===EU.clienteId&&
+    JSON.stringify(r.campos)===JSON.stringify(CAMPOS_RECIBO_ORC)&&ordensDaConta().some(o=>o.id===r.id&&o.clienteId===EU.clienteId));
+}
 function avisoEnvioFicha(){
   const r=lerEnvioFicha();
   if(!r)return "";
+  if(!EU.admin&&!reciboDecisaoVisivel(r))return '<div class="alert yel">Há um recibo de resposta indisponível nesta conta. Atualize os chamados e confira antes de repetir.</div>';
   if(r.inacessivel)return '<div class="alert red">Recibo de ficha indisponível. Confira o cadastro antes de tentar de novo.</div>';
-  return '<div class="alert yel">Há uma edição de cadastro, serviço ou catálogo por confirmar nesta aba. Não repita antes de conferir.</div>'+
+  return '<div class="alert yel">Há uma edição ou resposta por confirmar nesta aba. Não repita antes de conferir.</div>'+
+
     '<button class="btn" onclick="conferirEnvioFicha()">Conferir edição anterior</button>';
 }
 let conferindoEnvioFicha=false;
 async function conferirEnvioFicha(){
   const conta=chaveCarga(),tela=editando,vista=VISTA,chave=chaveEnvioFicha(),r=lerEnvioFicha(chave);
-  if(!EU.admin || !r || r.inacessivel || conferindoEnvioFicha || tela?.gravando || tela?.servico?.gravando || tela?.laudo?.gravando || tela?.movendo)return;
+  if(!r||r.inacessivel||(!EU.admin&&!reciboDecisaoVisivel(r))||conferindoEnvioFicha||tela?.gravando||tela?.servico?.gravando||tela?.laudo?.gravando||tela?.movendo||tela?.orc?.gravando||tela?.respondendoOrcamento)return;
   conferindoEnvioFicha=true;
   const vigente=()=>chaveCarga()===conta && editando===tela && VISTA===vista;
   const painel=$("reciboFicha");
@@ -492,11 +498,16 @@ async function conferirEnvioFicha(){
     const s=await db.collection(r.colecao||"chopeiras").doc(r.id).get({source:"server"});
     if(!vigente())return;
     if(s.metadata && (s.metadata.fromCache || s.metadata.hasPendingWrites))throw new Error("Ficha não confirmada no servidor.");
+    if(!EU.admin&&(!reciboDecisaoVisivel(r)||!s.exists||!ordemVisivel(s.data())||s.data().clienteId!==r.clienteId))throw new Error("Registro indisponível neste vínculo.");
     const prova=await provaImportacao(s.exists?s.data():null,r.campos);
     if(!vigente())return;
     if(prova===r.depois){
       retirarEnvioFicha(chave,r.id);await recarregar();
-      if(vigente()){irPara(vista);toast("Edição anterior confirmada. Não precisa repetir.","ok");}
+      if(vigente()){
+        if(["orcamento-admin","orcamento-cliente"].includes(r.origem)&&tela?.tipo==="verOrdem"&&tela.id===r.id){limparRascunhoTela();await abrirOrdem(r.id);}
+        else irPara(vista);
+        toast("Edição anterior confirmada. Não precisa repetir.","ok");
+      }
     }else if(prova===r.antes){
       if(confirm("A fila foi conferida e não consta a edição esperada. Liberar nova tentativa?")){
         retirarEnvioFicha(chave,r.id);toast("Nova tentativa liberada. Confira os dados.","ok");
