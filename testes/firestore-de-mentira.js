@@ -44,7 +44,7 @@
   }
   function docRef(col, id){
     return {
-      id: id,
+      id: id, _col:col,
       get: () => Promise.resolve(snapDoc(col, id)),
       set: v => { LOJA[col] = LOJA[col] || {}; LOJA[col][id] = clonar(v); salvar(); return Promise.resolve(); },
       update: v => {
@@ -89,13 +89,33 @@
     };
   }
 
+  async function aplicarLote(escritas){
+    const modo=window.__modoLote;window.__modoLote=null;
+    if(modo==="rejeitar") throw Object.assign(new Error("falha sintética"),{code:"permission-denied"});
+    if(modo==="aguardar") await new Promise(r=>window.__liberarLote=r);
+    const copia=clonar(LOJA);
+    for(const [ref,v,tipo] of escritas){
+      copia[ref._col]=copia[ref._col]||{};
+      if(tipo==="set") copia[ref._col][ref.id]=clonar(v);
+      else{
+        const alvo=copia[ref._col][ref.id];if(!alvo) throw new Error("documento não existe");
+        Object.keys(v).forEach(k=>{const val=v[k];alvo[k]=val&&val.__arrayUnion?(alvo[k]||[]).concat(clonar(val.__arrayUnion)):clonar(val);});
+      }
+    }
+    Object.keys(copia).forEach(k=>LOJA[k]=copia[k]);salvar();
+    if(modo==="resposta-perdida") throw Object.assign(new Error("resposta sintética perdida"),{code:"unavailable"});
+  }
   const firestore = () => ({
     collection: colRef,
+    waitForPendingWrites:()=>Promise.resolve(),
+    batch(){
+      const escritas=[];
+      return {set:(ref,v)=>escritas.push([ref,v,"set"]),commit:()=>aplicarLote(escritas)};
+    },
     runTransaction: async fn=>{
       const escritas=[];
-      const resultado=await fn({get:ref=>ref.get(),update:(ref,v)=>{escritas.push([ref,v]);}});
-      for(const [ref,v] of escritas) await ref.update(v);
-      return resultado;
+      const resultado=await fn({get:ref=>ref.get(),update:(ref,v)=>escritas.push([ref,v,"update"]),set:(ref,v)=>escritas.push([ref,v,"set"])});
+      await aplicarLote(escritas);return resultado;
     },
     enablePersistence: () => Promise.resolve()
   });

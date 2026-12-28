@@ -32,16 +32,11 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
     await pg.evaluate(()=>{__LOJA.chopeiras.d.clienteId='c2';__salvarLoja();});
     await pg.locator('#btEnviar').click();assert((await toast.innerText()).includes('fora da empresa'));
     assert.deepEqual(await count(),{equip:4,os:0});
-    // Falha na ordem depois de criar provisória. Nova leitura reutiliza a existente.
-    await label.fill('NOVA');await pg.evaluate(()=>{
-      window.__origDb=db;db={collection(n){
-        const col=__origDb.collection(n);
-        return n==='ordens'?{...col,add:()=>Promise.reject(new Error('falha sintética'))}:col;
-      }};
-    });
+    // Lote rejeitado não deixa provisória órfã; nova tentativa é segura.
+    await label.fill('NOVA');await pg.evaluate(()=>{window.__modoLote="rejeitar";});
     await pg.locator('#btEnviar').click();await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('falha sintética'));
-    assert.deepEqual(await count(),{equip:5,os:0});
-    await pg.evaluate(()=>{db=__origDb;});
+    assert.deepEqual(await count(),{equip:4,os:0});
+    assert.equal(await pg.evaluate(()=>lerEnvioChamado()),null);
     await pg.locator('#btEnviar').click();await pg.waitForFunction(()=>Object.keys(__LOJA.ordens||{}).length===1);
     assert.deepEqual(await count(),{equip:5,os:1});
     assert.equal(await pg.evaluate(()=>__LOJA.chopeiras[Object.values(__LOJA.ordens)[0].chopeiraId].codigo),'NOVA');

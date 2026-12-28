@@ -159,7 +159,7 @@ function conferirSincronia(){
   pintarRede();
 }
 
-function seguirSincronia(promessa){
+function seguirSincronia(promessa,confirmar=false){
   const estado = SINCRONIA;
   estado.pendentes++;
   guardarSincronia(estado);
@@ -180,7 +180,7 @@ function seguirSincronia(promessa){
       }
     }
   );
-  return Promise.resolve();
+  return confirmar?promessa:Promise.resolve();
 }
 
 /* Mesma cara do Firestore, mas as escritas não esperam a rede. */
@@ -199,9 +199,19 @@ function semEsperarRede(fs){
   return {
     _fs: fs,
     // Uma transação financeira aguarda confirmação; não entra na fila otimista.
-    runTransaction:fn=>fs.runTransaction(tx=>fn({
-      get:ref=>tx.get(refs.get(ref)),update:(ref,v)=>tx.update(refs.get(ref),v)
-    })),
+    runTransaction:(fn,acompanhar=false)=>{
+      const p=fs.runTransaction(tx=>fn({
+        get:ref=>tx.get(refs.get(ref)),
+        update:(ref,v)=>tx.update(refs.get(ref),v),
+        set:(ref,v)=>tx.set(refs.get(ref),v)
+      }));
+      return acompanhar?seguirSincronia(p,true):p;
+    },
+    loteConfirmado(){
+      const lote=fs.batch();
+      return {set:(ref,v)=>lote.set(refs.get(ref),v),commit:()=>seguirSincronia(lote.commit(),true)};
+    },
+    aguardarGravacoes:()=>fs.waitForPendingWrites(),
     collection(nome){
       const col = fs.collection(nome);
       return {
