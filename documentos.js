@@ -633,13 +633,13 @@ function formLaudo(){
     '<div class="itemOrc">' +
       '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline">' +
         '<b>' + esc(c.nome) + '</b>' +
-        '<button class="btn dg sm" onclick="tirarEnsaio(' + i + ')">×</button>' +
+        '<button class="btn dg sm" aria-label="Tirar ensaio '+(i+1)+'" onclick="tirarEnsaio(' + i + ')">×</button>' +
       '</div>' +
       '<label style="margin-top:8px">Ensaios (edite para o que você fez de verdade)</label>' +
-      '<textarea oninput="mudarEnsaio(' + i + ',\'ensaios\',this.value)" ' +
+      '<textarea aria-label="Ensaios do componente '+(i+1)+'" oninput="mudarEnsaio(' + i + ',\'ensaios\',this.value)" ' +
         'style="min-height:88px">' + esc(c.ensaios) + '</textarea>' +
       '<label>Conclusão</label>' +
-      '<input value="' + esc(c.conclusao || "") + '" list="conclusoes" ' +
+      '<input aria-label="Conclusão do ensaio '+(i+1)+'" value="' + esc(c.conclusao || "") + '" list="conclusoes" ' +
         'placeholder="componente condenado, substituído" ' +
         'oninput="mudarEnsaio(' + i + ',\'conclusao\',this.value)">' +
     '</div>';
@@ -651,7 +651,7 @@ function formLaudo(){
       'do app de compressores. <b>Escolha só o que você mediu</b>, e corrija o texto se o ' +
       'ensaio foi outro — quem assina é você.</div>' +
 
-    '<label>Problema constatado</label>' +
+    '<label for="l_constatado">Problema constatado</label>' +
     '<textarea id="l_constatado" placeholder="Pressostato de baixa não fechava o contato, ' +
       'deixando o compressor sem partir." style="min-height:80px" oninput="mudarCampoLaudo(\'problemaConstatado\',this.value)">' +
       esc(e.problemaConstatado) + '</textarea>' +
@@ -665,8 +665,8 @@ function formLaudo(){
        'sem continuidade, condenado','substituído por peça nova'].map(c =>
         '<option value="' + esc(c) + '"></option>').join("") +
     '</datalist>' +
-    '<label>Acrescentar ensaio</label>' +
-    '<select onchange="porEnsaio(this)">' +
+    '<label for="l_ensaio">Acrescentar ensaio</label>' +
+    '<select id="l_ensaio" onchange="porEnsaio(this)">' +
       '<option value="">— escolha o componente —</option>' +
       ENSAIOS.map((s, i) => '<option value="' + i + '"' +
         (usados.includes(s.nome) ? " disabled" : "") + '>' + esc(s.nome) + '</option>').join("") +
@@ -674,24 +674,24 @@ function formLaudo(){
     '</select>' +
 
     '<h3>Serviço executado</h3>' +
-    '<textarea id="l_servico" placeholder="Substituído o pressostato de baixa, refeita a ' +
+    '<textarea aria-label="Serviço executado" id="l_servico" placeholder="Substituído o pressostato de baixa, refeita a ' +
       'conexão elétrica e testado o ciclo completo." style="min-height:80px" oninput="mudarCampoLaudo(\'servicoExecutado\',this.value)">' +
       esc(e.servicoExecutado) + '</textarea>' +
 
     '<h3>Peças do orçamento aprovado</h3>' +
     '<div class="esc">Aprovação não comprova execução nem substituição. Os valores abaixo são apenas orçados.</div>'+
-    (e.pecasOrcadas.length?e.pecasOrcadas.map((p,i)=>'<div class="itemOrc"><div>'+esc(p.qtd??"Não informado")+' × '+esc(p.descricao)+'</div><div class="dt">Valor orçado: '+esc(centavosLinha(p)===null?"Não informado":reais(centavosLinha(p)/100))+'</div><label>Quantidade realmente substituída</label><input id="qtdOrcada'+i+'" inputmode="decimal" value="'+esc(e.quantidadesPecas["orcado:"+i]||"")+'" oninput="campoQtdPecaLaudo(\'orcado\','+i+',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'orcado\','+i+')">Declarar substituição</button></div>').join(""):'<div class="esc">Nenhuma peça de orçamento aprovado.</div>')+
-    (e.pecasAnteriores.length?'<h3>Referência da revisão anterior</h3><div class="esc">Registros preservados no laudo anterior; reconfirme somente o que foi verificado para esta revisão.</div>'+e.pecasAnteriores.map((p,i)=>'<div class="itemOrc"><div>'+esc(p?.qtd??"Não informado")+' × '+esc(p?.descricao||"")+'</div><label>Quantidade reconfirmada</label><input inputmode="decimal" value="'+esc(e.quantidadesPecas["anterior:"+i]||"")+'" oninput="campoQtdPecaLaudo(\'anterior\','+i+',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'anterior\','+i+')">Reconfirmar substituição</button></div>').join(""):'')+
+    (e.pecasOrcadas.length?e.pecasOrcadas.map((p,i)=>'<div class="itemOrc"><div>'+esc(p.qtd??"Não informado")+' × '+esc(p.descricao)+'</div><div class="dt">Valor orçado: '+esc(centavosLinha(p)===null?"Não informado":reais(centavosLinha(p)/100))+'</div><label for="qtdOrcada'+i+'">Quantidade realmente substituída</label><input id="qtdOrcada'+i+'" inputmode="decimal" value="'+esc(e.quantidadesPecas["orcado:"+i]||"")+'" oninput="campoQtdPecaLaudo(\'orcado\','+i+',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'orcado\','+i+')">Declarar substituição</button></div>').join(""):'<div class="esc">Nenhuma peça de orçamento aprovado.</div>')+
+    (e.pecasAnteriores.length?'<h3>Referência da revisão anterior</h3><div class="esc">Registros preservados no laudo anterior; reconfirme somente o que foi verificado para esta revisão.</div>'+e.pecasAnteriores.map((p,i)=>'<div class="itemOrc"><div>'+esc(p?.qtd??"Não informado")+' × '+esc(p?.descricao||"")+'</div><label for="qtdAnterior'+i+'">Quantidade reconfirmada</label><input id="qtdAnterior'+i+'" inputmode="decimal" value="'+esc(e.quantidadesPecas["anterior:"+i]||"")+'" oninput="campoQtdPecaLaudo(\'anterior\','+i+',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'anterior\','+i+')">Reconfirmar substituição</button></div>').join(""):'')+
     '<h3>Peças declaradas substituídas nesta revisão</h3>'+
     (e.pecas.length?e.pecas.map((p,i)=>'<div class="itemOrc"><div>'+esc(p.qtd)+' × '+esc(p.descricao)+'</div><div class="dt">Declaração confirmada; sem valor cobrado atribuído.</div><button class="btn dg sm" onclick="tirarPecaLaudo('+i+')">Retirar declaração</button></div>').join(""):'<div class="esc">Nenhuma peça declarada nesta revisão. Não significa necessariamente que não houve troca.</div>')+
-    '<label>Peça substituída não listada (descrição)</label><input id="pecaManualLaudo" value="'+esc(e.manualDesc||"")+'" oninput="campoManualPecaLaudo(\'manualDesc\',this.value)">'+
-    '<label>Quantidade realmente substituída</label><input id="qtdManualLaudo" inputmode="decimal" value="'+esc(e.manualQtd||"")+'" oninput="campoManualPecaLaudo(\'manualQtd\',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'manual\',0)">Declarar peça manual</button>' +
+    '<label for="pecaManualLaudo">Peça substituída não listada (descrição)</label><input id="pecaManualLaudo" value="'+esc(e.manualDesc||"")+'" oninput="campoManualPecaLaudo(\'manualDesc\',this.value)">'+
+    '<label for="qtdManualLaudo">Quantidade realmente substituída</label><input id="qtdManualLaudo" inputmode="decimal" value="'+esc(e.manualQtd||"")+'" oninput="campoManualPecaLaudo(\'manualQtd\',this.value)"><button class="btn sm" onclick="confirmarPecaLaudo(\'manual\',0)">Declarar peça manual</button>' +
 
     '<h3>Recomendações</h3>' +
-    '<textarea id="l_recomenda" placeholder="Recomendada a limpeza do condensador a cada ' +
+    '<textarea aria-label="Recomendações" id="l_recomenda" placeholder="Recomendada a limpeza do condensador a cada ' +
       'três meses." oninput="mudarCampoLaudo(\'recomendacoes\',this.value)">' + esc(e.recomendacoes) + '</textarea>' +
 
-    '<label>Assina o laudo</label>' +
+    '<label for="l_tecnico">Assina o laudo</label>' +
     '<input id="l_tecnico" value="' + esc(e.tecnico) + '" oninput="mudarCampoLaudo(\'tecnico\',this.value)">' +
 
     '<div class="btns">' +
@@ -1240,7 +1240,7 @@ function telaDocumentos(){
 /* ── quem é o cliente, escolhido ou escrito ── */
 function blocoQuemE(d){
   return '<h3>Para quem</h3>' +
-    '<label>Empresa cadastrada</label>' +
+    '<label for="av_cliente">Empresa cadastrada</label>' +
     '<select id="av_cliente" onchange="escolherClienteAvulso(this.value)">' +
       '<option value="">— não cadastrado / escrever à mão —</option>' +
       CLIENTES.map(c => '<option value="' + esc(c.id) + '"' +
@@ -1248,12 +1248,12 @@ function blocoQuemE(d){
         esc(c.nomeFantasia || c.razaoSocial || "sem nome") + (c.arquivadaAdmin===true?" (arquivado)":"") + '</option>').join("") +
     '</select>' +
     '<div class="lin">' +
-      '<div><label>Nome</label><input id="av_nome" value="' + esc(d.nome) +
+      '<div><label for="av_nome">Nome</label><input id="av_nome" value="' + esc(d.nome) +
         '" '+(d.clienteId?'readonly':'onchange="mudarNomeAvulso(this.value)"')+'></div>' +
-      '<div><label>Telefone</label><input id="av_tel" value="' + esc(d.telefone) +
+      '<div><label for="av_tel">Telefone</label><input id="av_tel" value="' + esc(d.telefone) +
         '" '+(d.clienteId?'readonly':'oninput="editando.dados.telefone=this.value"')+'></div>' +
     '</div>' +
-    '<label>Local</label><input id="av_local" value="' + esc(d.local) +
+    '<label for="av_local">Local</label><input id="av_local" value="' + esc(d.local) +
       '" '+(d.clienteId?'readonly':'oninput="editando.dados.local=this.value"')+'>'+
     '<div class="esc">'+(d.clienteId?'Contato do cadastro; para outro destinatário, escolha-o antes de preencher o documento.':'Alterar o destinatário de um rascunho preenchido exige confirmação.')+'</div>';
 }
@@ -1355,7 +1355,7 @@ function formOrcAvulso(){
       blocoQuemE(d) +
 
       '<h3>O trabalho</h3>' +
-      '<label>Do que se trata</label>' +
+      '<label for="av_titulo">Do que se trata</label>' +
       '<input id="av_titulo" placeholder="Instalação de chopeira de 2 torneiras" value="' +
         esc(d.titulo) + '" oninput="editando.dados.titulo=this.value">' +
 
@@ -1367,14 +1367,14 @@ function formOrcAvulso(){
             '<button class="btn sm dg" onclick="tirarItemAvulso(' + n + ')">Tirar</button>' +
           '</div>' +
           '<label>Descrição</label>' +
-          '<input value="' + esc(i.descricao) +
+          '<input aria-label="Descrição do item '+(n+1)+'" value="' + esc(i.descricao) +
             '" oninput="mudarItemAvulso(' + n + ',\'descricao\',this.value)">' +
           '<div class="lin">' +
             '<div style="flex:0 0 90px"><label>Qtd</label>' +
-              '<input inputmode="decimal" value="' + esc(i.qtd) +
+              '<input aria-label="Quantidade do item '+(n+1)+'" inputmode="decimal" value="' + esc(i.qtd) +
               '" oninput="mudarItemAvulso(' + n + ',\'qtd\',this.value)"></div>' +
             '<div><label>Valor unitário</label>' +
-              '<input inputmode="decimal" value="' + esc(i.valorUnit) +
+              '<input aria-label="Valor unitário do item '+(n+1)+'" inputmode="decimal" value="' + esc(i.valorUnit) +
               '" oninput="mudarItemAvulso(' + n + ',\'valorUnit\',this.value)"></div>' +
           '</div>' +
         '</div>').join("") +
@@ -1390,14 +1390,14 @@ function formOrcAvulso(){
       '<div class="esc">Valor zero é permitido quando digitado explicitamente. Confira cada linha antes de emitir.</div>' +
 
       '<div class="lin">' +
-        '<div><label>Validade (dias)</label><input inputmode="numeric" value="' +
+        '<div><label for="av_validade">Validade (dias)</label><input id="av_validade" inputmode="numeric" value="' +
           esc(d.validadeDias) + '" oninput="editando.dados.validadeDias=this.value"></div>' +
-        '<div><label>Fica pronto em (dias)</label><input inputmode="numeric" placeholder="5" value="' +
+        '<div><label for="av_prazo">Fica pronto em (dias)</label><input id="av_prazo" inputmode="numeric" placeholder="5" value="' +
           esc(d.prazoDias) + '" oninput="editando.dados.prazoDias=this.value"></div>' +
       '</div>' +
 
-      '<label>Observações</label>' +
-      '<textarea oninput="editando.dados.observacoes=this.value">' + esc(d.observacoes) + '</textarea>' +
+      '<label for="av_obs">Observações</label>' +
+      '<textarea id="av_obs" oninput="editando.dados.observacoes=this.value">' + esc(d.observacoes) + '</textarea>' +
 
       '<div class="btns">' +
         '<button class="btn pri" onclick="baixarOrcAvulso()">Gerar PDF (baixar)</button>' +
@@ -1509,8 +1509,8 @@ function formVisita(){
     '<div class="card">' +
       '<h2>Relatório de visita</h2>' +
       blocoQuemE(d) +
-      '<label>Data da visita</label>' +
-      '<input type="date" value="' + esc(d.data) + '" oninput="editando.dados.data=this.value">' +
+      '<label for="av_data">Data da visita</label>' +
+      '<input id="av_data" type="date" value="' + esc(d.data) + '" oninput="editando.dados.data=this.value">' +
 
       '<h3>O que foi visto</h3>' +
       (d.clienteId ? '<div class="btns" style="margin-top:0">' +
@@ -1523,16 +1523,16 @@ function formVisita(){
             '<button class="btn sm dg" onclick="tirarItemVisita(' + n + ')">Tirar</button>' +
           '</div>' +
           '<label>Equipamento</label>' +
-          '<input value="' + esc(i.equipamento) + '" placeholder="CH-014 — Beertec 2 torneiras" ' +
+          '<input aria-label="Equipamento '+(n+1)+'" value="' + esc(i.equipamento) + '" placeholder="CH-014 — Beertec 2 torneiras" ' +
             (i.equipamentoId?'readonly':'oninput="mudarItemVisita(' + n + ',\'equipamento\',this.value)"')+'>' +
           '<label>O que foi visto</label>' +
-          '<textarea oninput="mudarItemVisita(' + n + ',\'detalhe\',this.value)">' +
+          '<textarea aria-label="O que foi visto no equipamento '+(n+1)+'" oninput="mudarItemVisita(' + n + ',\'detalhe\',this.value)">' +
             esc(i.detalhe) + '</textarea>' +
         '</div>').join("") +
       '<div class="btns"><button class="btn" onclick="novoItemVisita()">+ Equipamento</button></div>' +
 
-      '<label>Observações gerais</label>' +
-      '<textarea oninput="editando.dados.observacoes=this.value">' + esc(d.observacoes) + '</textarea>' +
+      '<label for="av_obs">Observações gerais</label>' +
+      '<textarea id="av_obs" oninput="editando.dados.observacoes=this.value">' + esc(d.observacoes) + '</textarea>' +
 
       '<div class="btns">' +
         '<button class="btn pri" onclick="baixarVisita()">Gerar PDF (baixar)</button>' +
@@ -1944,9 +1944,6 @@ function cartaoSemana(o, g,indice){
 function abrirDaSemana(id){
   window.__filtroChamados=ordensDaConta().some(o=>o.id===id&&situacaoAConferir(o))?"conferir":"abertos";window.__buscaChamados="";
   VISTA = "chamados";
-  (EU.admin ? ABAS_ADMIN : ABAS_CLIENTE).forEach(a => {
-    const b = $("nav_" + a.id);
-    if(b) b.className = (a.id === "chamados" ? "on" : "");
-  });
+  marcarNav("chamados");
   abrirOrdem(id);
 }

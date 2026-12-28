@@ -651,7 +651,7 @@ function formImportarEquipamentos(){
       '<div class="esc">Para cadastrar uma lista inteira de uma vez, em vez de uma ' +
         'tela de cada vez. Nada é gravado antes de você conferir.</div>' +
 
-      '<label>De qual empresa são</label>' +
+      '<label for="imp_cliente">De qual empresa são</label>' +
       '<select id="imp_cliente" onchange="escolherEmpresaDaLista(this.value)">' +
         '<option value="">— escolha —</option>' +
         CLIENTES.map(c => '<option value="' + esc(c.id) + '"' +
@@ -659,10 +659,10 @@ function formImportarEquipamentos(){
           esc(c.nomeFantasia || c.razaoSocial) + '</option>').join("") +
       '</select>' +
 
-      '<label>A lista</label>' +
-      '<input type="file" accept=".json,application/json" onchange="arquivoDaLista(this)">' +
+      '<label for="imp_arquivo">A lista</label>' +
+      '<input id="imp_arquivo" type="file" accept=".json,application/json" onchange="arquivoDaLista(this)">' +
       '<div class="esc" style="margin:6px 0">Escolha o arquivo, ou cole o conteúdo aqui embaixo.</div>' +
-      '<textarea id="imp_texto" style="min-height:120px;font-family:ui-monospace,monospace;font-size:12px" ' +
+      '<textarea aria-label="Conteúdo JSON da lista" id="imp_texto" style="min-height:120px;font-family:ui-monospace,monospace;font-size:12px" ' +
         'placeholder=\'{"equipamentos": [ ... ]}\' ' +
         'oninput="alterarTextoImportacao(this.value)">' + esc(d.texto) + '</textarea>' +
 

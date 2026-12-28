@@ -61,7 +61,7 @@ function cartaoUsuario(u, pendente,local=false){
              : '<span class="pill '+(u.ativo?"ok":"pend")+'">'+(u.ativo?"liberado":"na fila")+'</span>') +
     '</div></div>' +
     (admin ? '' :
-      '<label>Empresa</label>' + sel +
+      '<label for="vinc_'+esc(u.uid)+'">Empresa</label>' + sel +
       '<div class="btns">' +
         (u.ativo
           ? '<button class="btn dg sm" data-id="'+esc(u.uid)+'" onclick="liberar(this.dataset.id,false)"'+(local?' disabled':'')+'>Bloquear</button>'

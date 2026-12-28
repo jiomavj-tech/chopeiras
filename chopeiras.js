@@ -249,7 +249,7 @@ function formComponentes(){
         '<button class="btn" onclick="addComponente()">+ Componente</button>' +
       '</div>' +
       '<h3>Chamado (opcional)</h3>' +
-      '<label>Ligar a revisão da ficha a um chamado</label>' +
+      '<label for="comp_ordem">Ligar a revisão da ficha a um chamado</label>' +
       '<select id="comp_ordem">' +
         '<option value="">— nenhum —</option>' +
         ORDENS.filter(o => o.chopeiraId === c.id && o.clienteId===c.clienteId).map(o =>
@@ -269,28 +269,28 @@ function desenharComponentes(){
     '<div class="itemOrc">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
         '<b style="font-size:12px;color:var(--copperhi)">' + (i+1) + '</b>' +
-        '<button class="btn sm dg" onclick="tirarComponente(' + i + ')">Tirar</button>' +
+        '<button class="btn sm dg" aria-label="Tirar componente '+(i+1)+'" onclick="tirarComponente(' + i + ')">Tirar</button>' +
       '</div>' +
       '<label>Componente</label>' +
-      '<select onchange="mudarComponente(' + i + ',\'tipo\',this.value)">' +
+      '<select aria-label="Tipo do componente '+(i+1)+'" onchange="mudarComponente(' + i + ',\'tipo\',this.value)">' +
         '<option value="">— escolha —</option>' +
         (x.tipo && !TIPOS_COMPONENTE.includes(x.tipo)?[...TIPOS_COMPONENTE,x.tipo]:TIPOS_COMPONENTE).map(t => '<option value="' + esc(t) + '"' +
           (x.tipo === t ? " selected" : "") + '>' + esc(t) + '</option>').join("") +
       '</select>' +
       '<div class="lin">' +
-        '<div><label>Marca</label><input value="' + esc(x.marca) +
+        '<div><label>Marca</label><input aria-label="Marca do componente '+(i+1)+'" value="' + esc(x.marca) +
           '" oninput="mudarComponente(' + i + ',\'marca\',this.value)"></div>' +
-        '<div><label>Modelo</label><input value="' + esc(x.modelo) +
+        '<div><label>Modelo</label><input aria-label="Modelo do componente '+(i+1)+'" value="' + esc(x.modelo) +
           '" oninput="mudarComponente(' + i + ',\'modelo\',this.value)"></div>' +
       '</div>' +
       '<div class="lin">' +
-        '<div><label>Número de série</label><input value="' + esc(x.serie) +
+        '<div><label>Número de série</label><input aria-label="Número de série do componente '+(i+1)+'" value="' + esc(x.serie) +
           '" oninput="mudarComponente(' + i + ',\'serie\',this.value)"></div>' +
-        '<div><label>Especificação</label><input placeholder="1/3 HP, R290, 220 V…" value="' +
+        '<div><label>Especificação</label><input aria-label="Especificação do componente '+(i+1)+'" placeholder="1/3 HP, R290, 220 V…" value="' +
           esc(x.spec) + '" oninput="mudarComponente(' + i + ',\'spec\',this.value)"></div>' +
       '</div>' +
       '<label>Observação</label>' +
-      '<input value="' + esc(x.obs) + '" oninput="mudarComponente(' + i + ',\'obs\',this.value)">' +
+      '<input aria-label="Observação do componente '+(i+1)+'" value="' + esc(x.obs) + '" oninput="mudarComponente(' + i + ',\'obs\',this.value)">' +
     '</div>').join("");
 }
 
@@ -559,48 +559,48 @@ function formChopeira(){
       '<div class="muted">O número é a etiqueta do equipamento — é por ele que se busca na hora do chamado.</div>' +
 
       '<h3>Identificação</h3>' +
-      '<label>Número / código</label><input id="c_codigo" value="'+esc(d.codigo)+'">' +
-      '<label>Empresa dona</label>' +
+      '<label for="c_codigo">Número / código</label><input id="c_codigo" value="'+esc(d.codigo)+'">' +
+      '<label for="c_cliente">Empresa dona</label>' +
       '<select id="c_cliente"'+(ficha.id?' disabled':'')+'><option value="">— escolha —</option>' +
         CLIENTES.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===d.clienteId?" selected":"")+'>'+
           esc(c.nomeFantasia || c.razaoSocial)+'</option>').join("") +
       '</select>' +
       (ficha.id?'<div class="esc">Vínculo preservado: transferência de empresa exige conferência separada de fotos e histórico.</div>':'') +
-      '<label>Local de instalação</label>' +
+      '<label for="c_local">Local de instalação</label>' +
       '<input id="c_local" placeholder="salão, depósito, balcão da frente" value="'+esc(d.local)+'">' +
 
       '<h3>A chopeira</h3>' +
       '<div class="lin">' +
-        '<div><label>Marca</label><input id="c_marca" value="'+esc(d.marca)+'"></div>' +
-        '<div><label>Modelo</label><input id="c_modelo" value="'+esc(d.modelo)+'"></div>' +
+        '<div><label for="c_marca">Marca da chopeira</label><input id="c_marca" value="'+esc(d.marca)+'"></div>' +
+        '<div><label for="c_modelo">Modelo da chopeira</label><input id="c_modelo" value="'+esc(d.modelo)+'"></div>' +
       '</div>' +
       '<div class="lin">' +
-        '<div><label>Tipo</label><select id="c_tipo"><option value="">—</option>'+opcoes(TIPOS, d.tipo)+'</select></div>' +
-        '<div><label>Torneiras</label><input id="c_torneiras" inputmode="numeric" value="'+esc(d.torneiras)+'"></div>' +
+        '<div><label for="c_tipo">Tipo</label><select id="c_tipo"><option value="">—</option>'+opcoes(TIPOS, d.tipo)+'</select></div>' +
+        '<div><label for="c_torneiras">Torneiras</label><input id="c_torneiras" inputmode="numeric" value="'+esc(d.torneiras)+'"></div>' +
       '</div>' +
 
       '<h3>Compressor</h3>' +
       '<div class="lin">' +
-        '<div><label>Marca</label><input id="c_cmarca" value="'+esc(d.compressorMarca)+'"></div>' +
-        '<div><label>Modelo</label><input id="c_cmodelo" value="'+esc(d.compressorModelo)+'"></div>' +
+        '<div><label for="c_cmarca">Marca do compressor</label><input id="c_cmarca" value="'+esc(d.compressorMarca)+'"></div>' +
+        '<div><label for="c_cmodelo">Modelo do compressor</label><input id="c_cmodelo" value="'+esc(d.compressorModelo)+'"></div>' +
       '</div>' +
       '<div class="lin">' +
-        '<div><label>Potência</label><input id="c_chp" placeholder="1/3 HP" value="'+esc(d.compressorHp)+'"></div>' +
-        '<div><label>Gás</label><input id="c_cgas" placeholder="R134a" value="'+esc(d.compressorGas)+'"></div>' +
-        '<div><label>Aplicação</label><select id="c_capl"><option value="">—</option>'+
+        '<div><label for="c_chp">Potência</label><input id="c_chp" placeholder="1/3 HP" value="'+esc(d.compressorHp)+'"></div>' +
+        '<div><label for="c_cgas">Gás</label><input id="c_cgas" placeholder="R134a" value="'+esc(d.compressorGas)+'"></div>' +
+        '<div><label for="c_capl">Aplicação</label><select id="c_capl"><option value="">—</option>'+
           opcoes(APLICACOES, d.compressorAplicacao)+'</select></div>' +
       '</div>' +
       '<div class="esc">Só o que estiver na plaqueta. O que não souber, deixe em branco — ' +
         'chute em ficha técnica atrapalha na hora do conserto.</div>' +
 
       '<h3>Adicionar foto</h3>' +
-      '<input type="file" accept="image/*" capture="environment" onchange="pegarFoto(this)">' +
+      '<input aria-label="Adicionar foto da chopeira" type="file" accept="image/*" capture="environment" onchange="pegarFoto(this)">' +
       '<img id="previa" class="foto" style="display:'+(previa?"block":"none")+'" ' +
         (previa?'src="'+esc(previa)+'" ':'')+'alt="">' +
       '<div class="esc">A nova foto é reduzida no aparelho antes de subir. As fotos anteriores e a capa já cadastrada permanecem preservadas.</div>' +
 
       '<h3>Observações</h3>' +
-      '<textarea id="c_obs">'+esc(d.observacoes||"")+'</textarea>' +
+      '<textarea id="c_obs" aria-label="Observações da chopeira">'+esc(d.observacoes||"")+'</textarea>' +
 
       '<div class="btns">' +
         '<button class="btn pri" id="btSalvarCho" onclick="salvarChopeira()">Salvar</button>' +

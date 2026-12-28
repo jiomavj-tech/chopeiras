@@ -70,7 +70,7 @@ function mostrarConvite(texto){
     '<div class="card">' +
       '<h2>Convite para o cliente</h2>' +
       '<div class="muted">Copie este texto e mande para ele.</div>' +
-      '<textarea id="txtConvite" style="min-height:230px">' + esc(texto) + '</textarea>' +
+      '<textarea aria-label="Texto do convite para copiar" id="txtConvite" style="min-height:230px">' + esc(texto) + '</textarea>' +
       '<div class="btns">' +
         '<button class="btn pri" onclick="copiarConvite()">Copiar</button>' +
         '<button class="btn" onclick="irPara(\'clientes\')">Voltar</button>' +
@@ -203,11 +203,13 @@ function documentoEmHistorico(c,k,v){
 }
 
 function checarCpf(){
-  const v = $("f_cpf").value, a = $("cpfAviso");
+  const el=$("f_cpf"),v=el.value,a=$("cpfAviso");
+  el.removeAttribute("aria-invalid");
   const d = soDigitos(v);
   if(!d.length){ a.textContent = ""; a.style.color = ""; return; }
   if(d.length < 11){ a.textContent = "faltam " + (11-d.length) + " dígitos"; a.style.color = ""; return; }
   const ok = cpfValido(v);
+  if(!ok)el.setAttribute("aria-invalid","true");
   a.textContent = ok ? "CPF confere" : "dígito verificador não bate — confira";
   a.style.color = ok ? "var(--ok)" : "var(--danger)";
 }
@@ -226,7 +228,7 @@ function formCliente(){
 
       '<h3>Tipo de Cliente</h3>' +
       (editando.id&&!editando.corrigirIdentificacao?'<div class="esc">Tipo e documento protegidos para preservar o vínculo da empresa.</div><button class="btn sm" onclick="corrigirIdentificacaoCliente()">Corrigir identificação</button>':'')+
-      (editando.corrigirIdentificacao?'<div class="alert yel">Correção cadastral da mesma pessoa/empresa. Não transfere vínculo, contas ou convites.</div><label>Motivo da correção</label><select id="ident_motivo"><option value="">— escolha —</option>'+MOTIVOS_IDENTIFICACAO.map(m=>'<option value="'+esc(m)+'"'+(m===editando.motivoIdentificacao?' selected':'')+'>'+esc(m)+'</option>').join("")+'</select>':'')+
+      (editando.corrigirIdentificacao?'<div class="alert yel">Correção cadastral da mesma pessoa/empresa. Não transfere vínculo, contas ou convites.</div><label for="ident_motivo">Motivo da correção</label><select id="ident_motivo"><option value="">— escolha —</option>'+MOTIVOS_IDENTIFICACAO.map(m=>'<option value="'+esc(m)+'"'+(m===editando.motivoIdentificacao?' selected':'')+'>'+esc(m)+'</option>').join("")+'</select>':'')+
       (Array.isArray(d.historicoIdentificacao)&&d.historicoIdentificacao.length?'<details><summary>Identificações anteriores ('+d.historicoIdentificacao.length+')</summary>'+d.historicoIdentificacao.map(h=>'<div class="esc">'+esc(h.motivo||"Correção")+' · '+esc([h.antes?.nome||h.antes?.razaoSocial||h.antes?.nomeFantasia,h.antes?.cpf?"CPF "+cpfFormatado(h.antes.cpf):"",h.antes?.cnpj?"CNPJ "+cnpjFormatado(h.antes.cnpj):""].filter(Boolean).join(" · ")||"Documento não informado")+' · '+esc(h.quando||"")+'</div>').join("")+'</details>':'')+
       '<div class="lin" style="gap:20px">' +
         '<div><label><input type="radio" name="tipo" value="juridica" ' +
@@ -237,33 +239,33 @@ function formCliente(){
 
       '<h3>Identificação</h3>' +
       (ehPessoaFisica ?
-        '<label>CPF</label>' +
-        '<input id="f_cpf" inputmode="numeric" value="'+esc(cpfFormatado(d.cpf))+'"'+travaIdent+' ' +
+        '<label for="f_cpf">CPF</label>' +
+        '<input id="f_cpf" aria-describedby="cpfAviso" inputmode="numeric" value="'+esc(cpfFormatado(d.cpf))+'"'+travaIdent+' ' +
           'oninput="this.value=cpfFormatado(this.value);checarCpf()">' +
-        '<div class="esc" id="cpfAviso"></div>' +
-        '<label>Nome completo</label><input id="f_nome" value="'+esc(d.nome)+'">'
+        '<div class="esc" id="cpfAviso" role="status"></div>' +
+        '<label for="f_nome">Nome completo</label><input id="f_nome" value="'+esc(d.nome)+'">'
       :
-        '<label>CNPJ</label>' +
-        '<input id="f_cnpj" inputmode="numeric" value="'+esc(cnpjFormatado(d.cnpj))+'"'+travaIdent+' ' +
+        '<label for="f_cnpj">CNPJ</label>' +
+        '<input id="f_cnpj" aria-describedby="cnpjAviso" inputmode="numeric" value="'+esc(cnpjFormatado(d.cnpj))+'"'+travaIdent+' ' +
           'oninput="this.value=cnpjFormatado(this.value);checarCnpj()">' +
-        '<div class="esc" id="cnpjAviso"></div>' +
-        '<label>Razão social</label><input id="f_razao" value="'+esc(d.razaoSocial)+'">' +
-        '<label>Nome fantasia</label><input id="f_fantasia" value="'+esc(d.nomeFantasia)+'">'
+        '<div class="esc" id="cnpjAviso" role="status"></div>' +
+        '<label for="f_razao">Razão social</label><input id="f_razao" value="'+esc(d.razaoSocial)+'">' +
+        '<label for="f_fantasia">Nome fantasia</label><input id="f_fantasia" value="'+esc(d.nomeFantasia)+'">'
       ) +
 
       '<h3>Onde fica</h3>' +
-      '<label>Endereço</label><input id="f_endereco" value="'+esc(d.endereco)+'">' +
+      '<label for="f_endereco">Endereço</label><input id="f_endereco" value="'+esc(d.endereco)+'">' +
       '<div class="lin">' +
-        '<div><label>Cidade</label><input id="f_cidade" value="'+esc(d.cidade)+'"></div>' +
-        '<div style="flex:0 0 90px"><label>UF</label><input id="f_uf" maxlength="2" ' +
+        '<div><label for="f_cidade">Cidade</label><input id="f_cidade" value="'+esc(d.cidade)+'"></div>' +
+        '<div style="flex:0 0 90px"><label for="f_uf">UF</label><input id="f_uf" maxlength="2" ' +
           'style="text-transform:uppercase" value="'+esc(d.uf)+'"></div>' +
       '</div>' +
 
       '<h3>Contato</h3>' +
-      '<label>Falar com</label><input id="f_contato" value="'+esc(d.contato)+'">' +
+      '<label for="f_contato">Falar com</label><input id="f_contato" value="'+esc(d.contato)+'">' +
       '<div class="lin">' +
-        '<div><label>Telefone</label><input id="f_telefone" inputmode="tel" value="'+esc(d.telefone)+'"></div>' +
-        '<div><label>WhatsApp</label><input id="f_whats" inputmode="tel" value="'+esc(d.whatsapp)+'"></div>' +
+        '<div><label for="f_telefone">Telefone</label><input id="f_telefone" inputmode="tel" value="'+esc(d.telefone)+'"></div>' +
+        '<div><label for="f_whats">WhatsApp</label><input id="f_whats" inputmode="tel" value="'+esc(d.whatsapp)+'"></div>' +
       '</div>' +
       '<div class="esc">O WhatsApp é por onde os avisos de status vão sair.</div>' +
 
@@ -272,7 +274,7 @@ function formCliente(){
       '<div class="esc">Clique "Liberar" para cada e-mail que pode acessar esta empresa. Retirar o e-mail desta lista não bloqueia uma conta já ativa; use Acessos para isso.</div>' +
 
       '<h3>Observações</h3>' +
-      '<textarea id="f_obs">'+esc(d.observacoes||"")+'</textarea>' +
+      '<textarea id="f_obs" aria-label="Observações do cadastro">'+esc(d.observacoes||"")+'</textarea>' +
 
       '<div class="btns">' +
         '<button class="btn pri" id="btSalvar" onclick="salvarCliente()">Salvar</button>' +
@@ -289,11 +291,13 @@ function formCliente(){
 }
 
 function checarCnpj(){
-  const v = $("f_cnpj").value, a = $("cnpjAviso");
+  const el=$("f_cnpj"),v=el.value,a=$("cnpjAviso");
+  el.removeAttribute("aria-invalid");
   const d = soDigitos(v);
   if(!d.length){ a.textContent = ""; a.style.color = ""; return; }
   if(d.length < 14){ a.textContent = "faltam " + (14-d.length) + " dígitos"; a.style.color = ""; return; }
   const ok = cnpjValido(v);
+  if(!ok)el.setAttribute("aria-invalid","true");
   a.textContent = ok ? "CNPJ confere" : "dígito verificador não bate — confira";
   a.style.color = ok ? "var(--ok)" : "var(--danger)";
 }
@@ -303,7 +307,7 @@ function renderizarEmails(){
   editando.dados.emailsAutorizados = lista;
 
   let html = '<div style="margin-bottom:15px">';
-  html += '<label>Adicionar e-mail</label>';
+  html += '<label for="f_email_novo">Adicionar e-mail</label>';
   html += '<div class="lin" style="margin-bottom:10px">';
   html += '<div><input id="f_email_novo" type="email" placeholder="fulano@empresa.com.br" value="'+esc(editando.emailRascunho||"")+'" oninput="editando.emailRascunho=this.value" onkeypress="if(event.key===\'Enter\'){liberarEmail();event.preventDefault()}"></div>';
   html += '<div style="flex:0 0 auto"><button class="btn pri" onclick="liberarEmail()" style="width:100%">Liberar</button></div>';
@@ -315,7 +319,7 @@ function renderizarEmails(){
       '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;background:var(--panel2);border-radius:8px;padding:10px;border:1px solid #5FBF7A66">' +
         '<span style="color:var(--ok)">✓</span>' +
         '<div style="flex:1">'+esc(e)+'</div>' +
-        '<button class="btn sm" onclick="removerEmail('+i+')" style="flex:0 0 auto;background:#E0655533;border-color:#E0655566;color:var(--danger)">✕</button>' +
+        '<button class="btn sm" aria-label="Retirar e-mail '+esc(e)+' da lista" onclick="removerEmail('+i+')" style="flex:0 0 auto;background:#E0655533;border-color:#E0655566;color:var(--danger)">✕</button>' +
       '</div>'
     ).join("");
   }

@@ -71,16 +71,16 @@ function formServico(){
   const tipos=[...new Set([...TIPOS_COMPONENTE,...(Array.isArray(c?.componentes)?c.componentes.map(x=>x?.tipo).filter(Boolean):[])])];
 
   return '<h3>Registrar serviço</h3>' +
-    '<label>O que foi feito</label>' +
-    '<select onchange="mudarTipoServico(this.value)">' +
+    '<label for="srv_tipo">O que foi feito</label>' +
+    '<select id="srv_tipo" onchange="mudarTipoServico(this.value)">' +
       '<option value="">— escolha —</option>' +
       SERVICOS_TIPOS.map(t => '<option value="' + esc(t) + '"' +
         (s.tipo === t ? " selected" : "") + '>' + esc(t) + '</option>').join("") +
     '</select>' +
 
     (ehTroca ?
-      '<label>Qual componente</label>' +
-      '<select onchange="mudarCompServico(\'tipo\',this.value);verOrdem()">' +
+      '<label for="srv_comp">Qual componente</label>' +
+      '<select id="srv_comp" onchange="mudarCompServico(\'tipo\',this.value);verOrdem()">' +
         '<option value="">— escolha —</option>' +
         tipos.map(t => '<option value="' + esc(t) + '"' +
           (s.comp.tipo === t ? " selected" : "") + '>' + esc(t) + '</option>').join("") +
@@ -93,21 +93,21 @@ function formServico(){
         '<option value="novo"'+(s.alvo?.modo==="acrescentar"?' selected':'')+'>Anterior não identificada: acrescentar sem retirar registro</option></select>'+
         '<div class="esc">Só a linha selecionada será substituída. Linhas com dados iguais não identificam fisicamente uma peça.</div>':'')+
       '<div class="lin">' +
-        '<div><label>Marca (peça nova)</label><input value="' + esc(s.comp.marca) +
+        '<div><label>Marca (peça nova)</label><input aria-label="Marca da peça nova" value="' + esc(s.comp.marca) +
           '" oninput="mudarCompServico(\'marca\',this.value)"></div>' +
-        '<div><label>Modelo</label><input value="' + esc(s.comp.modelo) +
+        '<div><label>Modelo</label><input aria-label="Modelo da peça nova" value="' + esc(s.comp.modelo) +
           '" oninput="mudarCompServico(\'modelo\',this.value)"></div>' +
       '</div>' +
       '<div class="lin">' +
-        '<div><label>Número de série</label><input value="' + esc(s.comp.serie) +
+        '<div><label>Número de série</label><input aria-label="Número de série da peça nova" value="' + esc(s.comp.serie) +
           '" oninput="mudarCompServico(\'serie\',this.value)"></div>' +
-        '<div><label>Especificação</label><input value="' + esc(s.comp.spec) +
+        '<div><label>Especificação</label><input aria-label="Especificação da peça nova" value="' + esc(s.comp.spec) +
           '" oninput="mudarCompServico(\'spec\',this.value)"></div>' +
       '</div>'
     : '') +
 
-    '<label>Detalhe' + (ehTroca ? " (opcional)" : "") + '</label>' +
-    '<textarea oninput="mudarServico(\'detalhe\',this.value)" placeholder="' +
+    '<label for="srv_detalhe">Detalhe' + (ehTroca ? " (opcional)" : "") + '</label>' +
+    '<textarea id="srv_detalhe" oninput="mudarServico(\'detalhe\',this.value)" placeholder="' +
       esc(ehTroca ? "Motivo da troca, o que a peça velha apresentava…"
                   : "Pressostato ajustado para cortar a 0,9 bar…") + '">' +
       esc(s.detalhe) + '</textarea>' +
@@ -335,7 +335,7 @@ function painelAdmin(o){
     '</div>' +
 
     '<h3>Mover o chamado</h3>' +
-    '<label>Novo status</label>' +
+    '<label for="os_status">Novo status</label>' +
     '<select id="os_status">' +
       (situacaoAConferir(o)?'<option value="">— conferir antes de escolher —</option>':'') +
       (proximoSugerido ?
@@ -347,19 +347,19 @@ function painelAdmin(o){
           '<option value="' + s.id + '">' + esc(s.rot) + '</option>')).join("") +
       (proximoSugerido ? '</optgroup>' : '') +
     '</select>' +
-    '<label>Recado para o cliente (opcional)</label>' +
+    '<label for="os_nota">Recado para o cliente (opcional)</label>' +
     '<input id="os_nota" placeholder="Compressor testado, o problema é o pressostato">' +
     '<div class="lin">' +
-      '<div><label>Recolha prevista</label><input type="date" id="os_recolha" value="' +
+      '<div><label for="os_recolha">Recolha prevista</label><input type="date" id="os_recolha" value="' +
         esc((o.agenda&&o.agenda.recolhaPrevista)||"") + '"></div>' +
-      '<div><label>Entrega prevista</label><input type="date" id="os_entrega" value="' +
+      '<div><label for="os_entrega">Entrega prevista</label><input type="date" id="os_entrega" value="' +
         esc((o.agenda&&o.agenda.entregaPrevista)||"") + '"></div>' +
     '</div>' +
     (ETAPAS.naEntrega.includes(o.status) ?
       '<div class="lin">' +
-        '<div><label>Data/hora entrega</label><input type="datetime-local" id="os_entrega_real" value="' +
+        '<div><label for="os_entrega_real">Data/hora entrega</label><input type="datetime-local" id="os_entrega_real" value="' +
           esc((o.entrega&&o.entrega.quando)||"") + '"></div>' +
-        '<div><label>Local entrega</label><input id="os_entrega_local" placeholder="Endereço de entrega" value="' +
+        '<div><label for="os_entrega_local">Local entrega</label><input id="os_entrega_local" placeholder="Endereço de entrega" value="' +
           esc((o.entrega&&o.entrega.local)||"") + '"></div>' +
       '</div>' : '') +
     '<div class="btns">' +
