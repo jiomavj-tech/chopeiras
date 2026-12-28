@@ -26,7 +26,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.fill('#av_titulo','TITULO-ALFA');
   await pg.locator('.itemOrc input').nth(0).fill('ITEM-ALFA');
   await pg.locator('.itemOrc input').nth(2).fill('12,34');
-  await pg.locator('textarea').fill('OBS-ALFA');
+  await pg.locator('textarea[oninput="editando.dados.observacoes=this.value"]').fill('OBS-ALFA');
   const antes=await pg.evaluate(()=>JSON.stringify(editando.dados));
   await pg.selectOption('#av_cliente','c2');
   assert.equal(await pg.locator('#av_cliente').inputValue(),'c1');
