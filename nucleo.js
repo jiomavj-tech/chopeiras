@@ -220,16 +220,16 @@ function proximoStatusSugerido(statusAtual){
   return STATUS.some(s=>s.id===statusAtual)?FLUXO_PADRAO[statusAtual]||null:null;
 }
 
-function numeroLaudo(){
-  const d = new Date(), p = n => String(n).padStart(2,"0");
+function numeroLaudo(instante=new Date()){
+  const dia=hojeAgenda(instante).replace(/-/g,"").slice(2);
   const sufixo = Math.random().toString(36).slice(2,6).toUpperCase();
-  return "LAU-" + String(d.getFullYear()).slice(2) + p(d.getMonth()+1) + p(d.getDate()) + "-" + sufixo;
+  return "LAU-" + dia + "-" + sufixo;
 }
 
-function numeroOS(){
-  const d = new Date(), p = n => String(n).padStart(2,"0");
+function numeroOS(instante=new Date()){
+  const dia=hojeAgenda(instante).replace(/-/g,"").slice(2);
   const sufixo = Math.random().toString(36).slice(2,6).toUpperCase();
-  return "OS-" + String(d.getFullYear()).slice(2) + p(d.getMonth()+1) + p(d.getDate()) + "-" + sufixo;
+  return "OS-" + dia + "-" + sufixo;
 }
 
 function dataCurta(s){
@@ -258,7 +258,7 @@ function dataEnvioOrcamento(v,agora=new Date()){
     if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v))return dataCivil(v)&&v<=dataCivil(agora)?v:"";
     if(typeof v==="string"){
       if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(v)||!dataCivil(v.slice(0,10)))return "";
-      v=new Date(v);
+      v=instanteRegistrado(v);
     }
     return v instanceof Date&&Number.isFinite(v.valueOf())&&v.valueOf()<=agora.valueOf()?dataCivil(v):"";
   }catch(_){return "";}
@@ -288,11 +288,11 @@ function diasNoStatus(o){
   const iso = ult && ult.quando ? ult.quando : "";
   if(!iso) return null;
   const d = diasAte(iso);
-  return d === null ? null : -d;
+  return d === null || d>0 ? null : -d;
 }
 
 function dataFalada(iso){
-  const t = dataCurta(iso);
+  const t = diaCivilValido(iso)?dataCurta(iso):"";
   return t ? t.slice(0,5) : "";
 }
 
@@ -303,13 +303,13 @@ function recadoCliente(o){
   const recolha = o.agenda && o.agenda.recolhaPrevista;
   const entrega = o.agenda && o.agenda.entregaPrevista;
 
-  if(o.status === "recolha_agendada" && recolha){
-    t = "Passamos para buscar dia " + dataFalada(recolha) + ".";
+  if(o.status === "recolha_agendada"){
+    t = diaCivilValido(recolha)?"Passamos para buscar dia " + dataFalada(recolha) + ".":"Recolha agendada; data a conferir.";
   }
-  if(o.status === "entrega_agendada" && entrega){
-    t = "Levamos de volta dia " + dataFalada(entrega) + ".";
+  if(o.status === "entrega_agendada"){
+    t = diaCivilValido(entrega)?"Levamos de volta dia " + dataFalada(entrega) + ".":"Entrega agendada; data a conferir.";
   }
-  if(o.status === "aberto" && recolha){
+  if(o.status === "aberto" && diaCivilValido(recolha)){
     t = "Recebemos o seu pedido. Passamos para buscar dia " + dataFalada(recolha) + ".";
   }
   if(o.status==="orcamento_enviado"&&o.orcamento){
@@ -328,8 +328,8 @@ function recadoCliente(o){
     if(prazo!==null&&prazo>0&&somaDias(hojeISO(),prazo))t="Aprovado. Prazo registrado: "+prazo+" dia"+(prazo===1?"":"s")+".";
   }
   if(o.status === "concluido"){
-    t = entrega ? "Está pronta. Levamos de volta dia " + dataFalada(entrega) + "."
-                : "Está pronta. Já combinamos a entrega.";
+    t = diaCivilValido(entrega) ? "Está pronta. Levamos de volta dia " + dataFalada(entrega) + "."
+                : "Está pronta. Vamos combinar a entrega.";
   }
   return t;
 }
@@ -345,6 +345,7 @@ function proximoPassoCliente(o){
 }
 
 const AGENDA_FUSO   = "America/Sao_Paulo";
+const DATA_SC_FORMATADOR=new Intl.DateTimeFormat("en-CA",{timeZone:AGENDA_FUSO,year:"numeric",month:"2-digit",day:"2-digit"});
 
 const AGENDA_HORAS  = 2;
 
@@ -446,29 +447,53 @@ function somarOrcamento(itens){
 }
 
 function diaDaOrdem(o){
-  const v = o.abertoEm;
-  if(v && v.toDate) return v.toDate().toISOString().slice(0,10);
-  if(typeof v === "string") return v.slice(0,10);
-  return "";
+  return dataCivil(o.dataAtendimento||o.abertoEm);
 }
 
 function limparNome(s){
   return String(s || "documento").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-/* Datas do formulário são dias civis; instantes ISO de histórico precisam
-   primeiro ser convertidos à data local. Nunca cortar um timestamp UTC. */
-function dataCivil(valor){
-  if(!valor) return "";
-  if(typeof valor === "string" && /^\d{4}-\d{2}-\d{2}$/.test(valor)){
-    const d = new Date(valor + "T00:00:00Z");
-    return !isNaN(d) && d.toISOString().slice(0,10) === valor ? valor : "";
-  }
-  const d = valor instanceof Date ? valor : new Date(valor);
-  if(isNaN(d)) return "";
-  const p = n => String(n).padStart(2,"0");
-  return d.getFullYear() + "-" + p(d.getMonth()+1) + "-" + p(d.getDate());
+/* Datas de formulários são civis de Santa Catarina. Instantes de
+   histórico usam offset explícito ou Timestamp, nunca o fuso do aparelho.
+   Data inválida não ganha dia, horário ou deslocamento por inferência. */
+function diaCivilValido(v){
+  if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v))return "";
+  const d=new Date(v+"T00:00:00Z");
+  return Number.isFinite(d.valueOf())&&d.toISOString().slice(0,10)===v?v:"";
 }
+function instanteRegistrado(v){
+  try{
+    if(v&&typeof v.toDate==="function")v=v.toDate();
+    if(v instanceof Date)return Number.isFinite(v.valueOf())?v:null;
+    if(typeof v!=="string")return null;
+    const m=v.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/);
+    if(!m||!diaCivilValido(m[1])||+m[2]>23||+m[3]>59||+m[4]>59)return null;
+    const d=new Date(v);return Number.isFinite(d.valueOf())?d:null;
+  }catch(_){return null;}
+}
+function dataCivil(valor){
+  if(typeof valor==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(valor))return diaCivilValido(valor);
+  const d=instanteRegistrado(valor);
+  return d?hojeAgenda(d):"";
+}
+/* Convenção de ordenação apenas para nascimentos históricos cuja fonte
+   informa o dia sem hora. O horário não é exibido como atendimento. */
+function instanteOrdenacaoDiaSC(dia){
+  if(!diaCivilValido(dia))return null;
+  const alvo=Date.parse(dia+"T12:00:00Z"),fmt=new Intl.DateTimeFormat("en-CA",{timeZone:AGENDA_FUSO,
+    year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+  let ms=alvo;
+  for(let i=0;i<4;i++){
+    const p=Object.fromEntries(fmt.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));
+    const visto=Date.parse(p.year+"-"+p.month+"-"+p.day+"T"+p.hour+":"+p.minute+":"+p.second+"Z");
+    if(!Number.isFinite(visto))return null;
+    if(visto===alvo)return new Date(ms);
+    ms+=alvo-visto;
+  }
+  return null;
+}
+function dataAgendaCurta(v){return diaCivilValido(v)?dataCurta(v):"data a conferir";}
 
 function hojeISO(){ return dataCivil(new Date()); }
 
@@ -488,9 +513,9 @@ function dataAgendaPendente(o){
    em outro fuso. Não deduz data nem horário de timestamp legado. */
 function hojeAgenda(instante=new Date()){
   try{
-    const partes=new Intl.DateTimeFormat("en-CA",{timeZone:AGENDA_FUSO,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(instante);
+    const partes=DATA_SC_FORMATADOR.formatToParts(instante);
     const p=Object.fromEntries(partes.map(x=>[x.type,x.value]));
-    return dataCivil(p.year+"-"+p.month+"-"+p.day);
+    return diaCivilValido(p.year+"-"+p.month+"-"+p.day);
   }catch(_){return "";}
 }
 function agendaPendenteClassificada(o,referencia=hojeAgenda()){
@@ -620,7 +645,7 @@ if(typeof module !== "undefined" && module.exports){
     diaDaOrdem,
     limparNome,
     hojeISO,
-    dataCivil,
+    dataCivil,diaCivilValido,instanteRegistrado,instanteOrdenacaoDiaSC,dataAgendaCurta,
     dataAgendaPendente,hojeAgenda,agendaPendenteClassificada,
     normalBusca,
     termosBusca,
