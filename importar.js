@@ -30,6 +30,53 @@ const CAMPOS_IMPORTAVEIS = [
    endereço que um dia deixa de responder, e a ficha ficaria com um
    quadrado vazio sem ninguém saber porquê. */
 const FOTO_VALIDA = /^data:image\/(jpeg|png|webp);base64,/;
+const MAX_FOTO_IMPORTACAO=800000; // firestore.rules /fotos
+const MAX_THUMB_IMPORTACAO=20000; // miniaturas pequenas, compatíveis com o limite do cliente
+
+/* Checagem barata e limitada antes de tocar no cadastro. O cabeçalho
+   deve corresponder ao MIME; a decodificação completa é feita no
+   navegador durante a prévia. Nenhuma foto antiga é alterada. */
+function problemaFotoImportada(v,limite){
+  if(typeof v!=="string" || !FOTO_VALIDA.test(v)) return "não é uma imagem embutida JPEG, PNG ou WebP";
+  if(v.length>limite) return "excede "+limite.toLocaleString("pt-BR")+" caracteres";
+  const m=v.match(FOTO_VALIDA), dados=v.slice(m[0].length);
+  if(!dados.length || dados.length%4!==0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(dados)) return "tem base64 inválido";
+  try{
+    const b=atob(dados.slice(0,24));
+    const tipo=m[1], n=i=>b.charCodeAt(i);
+    const assinatura=tipo==="jpeg" ? n(0)===255 && n(1)===216 && n(2)===255
+      : tipo==="png" ? b.slice(0,8)==="\x89PNG\r\n\x1a\n"
+      : b.slice(0,4)==="RIFF" && b.slice(8,12)==="WEBP";
+    if(!assinatura) return "tem conteúdo incompatível com o tipo declarado";
+  }catch(_){return "tem base64 inválido";}
+  return "";
+}
+
+async function validarDecodificacaoImportada(lido,vigente){
+  const validas=new Map(), problemas=[];
+  // Decodifica uma por vez para não multiplicar memória em listas grandes.
+  for(const [i,e] of lido.equipamentos.entries()){
+    const imagens=e.fotos.map((v,n)=>[v,"foto "+(n+1)]);
+    if(e.thumb) imagens.push([e.thumb,"miniatura"]);
+    for(const [v,nome] of imagens){
+      if(!vigente()) return problemas;
+      let ok=validas.get(v);
+      if(ok===undefined){
+        ok=await new Promise(resolve=>{
+          const img=new Image();
+          const timer=setTimeout(()=>finalizar(false),10000);
+          function finalizar(v){clearTimeout(timer);img.onload=null;img.onerror=null;img.src="";resolve(v);}
+          img.onload=()=>finalizar(img.naturalWidth>0 && img.naturalHeight>0);
+          img.onerror=()=>finalizar(false);
+          img.src=v;
+        });
+        validas.set(v,ok);
+      }
+      if(!ok) problemas.push("equipamento "+(i+1)+": "+nome+" não pôde ser aberta no navegador. Reexporte essa imagem.");
+    }
+  }
+  return problemas;
+}
 
 const CAMPOS_COMPONENTE_IMP = ["tipo", "marca", "modelo", "serie", "spec", "obs"];
 
@@ -110,13 +157,16 @@ function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
     if(jaNoTexto[chave]) problemas.push('O número "' + codigo + '" aparece duas vezes na lista.');
     jaNoTexto[chave] = true;
 
+    if(bruto.fotos!=null && !Array.isArray(bruto.fotos)) problemas.push(onde+": fotos deve ser uma lista.");
     const fotos = Array.isArray(bruto.fotos) ? bruto.fotos : [];
-    fotos.forEach((f, n) => {
-      if(typeof f !== "string" || !FOTO_VALIDA.test(f))
-        problemas.push(onde + ": foto " + (n+1) + " não é uma imagem.");
+    fotos.forEach((f,n)=>{
+      const problema=problemaFotoImportada(f,MAX_FOTO_IMPORTACAO);
+      if(problema) problemas.push(onde+": foto "+(n+1)+" "+problema+".");
     });
-    if(bruto.thumb != null && !FOTO_VALIDA.test(String(bruto.thumb)))
-      problemas.push(onde + ": a miniatura não é uma imagem.");
+    if(bruto.thumb!=null){
+      const problema=problemaFotoImportada(bruto.thumb,MAX_THUMB_IMPORTACAO);
+      if(problema) problemas.push(onde+": a miniatura "+problema+".");
+    }
 
     const comps = Array.isArray(bruto.componentes) ? bruto.componentes : [];
     comps.forEach(c => Object.keys(c || {}).forEach(k => {
@@ -733,6 +783,7 @@ function linhaConferencia(e){
 function alterarTextoImportacao(valor){
   const d=editando.dados;
   d.texto=valor;
+  d.validacaoId=(d.validacaoId||0)+1;d.validando=false;
   d.lido=null;
   d.conferencia=null;
   trocarLista("imp_resultado", '<div class="esc">Texto alterado. Confira novamente antes de gravar.</div>');
@@ -758,28 +809,51 @@ function arquivoDaLista(input){
 function escolherEmpresaDaLista(id){
   const d=editando.dados;
   d.clienteId=id;
-  if(d.lido) conferirLista();
+  if(d.lido || d.validando) conferirLista();
   else telaChopeiras();
 }
 
-function conferirLista(){
-  const d=editando.dados;
-  const campo = $("imp_texto");
-  if(campo) d.texto = campo.value;
-  const texto = (d.texto || "").trim();
+function cadastroAptoImportacao(){
+  return EU.admin && CARGA.temDados && CARGA.estado!=="falha" && CARGA.estado!=="carregando";
+}
+function avisoCargaImportacao(){
+  const d=editando && editando.dados;
+  if(d){d.validacaoId=(d.validacaoId||0)+1;d.validando=false;d.lido=null;d.conferencia=null;}
+  trocarLista("imp_resultado",'<div class="alert red">O cadastro não carregou por completo. Atualize e confira de novo antes de importar.</div><button class="btn" onclick="atualizar()">Atualizar cadastro</button>');
+}
+
+async function conferirLista(){
+  const tela=editando,d=tela.dados;
+  const campo=$("imp_texto");
+  if(campo) d.texto=campo.value;
+  const texto=(d.texto || "").trim();
+  const clienteId=d.clienteId;
+  const rev=d.validacaoId=(d.validacaoId||0)+1;
+  const vigente=()=>editando===tela && d.validacaoId===rev &&
+    d.clienteId===clienteId && String(d.texto||"").trim()===texto;
+  d.lido=null;d.conferencia=null;d.validando=false;
+  if(!cadastroAptoImportacao()) return avisoCargaImportacao();
   if(!texto){
-    d.lido=null;d.conferencia=null;
     trocarLista("imp_resultado","");
     return toast("Cole a lista, ou escolha o arquivo.", "err");
   }
-
-  const existentes = CHOPEIRAS.map(c => chaveEtiqueta(c.codigo));
-  const refs = ORDENS.map(o => o.refImportacao).filter(Boolean);
-  const lido = lerListaEquipamentos(texto, existentes, refs);
-  const identidades = conferirIdentidades(lido,d.clienteId);
+  const existentes=CHOPEIRAS.map(c=>chaveEtiqueta(c.codigo));
+  const refs=ORDENS.map(o=>o.refImportacao).filter(Boolean);
+  const lido=lerListaEquipamentos(texto,existentes,refs);
+  const identidades=conferirIdentidades(lido,clienteId);
   lido.problemas.push(...identidades.problemas);
+  const assinatura=assinaturaConferencia(lido,identidades);
+  if(!lido.problemas.length && lido.equipamentos.some(e=>e.fotos.length || e.thumb)){
+    d.validando=true;
+    trocarLista("imp_resultado",'<div class="esc" role="status">Verificando imagens no aparelho. Nada será gravado.</div>');
+    lido.problemas.push(...await validarDecodificacaoImportada(lido,vigente));
+    if(!vigente()) return;
+    d.validando=false;
+  }
+  if(!vigente()) return;
+  if(!cadastroAptoImportacao()) return avisoCargaImportacao();
   d.lido=lido;
-  d.conferencia={texto,clienteId:d.clienteId,assinatura:assinaturaConferencia(lido,identidades)};
+  d.conferencia={texto,clienteId,assinatura};
   telaChopeiras();
 }
 
@@ -810,7 +884,8 @@ async function guardarFotos(fotos, clienteId){
 
 async function gravarLista(){
   const d = editando.dados;
-  if(d.gravando) return;
+  if(d.gravando || d.validando) return;
+  if(!cadastroAptoImportacao()) return avisoCargaImportacao();
   if(!d.lido || d.lido.problemas.length || !d.conferencia) return toast("Confira a lista primeiro.", "err");
   const texto=String($("imp_texto") ? $("imp_texto").value : d.texto || "").trim();
   const identidades=conferirIdentidades(d.lido,d.clienteId);

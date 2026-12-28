@@ -267,9 +267,26 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
   /* O caso real: os equipamentos já foram cadastrados à mão, e as fotos
      vêm depois, de um documento. Só as fotos podem entrar — o resto do
      que já foi preenchido não se toca. */
-  const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAg=';
+  const FOTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==';
   await pg.click('button:has-text("Importar lista")');
   await pg.waitForSelector('#imp_texto');
+  const antesValidacao=await pg.evaluate(()=>JSON.stringify(window.__LOJA));
+  // Assinatura PNG correta, mas arquivo truncado: precisa falhar no decoder.
+  await pg.fill('#imp_texto',JSON.stringify({equipamentos:[{codigo:'0069',fotos:['data:image/png;base64,iVBORw0KGgo=']}]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForFunction(()=>document.querySelector('#imp_resultado').innerText.includes('não pôde ser aberta'));
+  ((await pg.locator('#btImportarEq').count())===0 && await pg.evaluate(()=>JSON.stringify(window.__LOJA))===antesValidacao)
+    ? ok('foto truncada de cabeçalho válido é recusada antes de gravar') : falha('decodificação inválida permitida');
+  await pg.fill('#imp_texto',JSON.stringify({equipamentos:[{codigo:'0069',fotos:[FOTO]}]}));
+  await pg.click('button:has-text("Conferir")');
+  await pg.waitForSelector('#btImportarEq');
+  // A carga do cadastro falhou depois da conferência.
+  await pg.evaluate(()=>{window.__cargaAntesFoto=CARGA.estado; CARGA.estado='falha';});
+  await pg.click('#btImportarEq');
+  ((await pg.textContent('#imp_resultado')).includes('não carregou por completo') &&
+   (await pg.locator('#btImportarEq').count())===0 && await pg.evaluate(()=>JSON.stringify(window.__LOJA))===antesValidacao)
+    ? ok('carga falha após prévia impede importação e invalida botão') : falha('importou com carga falha');
+  await pg.evaluate(()=>{CARGA.estado=window.__cargaAntesFoto;});
   await pg.fill('#imp_texto', JSON.stringify({equipamentos: [
     {codigo:'0069', fotos:[FOTO, FOTO, FOTO]},
     {codigo:'CH-014', fotos:[FOTO]}
@@ -292,6 +309,8 @@ function falha(t){ passos.push('  FALHA ' + t); erros.push(t); }
     ? ok('as 4 fotos foram guardadas, cada uma no seu documento')
     : falha('fotos guardadas: ' + antesFotos + ' → ' + depoisFotos.fotos);
 
+  (await pg.evaluate((f)=>Object.values(window.__LOJA.fotos).filter(x=>x.dataUrl===f).length===4,FOTO))
+    ? ok('fotos validadas guardam bytes originais, sem recompressão') : falha('foto importada alterada');
   const comFoto = depoisFotos.maquinas.find(c => c.codigo === '0069');
   (comFoto && comFoto.fotos && comFoto.fotos.length === 3 && comFoto.fotoId === comFoto.fotos[0]
     && comFoto.marca === 'Trink Bier' && comFoto.compressorModelo === 'NE6211E')

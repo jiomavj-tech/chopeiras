@@ -153,6 +153,13 @@ equipamento passa a poder ter **várias**: a máquina, o compressor, a plaqueta,
 série. É isso que se quer olhar quando ela volta e ninguém lembra como estava. A ficha mostra
 todas numa galeria.
 
+**Conferência das imagens (v25).** Antes de liberar a importação verifica formato base64,
+assinatura JPEG/PNG/WebP, limite de 800.000 caracteres por foto (mesmo das regras existentes),
+miniatura pequena de até 20.000 caracteres e abertura de cada imagem pelo navegador,
+uma por vez. Arquivos inválidos são nomeados na prévia e nada é escrito. A foto válida é
+preservada sem recompressão. Se a carga do cadastro falhou, é preciso atualizar e conferir
+novamente; o aviso distingue dados locais de uma falha de leitura.
+
 Uma linha que traz **só o número e as fotos** é entendida como "junta estas fotos ao que já está
 cadastrado": acrescenta à galeria, sem tocar em nada do que você já preencheu, e sem apagar foto
 que já lá estivesse. É o caso de quem cadastrou à mão e tem as fotos noutro lugar.
