@@ -2,6 +2,7 @@
    Banco, identidade e apps alheios não são acessados. */
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
+async function esperar(fn,msg){for(let i=0;i<200;i++){if(await fn())return;await new Promise(r=>setTimeout(r,100));}throw Error(msg);}
 const raiz=path.join(__dirname,'..'),manifesto=JSON.parse(fs.readFileSync(path.join(raiz,'release-manifest.json'),'utf8'));
 const versao=manifesto.version,n=Number(versao.slice('chopeiras-v'.length)),proxima='chopeiras-v'+(n+1);
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -49,7 +50,7 @@ const server=http.createServer((req,res)=>{
   releaseNova=true;parcial=true;
   await pg.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
   for(let i=0;i<100&&!pedidoParcial;i++)await new Promise(r=>setTimeout(r,50));assert(pedidoParcial,'instalação parcial realmente tentou buscar o núcleo');
-  await pg.waitForFunction(async()=>{const r=await navigator.serviceWorker.getRegistration();return !r.installing&&!r.waiting;});
+  await esperar(()=>pg.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return !r.installing&&!r.waiting;}),'instalação parcial não finalizou');
   assert((await pg.evaluate(()=>caches.keys())).includes(cache));
   assert(!(await pg.evaluate(()=>caches.keys())).includes(cacheNovo));
   assert(!(await pg.evaluate(n=>fetch('./nucleo.js?v='+n).then(r=>r.text()),n)).includes('FIXTURE-RELEASE-NOVA'));
@@ -62,12 +63,12 @@ const server=http.createServer((req,res)=>{
   // Agora conjunto novo completo: fica aguardando com duas abas antigas.
   parcial=false;
   await pg.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
-  await pg.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting);
+  await esperar(()=>pg.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting),'versão completa não aguardou');
   assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+n);
   assert.equal(await pg.evaluate(v=>fetch('./nucleo.js?v='+v).then(r=>r.status),n+1),503);
   assert(!(await pg.evaluate(n=>fetch('./nucleo.js?v='+n).then(r=>r.text()),n)).includes('FIXTURE-RELEASE-NOVA'));
   const negado=await pg.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration(),c=new MessageChannel();return new Promise(resolve=>{c.port1.onmessage=e=>resolve(e.data.ok);r.waiting.postMessage({tipo:'ATIVAR_VERSAO'},[c.port2]);});});
-  assert.equal(negado,false);await pg2.close();
+  assert.equal(negado,false);await pg2.close();await new Promise(r=>setTimeout(r,500));
   await pg.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration(),c=new MessageChannel();await new Promise(resolve=>{navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true});r.waiting.postMessage({tipo:'ATIVAR_VERSAO'},[c.port2]);});});
   await pg.reload();await pg.waitForSelector('#nav button');
   assert.equal(await pg.locator('#versaoApp').innerText(),'versão '+(n+1));
