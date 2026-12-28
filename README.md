@@ -240,6 +240,12 @@ que é a que faz sair de casa: o que **buscar**, o que está **na oficina** e o 
 Data vencida vira selo de *atrasado* com a contagem de dias, e o resumo do topo diz quantos
 esperam peça e quantos esperam resposta do cliente.
 
+**Busca da Semana (v19).** Localize as ordens abertas por cliente, etiqueta/patrimônio cadastrado,
+número da OS, marca/modelo/local ou número de série dos componentes vinculados pelo id da máquina
+e da empresa. A série aparece separada da etiqueta; a busca não altera nem associa equipamentos.
+Combine com situações de atraso, agenda de hoje, recolha/entrega sem data, orçamento vencido
+ou status. Os totais gerais continuam visíveis e o resultado filtrado é indicado separadamente.
+
 **Laudo com os ensaios que você faz.** Ao concluir, o app monta o laudo a partir da sua própria
 tabela de testes do app de compressores — protetor térmico, relé magnético e voltimétrico,
 capacitores, solenoide, micromotor, pressostatos e o checklist do compressor. **Nenhum ensaio

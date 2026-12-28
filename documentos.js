@@ -1462,9 +1462,52 @@ function montarAvulso(d){
 /* Quantos dias faltam (negativo = atrasado). Comparação por texto ISO
    não serve: "2026-09-01" é menor que "2026-1-5" em texto. */
 
+/* Busca somente no cadastro já carregado e na própria OS. O vínculo é
+   pelo id + cliente (não pelo número de série, nem por texto de etiqueta).
+   Preservamos zeros à esquerda e não fundimos identidades. */
+let buscaSemana = "";
+let filtroSemana = "";
+const normalSemana = v => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+
+function dadosSemana(o){
+  const c = CHOPEIRAS.find(x => x.id === o.chopeiraId && x.clienteId === o.clienteId) || {};
+  const cliente = CLIENTES.find(x => x.id === o.clienteId) || {};
+  const series = (Array.isArray(c.componentes) ? c.componentes : []).filter(x => x && x.serie);
+  return {c,cliente,series};
+}
+
+function combinaSemana(o){
+  const {c,cliente,series} = dadosSemana(o);
+  const campos = [o.numero,o.chopeiraCodigo,c.codigo,c.marca,c.modelo,c.local,
+    cliente.nomeFantasia,cliente.razaoSocial,status(o.status).rot,
+    ...series.flatMap(x => [x.serie,x.tipo,x.modelo])].map(normalSemana);
+  if(!normalSemana(buscaSemana).split(/\s+/).filter(Boolean).every(t=>campos.some(x=>x.includes(t)))) return false;
+  const d = diasAte(dataAgendaPendente(o));
+  switch(filtroSemana){
+    case "atrasados": return d !== null && d < 0;
+    case "hoje": return d === 0;
+    case "semData": return (ETAPAS.aBuscar.includes(o.status) || ETAPAS.aEntregar.includes(o.status)) && d === null;
+    case "vencidos": return orcamentoVencido(o);
+    case "": return true;
+    default: return o.status === filtroSemana;
+  }
+}
+
+function filtrarSemana(){
+  buscaSemana = $("buscaSemana").value;
+  filtroSemana = $("filtroSemana").value;
+  trocarLista("listaSemana", corpoSemana());
+}
+
+function limparSemana(){
+  $("buscaSemana").value = "";
+  $("filtroSemana").value = "";
+  filtrarSemana();
+  $("buscaSemana").focus();
+}
+
 function telaSemana(){
   if(editando && editando.tipo === "verOrdem") return verOrdem();
-
   const abertas = ORDENS.filter(ehAberto);
   const parados = abertas.filter(o => o.status === "aguardando_peca").length;
   const esperando = abertas.filter(o => o.status === "orcamento_enviado").length;
@@ -1474,21 +1517,6 @@ function telaSemana(){
     const d = iso ? diasAte(iso) : null;
     return d !== null && d < 0;
   }).length;
-
-  const grupo = g => {
-    const itens = abertas.filter(o => g.status.includes(o.status))
-      .sort((a,b) => {
-        const da = g.data && a.agenda ? a.agenda[g.data] : "";
-        const db_ = g.data && b.agenda ? b.agenda[g.data] : "";
-        if(da && db_) return da.localeCompare(db_);
-        if(da) return -1;
-        if(db_) return 1;
-        return 0;
-      });
-    return '<h3>' + esc(g.rot) + ' (' + itens.length + ')</h3>' +
-      (itens.length ? itens.map(o => cartaoSemana(o, g)).join("") :
-        '<div class="esc">' + esc(g.vazio) + '</div>');
-  };
 
   $("tela").innerHTML =
     '<div class="btns" style="margin:0 0 12px"><button class="btn" onclick="atualizar()">Atualizar</button></div>' +
@@ -1502,7 +1530,40 @@ function telaSemana(){
         (esperando ? '<span class="pill orc">' + esperando + ' esperando resposta</span>' : '') +
       '</div>' +
     '</div>' +
+    '<div class="card semanaFiltros">' +
+      '<label for="buscaSemana">Buscar chamados abertos</label>' +
+      '<input id="buscaSemana" type="search" placeholder="Cliente, patrimônio/etiqueta, OS ou série de componente" value="' + esc(buscaSemana) + '" oninput="filtrarSemana()">' +
+      '<div class="semanaLinha"><div><label for="filtroSemana">Filtrar por situação</label>' +
+      '<select id="filtroSemana" onchange="filtrarSemana()">' +
+      [["","Todos"],["atrasados","Agenda atrasada"],["hoje","Agenda de hoje"],["semData","Buscar/entregar sem data"],["vencidos","Orçamento vencido"],
+        ...STATUS.filter(st => ABERTOS.includes(st.id)).map(st=>[st.id,st.rot])]
+        .map(([id,rot])=>'<option value="'+esc(id)+'"'+(filtroSemana===id?' selected':'')+'>'+esc(rot)+'</option>').join("") +
+      '</select></div><button class="btn" onclick="limparSemana()">Limpar</button></div>' +
+    '</div><div id="listaSemana">' + corpoSemana() + '</div>';
+}
+
+function corpoSemana(){
+  const abertas = ORDENS.filter(ehAberto);
+  const itensVisiveis = abertas.filter(combinaSemana);
+  const filtrando = !!(buscaSemana.trim() || filtroSemana);
+  const grupo = g => {
+    const itens = itensVisiveis.filter(o => g.status.includes(o.status))
+      .sort((a,b) => {
+        const da = g.data && a.agenda ? a.agenda[g.data] : "";
+        const db_ = g.data && b.agenda ? b.agenda[g.data] : "";
+        if(da && db_) return da.localeCompare(db_);
+        if(da) return -1;
+        if(db_) return 1;
+        return 0;
+      });
+    return '<h3>' + esc(g.rot) + ' (' + itens.length + ')</h3>' +
+      (itens.length ? itens.map(o => cartaoSemana(o, g)).join("") :
+        '<div class="esc">' + esc(filtrando ? "Nenhum chamado neste grupo com os filtros." : g.vazio) + '</div>');
+  };
+
+  return (filtrando ? '<div class="esc" role="status">'+itensVisiveis.length+' de '+abertas.length+' chamados abertos</div>' : '') +
     GRUPOS.map(grupo).join("");
+
 }
 
 function cartaoSemana(o, g){
@@ -1538,9 +1599,13 @@ function cartaoSemana(o, g){
 
   const urgente = (d !== null && d <= 0) || orcamentoVencido(o) ||
                   (diasEsperandoResposta(o) || 0) > 7;
+  const procura = normalSemana(buscaSemana).split(/\s+/).filter(Boolean);
+  const series = procura.length ? dadosSemana(o).series.filter(x=>procura.some(t=>normalSemana(x.serie).includes(t))) : [];
   return '<div class="reg' + (urgente ? " pend" : "") + '"><div class="top">' +
     '<div style="min-width:0">' +
-      '<div class="nm mono">' + esc(o.chopeiraCodigo) + '</div>' +
+      '<div class="nm mono">Etiqueta: ' + esc(o.chopeiraCodigo || "sem número") + '</div>' +
+      (o.numero ? '<div class="dt">OS: '+esc(o.numero)+'</div>' : '') +
+      series.map(x=>'<div class="dt">Série do componente '+esc(x.tipo||"não identificado")+': '+esc(x.serie)+'</div>').join("") +
       '<div class="dt">' + esc(nomeCliente(o.clienteId)) + '</div>' +
       (iso ? '<div class="dt">' + esc(dataCurta(iso)) + '</div>' : '') +
     '</div>' +
