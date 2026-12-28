@@ -989,6 +989,7 @@ function prepararFotosImportacao(fotos,clienteId){
 }
 async function gravarLista(){
   const d = editando.dados;
+  if(lerEnvioFicha()?.colecao==="pecas" || lerEnvioFicha()?.inacessivel) return toast("Confira a edição anterior do catálogo antes de importar.","err");
   if(d.gravando || d.validando) return;
   if(!navigator.onLine && !window.__demoLoja) return toast("Sem internet. Confira a lista quando a conexão voltar.","err");
   if(!cadastroAptoImportacao()) return avisoCargaImportacao();

@@ -457,7 +457,7 @@ function lerEnvioFicha(chave=chaveEnvioFicha()){
   try{
     const raw=sessionStorage.getItem(chave);if(!raw)return null;
     const r=JSON.parse(raw);
-    if(!r || typeof r.id!=="string" || !Array.isArray(r.campos) || typeof r.depois!=="string" || (r.colecao && !["chopeiras","ordens"].includes(r.colecao)))throw new Error("recibo inválido");
+    if(!r || typeof r.id!=="string" || !Array.isArray(r.campos) || (typeof r.depois!=="string" && !(r.colecao==="pecas" && r.depois===null)) || (r.colecao && !["chopeiras","ordens","pecas"].includes(r.colecao)))throw new Error("recibo inválido");
     return r;
   }catch(_){return {inacessivel:true};}
 }
@@ -471,7 +471,7 @@ function avisoEnvioFicha(){
   const r=lerEnvioFicha();
   if(!r)return "";
   if(r.inacessivel)return '<div class="alert red">Recibo de ficha indisponível. Confira o cadastro antes de tentar de novo.</div>';
-  return '<div class="alert yel">Há uma edição de ficha ou serviço por confirmar nesta aba. Não repita antes de conferir.</div>'+
+  return '<div class="alert yel">Há uma edição de ficha, serviço ou catálogo por confirmar nesta aba. Não repita antes de conferir.</div>'+
     '<button class="btn" onclick="conferirEnvioFicha()">Conferir edição anterior</button>';
 }
 let conferindoEnvioFicha=false;
