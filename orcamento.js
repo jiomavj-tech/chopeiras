@@ -399,7 +399,7 @@ function blocoOrcamento(o){
       esc((centavosLinha(i)===null?"Não informado":reais(centavosLinha(i)/100))) + '</td></tr>').join("");
 
   const pecas = linhas("peca"), servicos = linhas("servico");
-  const d = o.decisaoCliente;
+  const d=o.decisaoCliente,estado=estadoRespostaOrcamento(o),ate=validoAte(o),prazo=inteiroPrazo(orc.prazoDias);
   const conferido=orcamentoConferido(orc);
 
   return '<h3>Orçamento</h3>' +
@@ -416,28 +416,19 @@ function blocoOrcamento(o){
       '<td style="padding:11px 0 0;text-align:right;font-weight:800;font-size:17px;' +
         'color:var(--copperhi);border-top:1px solid var(--line)">' + esc(valorOrcTexto(orc.total)) + '</td></tr>' +
     '</table>' +
-    (orc.prazoDias ? '<div class="alert blu" style="margin-top:10px">' +
-      '<b>Fica pronto em ' + esc(orc.prazoDias) + ' dia' +
-      (Number(orc.prazoDias) === 1 ? "" : "s") + '</b> depois da aprovação.</div>' : '') +
-
-    (validoAte(o)
-      ? (orcamentoVencido(o)
-          ? '<div class="alert red" style="margin-top:10px"><b>Este orçamento venceu</b> em ' +
-            esc(dataCurta(validoAte(o))) + '. Os preços podem ter mudado — ' +
-            (EU.admin ? 'monte um novo para o cliente poder responder.'
-                      : 'peça um novo ao Giba.') + '</div>'
-          : '<div class="esc">Responda até <b>' + esc(dataCurta(validoAte(o))) + '</b>.' +
-            (diasAte(validoAte(o)) <= 3 ? ' Falta pouco.' : '') + '</div>')
-      : '') +
-
-    (d ? '<div class="alert ' + (d.valor === "aprovado" ? "grn" : "red") + '" style="margin-top:12px">' +
-      '<b>' + (d.valor === "aprovado" ? "Aprovado" : "Não aprovado") + '</b> por ' + esc(d.por) +
-      ' em ' + esc(quando(d.quando)) + (d.motivo ? '<br>' + esc(d.motivo) : '') + '</div>' : '') +
+    (prazo!==null&&prazo>0&&somaDias(hojeISO(),prazo)?'<div class="alert blu" style="margin-top:10px"><b>Prazo informado: '+esc(prazo)+' dia'+(prazo===1?"":"s")+'</b> após aprovação.</div>':'') +
+    (estado==="vencido"?'<div class="alert red" style="margin-top:10px"><b>Este orçamento venceu</b> em '+esc(formatoDataRelatorio(ate))+'. Confira uma proposta atualizada.</div>':
+      estado==="aguardando"?'<div class="esc">Responda até <b>'+esc(formatoDataRelatorio(ate))+'</b>.'+(diasAte(ate)<=3?' Falta pouco.':'')+'</div>':
+      estado==="validade_a_conferir"?'<div class="alert yel">Validade do orçamento não confirmada. Resposta indisponível até conferência.</div>':
+      estado==="historico"&&ate?'<div class="esc">Validade registrada na proposta: '+esc(formatoDataRelatorio(ate))+'. Não é um pedido de resposta atual.</div>':'') +
+    (estado==="respondido"?'<div class="alert '+(d.valor==="aprovado"?"grn":"red")+'" style="margin-top:12px"><b>'+(d.valor==="aprovado"?"Aprovado":"Não aprovado")+'</b> por '+esc(d.por)+' em '+esc(quando(d.quando))+(d.motivo?'<br>'+esc(d.motivo):'')+'</div>':
+      estado==="decisao_a_conferir"?'<div class="alert yel">Registro de decisão não reconhecido. Não foi inferida aprovação ou recusa.</div>':
+      o.status==="orcamento_aprovado"||orcamentoProtegido(o)?'<div class="alert yel">Aprovação consta na situação/histórico; decisão do cliente não registrada. Orçamento preservado.</div>':'') +
 
     (!conferido ? '<div class="alert yel">Valores precisam de conferência. Registro original preservado.</div>' : '') +
-    (conferido && !d && !EU.admin && o.status === "orcamento_enviado" && !orcamentoVencido(o)
+    (conferido && !EU.admin && estado==="aguardando"
       ? botoesDecisao() : '') +
-    (!d && EU.admin && o.status === "orcamento_enviado"
+    (EU.admin && estado==="aguardando"
       ? '<div class="esc">Esperando a resposta do cliente. Se ele responder por telefone, ' +
         'registre por ele em <b>Mover o chamado</b>.</div>' : '');
 }
@@ -451,11 +442,13 @@ function botoesDecisao(){
 }
 
 async function responderOrcamento(valor){
-  const o = editando.dados;
-  if(!orcamentoConferido(o.orcamento) || o.decisaoCliente || o.status!=="orcamento_enviado" || orcamentoVencido(o)) return toast("Confira o orçamento antes de responder.","err");
+  const o=editando?.dados;
+  if(EU.admin||!ordemVisivel(o)||!["aprovado","reprovado"].includes(valor)||!orcamentoConferido(o.orcamento)||estadoRespostaOrcamento(o)!=="aguardando")return toast("Confira o orçamento e a validade antes de responder.","err");
   let motivo = "";
   if(valor === "reprovado"){
-    motivo = prompt("Se quiser, diga por que não aprovou (ajuda o Giba a rever):") || "";
+    const resposta=prompt("Se quiser, diga por que não aprovou (ajuda o Giba a rever):");
+    if(resposta===null)return;
+    motivo=resposta;
   } else if(!confirm("Aprovar o serviço no valor de " + reais(o.orcamento.total) + "?")){
     return;
   }
@@ -467,7 +460,7 @@ async function responderOrcamento(valor){
   try{
     const assinatura=assinaturaOrc(o),tela=editando,conta=chaveCarga();
     await atualizarOrcamentoConferido(db.collection("ordens").doc(o.id),atual=>{
-      if(editando!==tela || chaveCarga()!==conta || assinaturaOrc(atual)!==assinatura || !orcamentoConferido(atual.orcamento) || orcamentoVencido(atual))
+      if(editando!==tela || chaveCarga()!==conta || assinaturaOrc(atual)!==assinatura || !ordemVisivel(atual)||!orcamentoConferido(atual.orcamento)||estadoRespostaOrcamento(atual)!=="aguardando")
         throw new Error("O orçamento mudou. Atualize e confira antes de responder.");
     },{
       status: novo,
@@ -492,10 +485,10 @@ async function responderOrcamento(valor){
 function montarOrcamento(){
   const o = editando.dados;
   const orc = o.orcamento;
-  if(!EU.admin || orcamentoProtegido(o)) return toast("Orçamento aprovado fica preservado. Abra outra OS para nova proposta.","err");
+  if(!EU.admin||!ordemVisivel(o)||!orcamentoPodeEditar(o))return toast(orcamentoProtegido(o)?"Orçamento aprovado fica preservado. Abra outra OS para nova proposta.":"Confira a situação da OS antes de montar uma proposta.","err");
   editando.orc = {
     itens: orc ? JSON.parse(JSON.stringify(orc.itens || [])) : [],
-    validadeDias: orc ? (orc.validadeDias || 15) : 15,
+    validadeDias: orc ? (orc.validadeDias??"") : 15,
     prazoDias: orc ? (orc.prazoDias || "") : ""
   };
   editando.modo = "orcamento";
@@ -607,15 +600,13 @@ function tirarItem(idx){
 
 async function salvarOrcamento(enviar){
   const tela=editando,e=tela.orc,o=tela.dados,conta=chaveCarga();
-  if(!EU.admin || !e || e.gravando || orcamentoProtegido(o)) return;
+  if(!EU.admin||!e||e.gravando||!ordemVisivel(o)||!orcamentoPodeEditar(o))return toast("Confira a situação da OS antes de gravar o orçamento.","err");
   if(!enviar && o.orcamento?.enviadoEm)
     return toast("Este orçamento já foi enviado. Para revisar, envie a proposta atualizada; não altere em silêncio.","err");
   const soma=calcularOrcamento(e.itens);
   if(!soma.valido) return toast(soma.erros[0],"err");
-  const dias=(v,vazio)=>String(v??"").trim()===""?vazio:
-    (/^\d+$/.test(String(v).trim()) && Number.isSafeInteger(Number(v))?Number(v):null);
-  const validade=dias(e.validadeDias,null),prazo=dias(e.prazoDias,0);
-  if(validade===null || validade<=0 || prazo===null) return toast("Informe validade positiva e prazo em dias inteiros.","err");
+  const validade=inteiroPrazo(e.validadeDias),prazo=inteiroPrazo(e.prazoDias,0);
+  if(validade===null||validade<=0||prazo===null||!somaDias(hojeISO(),validade)||!somaDias(hojeISO(),prazo))return toast("Informe validade positiva e prazo em dias inteiros, com datas representáveis.","err");
   const orc={itens:soma.itens,totalPecas:soma.totalPecas,totalServico:soma.totalServico,total:soma.total,
     validadeDias:validade,prazoDias:prazo,enviadoEm:enviar?new Date().toISOString():null};
   e.gravando=true;
@@ -631,7 +622,7 @@ async function salvarOrcamento(enviar){
       mudanca.historico=firebase.firestore.FieldValue.arrayUnion(registro);mudanca.naoLidoCliente=true;
     }
     await atualizarOrcamentoConferido(ref,atual=>{
-      if(!vigente() || orcamentoProtegido(atual) || assinaturaOrc(atual)!==assinatura)
+      if(!vigente()||!ordemVisivel(atual)||!orcamentoPodeEditar(atual)||assinaturaOrc(atual)!==assinatura)
         throw new Error("O orçamento ou situação mudou. Atualize e confira antes de gravar.");
     },mudanca);
     if(!vigente()) return;

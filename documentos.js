@@ -1419,10 +1419,8 @@ function validarAvulso(){
   if(!String(d.nome||"").trim()){toast("Falta o nome de quem recebe.","err");return null;}
   const soma=calcularAvulso(d.itens);
   if(!soma.valido){toast(soma.erros[0],"err");return null;}
-  const dias=(v,vazio)=>String(v??"").trim()===""?vazio:
-    (/^\d+$/.test(String(v).trim()) && Number.isSafeInteger(Number(v))?Number(v):null);
-  const validade=dias(d.validadeDias,null),prazo=dias(d.prazoDias,0);
-  if(validade===null || validade<=0 || prazo===null){
+  const validade=inteiroPrazo(d.validadeDias),prazo=inteiroPrazo(d.prazoDias,0);
+  if(validade===null||validade<=0||prazo===null||!somaDias(hojeISO(),validade)||!somaDias(hojeISO(),prazo)){
     toast("Informe validade positiva e prazo em dias inteiros.","err");return null;
   }
   return {...soma,validadeDias:validade,prazoDias:prazo};
