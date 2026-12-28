@@ -27,25 +27,22 @@ const azul=png('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/
     await pg.reload();await pg.waitForSelector('#nav button');
     await pg.evaluate(()=>{irPara('chopeiras');editarChopeira('h1');window.__bancoFotos=db;});
     await pg.evaluate(({azul})=>{
-      editando.novaFoto=azul;editando.novaThumb=azul;
-      db={collection(n){
-        const col=__bancoFotos.collection(n);
-        if(n!=='chopeiras') return col;
-        return {...col,doc:id=>({...col.doc(id),update:()=>Promise.reject(new Error('falha sintética'))})};
-      }};
+      editando.novaFoto=azul;editando.novaThumb=azul;window.__modoLote="rejeitar";
     },{azul});
     await pg.evaluate(()=>salvarChopeira());
-    const falha=await pg.evaluate(()=>({maquina:__LOJA.chopeiras.h1,ids:Object.keys(__LOJA.fotos),nova:editando.fotoEnviada}));
+    const falha=await pg.evaluate(()=>({maquina:__LOJA.chopeiras.h1,ids:Object.keys(__LOJA.fotos),recibo:lerEnvioFicha()}));
     assert.equal(falha.maquina.fotoId,'fLegado');
     assert.deepEqual(falha.maquina.fotos,['fGaleria']);
-    assert(falha.ids.includes('fLegado') && falha.ids.includes('fGaleria') && falha.ids.includes(falha.nova));
-    assert.equal(falha.ids.length,4,'nova foto sem vínculo preservada para conferência');
-    await pg.evaluate(async()=>{db=__bancoFotos;await salvarChopeira();});
+    assert(falha.ids.includes('fLegado') && falha.ids.includes('fGaleria'));
+    assert.equal(falha.ids.length,3,'transação rejeitada não cria foto órfã');
+    assert.equal(falha.recibo,null);
+    await pg.evaluate(()=>salvarChopeira());
     const ok=await pg.evaluate(()=>({maquina:__LOJA.chopeiras.h1,ids:Object.keys(__LOJA.fotos),lista:fotosDa(__LOJA.chopeiras.h1)}));
     assert.equal(ok.maquina.fotoId,'fLegado');
     assert.equal(ok.maquina.thumb,vermelha);
-    assert.deepEqual(ok.lista,['fLegado','fGaleria',falha.nova]);
-    assert.equal(ok.ids.length,4,'repetição conferida reutiliza nova foto');
+    assert.deepEqual(ok.lista.slice(0,2),['fLegado','fGaleria']);
+    assert.equal(ok.lista.length,3);
+    assert.equal(ok.ids.length,4,'nova tentativa confirmada cria somente uma foto');
     // Leitura de galeria atrasada não injeta imagem da ficha A na B.
     await pg.evaluate(()=>{
       const original=__bancoFotos;

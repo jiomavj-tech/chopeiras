@@ -26,6 +26,7 @@ function telaChopeiras(){
   }
 
   $("tela").innerHTML =
+    (EU.admin?'<div id="reciboFicha">'+avisoEnvioFicha()+'</div>':'') +
     (EU.admin ? '<div class="btns" style="margin:0 0 12px">' +
       '<button class="btn pri" onclick="novaChopeira()">+ Nova chopeira</button>' +
       '<button class="btn" onclick="importarEquipamentos()">Importar lista</button>' +
@@ -440,6 +441,58 @@ function verChopeira(){
     '</div>';
 }
 
+/* Recibo de uma ficha: somente id, campos e hashes, não a foto nem
+   dados técnicos. A resposta incerta não autoriza gravar outra vez. */
+function chaveEnvioFicha(){return "chopeiras.envioFicha."+encodeURIComponent(chaveCarga());}
+function lerEnvioFicha(chave=chaveEnvioFicha()){
+  try{
+    const raw=sessionStorage.getItem(chave);if(!raw)return null;
+    const r=JSON.parse(raw);
+    if(!r || typeof r.id!=="string" || !Array.isArray(r.campos) || typeof r.depois!=="string")throw new Error("recibo inválido");
+    return r;
+  }catch(_){return {inacessivel:true};}
+}
+function guardarEnvioFicha(chave,r){
+  try{sessionStorage.setItem(chave,JSON.stringify(r));return true;}catch(_){return false;}
+}
+function retirarEnvioFicha(chave,id){
+  if(lerEnvioFicha(chave)?.id===id){try{sessionStorage.removeItem(chave);}catch(_){}}
+}
+function avisoEnvioFicha(){
+  const r=lerEnvioFicha();
+  if(!r)return "";
+  if(r.inacessivel)return '<div class="alert red">Recibo de ficha indisponível. Confira o cadastro antes de tentar de novo.</div>';
+  return '<div class="alert yel">Há uma edição de equipamento por confirmar nesta aba. Não repita antes de conferir.</div>'+
+    '<button class="btn" onclick="conferirEnvioFicha()">Conferir edição anterior</button>';
+}
+let conferindoEnvioFicha=false;
+async function conferirEnvioFicha(){
+  const conta=chaveCarga(),tela=editando,chave=chaveEnvioFicha(),r=lerEnvioFicha(chave);
+  if(!EU.admin || !r || r.inacessivel || conferindoEnvioFicha || tela?.gravando)return;
+  conferindoEnvioFicha=true;
+  const vigente=()=>chaveCarga()===conta && editando===tela && VISTA==="chopeiras";
+  const painel=$("reciboFicha");
+  if(painel)painel.textContent="Aguardando fila e conferindo ficha no servidor…";
+  try{
+    if(!navigator.onLine && !window.__demoLoja)throw new Error("Sem internet.");
+    await db.aguardarGravacoes();
+    if(!vigente())return;
+    const s=await db.collection("chopeiras").doc(r.id).get({source:"server"});
+    if(!vigente())return;
+    if(s.metadata && (s.metadata.fromCache || s.metadata.hasPendingWrites))throw new Error("Ficha não confirmada no servidor.");
+    const prova=await provaImportacao(s.exists?s.data():null,r.campos);
+    if(!vigente())return;
+    if(prova===r.depois){
+      retirarEnvioFicha(chave,r.id);await recarregar();
+      if(vigente()){irPara("chopeiras");toast("Edição anterior confirmada. Não precisa repetir.","ok");}
+    }else if(prova===r.antes){
+      if(confirm("A fila foi conferida e não consta a edição esperada. Liberar nova tentativa?")){
+        retirarEnvioFicha(chave,r.id);toast("Nova tentativa liberada. Confira os dados.","ok");
+      }
+    }else throw new Error("A ficha mudou depois da tentativa. Confira manualmente; não será repetida automaticamente.");
+  }catch(err){if(vigente())toast("Não foi possível conferir: "+(err.message||err),"err");}
+  finally{conferindoEnvioFicha=false;if(vigente() && $("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();}
+}
 function novaChopeira(){
   editando = {tipo:"chopeira", id:null, novaFoto:null, dados:{
     codigo:"", clienteId: CLIENTES.length === 1 ? CLIENTES[0].id : "", local:"",
@@ -459,20 +512,22 @@ function editarChopeira(id){
 function formChopeira(){
   const ficha=editando,conta=chaveCarga();
   const d = ficha.dados;
-  const opcoes = (lista, sel) => lista.map(o =>
+  const opcoes = (lista, sel) => (sel && !lista.includes(sel)?[...lista,sel]:lista).map(o =>
     '<option value="'+esc(o)+'"'+(o === sel ? " selected":"")+'>'+esc(o)+'</option>').join("");
   $("tela").innerHTML =
     '<div class="card">' +
       '<h2>'+(editando.id ? "Editar chopeira" : "Nova chopeira")+'</h2>' +
+      '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
       '<div class="muted">O número é a etiqueta do equipamento — é por ele que se busca na hora do chamado.</div>' +
 
       '<h3>Identificação</h3>' +
       '<label>Número / código</label><input id="c_codigo" value="'+esc(d.codigo)+'">' +
       '<label>Empresa dona</label>' +
-      '<select id="c_cliente"><option value="">— escolha —</option>' +
+      '<select id="c_cliente"'+(ficha.id?' disabled':'')+'><option value="">— escolha —</option>' +
         CLIENTES.map(c=>'<option value="'+c.id+'"'+(c.id===d.clienteId?" selected":"")+'>'+
           esc(c.nomeFantasia || c.razaoSocial)+'</option>').join("") +
       '</select>' +
+      (ficha.id?'<div class="esc">Vínculo preservado: transferência de empresa exige conferência separada de fotos e histórico.</div>':'') +
       '<label>Local de instalação</label>' +
       '<input id="c_local" placeholder="salão, depósito, balcão da frente" value="'+esc(d.local)+'">' +
 
@@ -533,11 +588,11 @@ function formChopeira(){
 
 async function pegarFoto(input){
   const f=input.files && input.files[0];
-  if(!f || !editando || editando.tipo!=="chopeira" || editando.gravando) return;
+  if(!f || !editando || editando.tipo!=="chopeira" || editando.gravando || lerEnvioFicha()) return;
   const ficha=editando,conta=chaveCarga();
   const rev=ficha.fotoSelecao=(ficha.fotoSelecao||0)+1;
   const vigente=()=>editando===ficha && ficha.fotoSelecao===rev && chaveCarga()===conta;
-  ficha.fotoProcessando=true;ficha.novaFoto=null;ficha.novaThumb=null;ficha.fotoEnviada=null;
+  ficha.fotoProcessando=true;ficha.novaFoto=null;ficha.novaThumb=null;
   try{
     toast("Preparando a foto…");
     const grande=await reduzirImagem(f,1280,0.72);
@@ -557,91 +612,100 @@ async function pegarFoto(input){
 }
 
 async function salvarChopeira(){
-  if(!EU.admin || !editando || editando.tipo!=="chopeira") return;
-  const ficha=editando,conta=chaveCarga(),banco=db;
+  if(!EU.admin || !editando || editando.tipo!=="chopeira")return;
+  const ficha=editando,conta=chaveCarga(),chave=chaveEnvioFicha(),banco=db;
   const vigente=()=>editando===ficha && chaveCarga()===conta;
-  if(ficha.gravando) return;
-  if(ficha.fotoProcessando) return toast("Espere a foto ficar pronta.", "err");
-  const d = {
-    codigo: $("c_codigo").value.trim(),
-    clienteId: $("c_cliente").value,
-    local: $("c_local").value.trim(),
-    marca: $("c_marca").value.trim(),
-    modelo: $("c_modelo").value.trim(),
-    tipo: $("c_tipo").value,
-    torneiras: $("c_torneiras").value.trim(),
-    compressorMarca: $("c_cmarca").value.trim(),
-    compressorModelo: $("c_cmodelo").value.trim(),
-    compressorHp: $("c_chp").value.trim(),
-    compressorGas: $("c_cgas").value.trim(),
-    compressorAplicacao: $("c_capl").value,
-    observacoes: $("c_obs").value.trim(),
-    provisorio: false,
-    thumb: ficha.dados.thumb || null,
-    fotoId: ficha.dados.fotoId || null
+  if(ficha.gravando || conferindoEnvioFicha)return;
+  if(lerEnvioFicha(chave))return toast("Confira a edição anterior antes de repetir.","err");
+  if(!navigator.onLine && !window.__demoLoja)return toast("Sem internet. Preserve o formulário até a conexão voltar.","err");
+  if(ficha.fotoProcessando)return toast("Espere a foto ficar pronta.","err");
+  const d={
+    codigo:$("c_codigo").value.trim(),clienteId:$("c_cliente").value,local:$("c_local").value.trim(),
+    marca:$("c_marca").value.trim(),modelo:$("c_modelo").value.trim(),tipo:$("c_tipo").value,torneiras:$("c_torneiras").value.trim(),
+    compressorMarca:$("c_cmarca").value.trim(),compressorModelo:$("c_cmodelo").value.trim(),
+    compressorHp:$("c_chp").value.trim(),compressorGas:$("c_cgas").value.trim(),compressorAplicacao:$("c_capl").value,
+    observacoes:$("c_obs").value.trim(),provisorio:false
   };
-  if(!d.codigo)    return toast("Falta o número da chopeira.", "err");
-  if(!d.clienteId) return toast("Escolha de qual empresa é.", "err");
-
-  const repetida = CHOPEIRAS.find(c =>
-    String(c.codigo || "").toLowerCase() === d.codigo.toLowerCase() && c.id !== editando.id);
-  if(repetida) return toast("Já existe uma chopeira com este número.", "err");
-
+  if(!d.codigo)return toast("Falta o número da chopeira.","err");
+  if(!d.clienteId)return toast("Escolha de qual empresa é.","err");
+  if(ficha.id && d.clienteId!==ficha.dados.clienteId)return toast("O vínculo com a empresa deve ser preservado nesta edição.","err");
+  if(ficha.novaFoto && (problemaFotoImportada(ficha.novaFoto,MAX_FOTO_IMPORTACAO) ||
+      problemaFotoImportada(ficha.novaThumb,MAX_THUMB_IMPORTACAO)))
+    return toast("A nova foto não atende ao limite ou formato de cadastro. Selecione outra.","err");
+  const repetida=CHOPEIRAS.find(c=>chaveEtiqueta(c.codigo)===chaveEtiqueta(d.codigo)&&c.id!==ficha.id);
+  if(repetida)return toast("Já existe uma chopeira com este número.","err");
   ficha.gravando=true;
-  $("btSalvarCho").disabled=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")].map(el=>({el,disabled:el.disabled}));
+  controles.forEach(x=>x.el.disabled=true);
+  let recibo=null;
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
   try{
-    const atual=ficha.id ? CHOPEIRAS.find(c=>c.id===ficha.id) : null;
-    const antigas=[...new Set([...fotosDa(atual||{}),...fotosDa(ficha.dados)])];
+    const snap=await banco.collection("chopeiras").get({source:"server"});
+    if(!vigente())return;
+    if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))
+      throw erro("Não foi possível confirmar o cadastro no servidor.");
+    const lista=snap.docs.map(x=>({id:x.id,...x.data()}));
+    if(lista.some(c=>c.id!==ficha.id && chaveEtiqueta(c.codigo)===chaveEtiqueta(d.codigo)))
+      throw erro("Já existe outra chopeira com esta etiqueta no servidor.");
+    if((!ficha.id || chaveEtiqueta(ficha.dados.codigo)!==chaveEtiqueta(d.codigo)) &&
+      lista.some(c=>Array.isArray(c.componentes)&&c.componentes.some(x=>x?.serie && chaveEtiqueta(x.serie)===chaveEtiqueta(d.codigo))))
+      throw erro("O número coincide com série de componente. Confira a etiqueta da máquina.");
+    const atual=ficha.id?lista.find(c=>c.id===ficha.id):null;
+    const camposEditaveis=Object.keys(d).sort();
+    if(ficha.id && (!atual || atual.clienteId!==ficha.dados.clienteId ||
+      await provaImportacao(atual,camposEditaveis)!==await provaImportacao(ficha.dados,camposEditaveis)))
+      throw erro("A ficha mudou desde que foi aberta. Atualize e confira antes de salvar.");
+    if(!vigente())return;
+    const ref=banco.collection("chopeiras").doc(ficha.id||undefined);
+    let fotoRef=null,fotoDados=null;
     if(ficha.novaFoto){
-      let novaId=ficha.fotoEnviada;
-      if(novaId){
-        // Um envio anterior pode ter ficado sem vínculo: só reutiliza após
-        // conferir a mesma foto recém-selecionada e o proprietário.
-        const snap=await banco.collection("fotos").doc(novaId).get();
-        if(!snap.exists || snap.data().clienteId!==d.clienteId || snap.data().dataUrl!==ficha.novaFoto)
-          throw new Error("Foto enviada anteriormente sem confirmação. Confira antes de selecionar outra.");
-      }else{
-        const ref=await banco.collection("fotos").add({
-          dataUrl:ficha.novaFoto,clienteId:d.clienteId,de:"chopeira",
-          criadoEm:firebase.firestore.FieldValue.serverTimestamp()
-        });
-        novaId=ficha.fotoEnviada=ref.id;
-      }
-      if(chaveCarga()!==conta) return; // não prossegue sob outra conta
-      d.fotoId=antigas[0] || novaId;
-      // A capa de uma ficha existente não é substituída automaticamente.
-      d.thumb=(atual && atual.thumb) || ficha.dados.thumb || (antigas.length ? null : ficha.novaThumb) || null;
-      if(ficha.id){
-        // Acrescenta sem sobrescrever fotos incluídas por outro editor.
-        const ja=(atual && Array.isArray(atual.fotos)) ? atual.fotos : [];
-        const acrescentar=[...antigas,novaId].filter(id=>!ja.includes(id));
-        if(acrescentar.length) d.fotos=firebase.firestore.FieldValue.arrayUnion(...acrescentar);
-      }else d.fotos=[novaId];
-    }else if(atual){
-      // Não regrava capa/referência carregada há mais tempo que o cadastro.
-      delete d.fotoId;delete d.thumb;
+      fotoRef=banco.collection("fotos").doc();
+      fotoDados={dataUrl:ficha.novaFoto,clienteId:d.clienteId,de:"chopeira",criadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+      const antigas=fotosDa(atual||{});
+      d.fotos=[...new Set([...antigas,fotoRef.id])];
+      d.fotoId=atual?.fotoId||antigas[0]||fotoRef.id;
+      d.thumb=atual?.thumb||(!antigas.length?ficha.novaThumb:null)||null;
+    }else if(!atual){d.fotoId=null;d.thumb=null;}
+    const campos=Object.keys(d).sort();
+    const antes=await provaImportacao(atual,campos),depois=await provaImportacao({...atual,...d},campos);
+    if(!vigente())return;
+    const paraConferir=[...new Set([...campos,"fotoId","fotos","thumb"])];
+    const provaAtual=await provaImportacao(atual,paraConferir);
+    if(!vigente())return;
+    recibo={id:ref.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar o recibo. Nenhuma gravação iniciada.");}
+    if(atual){
+      await banco.runTransaction(async tx=>{
+        const s=await tx.get(ref);
+        if(!vigente() || !s.exists || await provaImportacao(s.data(),paraConferir)!==provaAtual)
+          throw erro("A ficha ou galeria mudou durante o envio. Confira novamente.");
+        if(!vigente())throw erro("A conta ou ficha mudou durante o envio.");
+        if(fotoRef)tx.set(fotoRef,fotoDados);
+        tx.update(ref,d);
+      },true);
+    }else{
+      const lote=banco.loteConfirmado();
+      if(fotoRef)lote.set(fotoRef,fotoDados);
+      lote.set(ref,{...d,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
+      await lote.commit();
     }
-    if(chaveCarga()!==conta) return;
-    if(ficha.id) await banco.collection("chopeiras").doc(ficha.id).update(d);
-    else {
-      d.criadoEm=firebase.firestore.FieldValue.serverTimestamp();
-      await banco.collection("chopeiras").add(d);
-    }
-    if(chaveCarga()!==conta) return;
-    const resultado=await recarregar();
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
+    await recarregar();
+    if(vigente()){irPara("chopeiras");toast("Chopeira salva e confirmada.","ok");}
+  }catch(err){
+    if(recibo && ["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))
+      retirarEnvioFicha(chave,recibo.id);
     if(vigente()){
-      irPara("chopeiras");
-      if(resultado) toast(SINCRONIA.pendentes ? "Alteração encaminhada; confira a confirmação no topo." : "Chopeira salva.", "ok");
-    }
-  }catch(e){
-    if(vigente()){
-      toast("Não deu para salvar: "+(e.message||e)+(ficha.fotoEnviada ? " As fotos anteriores foram preservadas." : ""), "err");
-      const b=$("btSalvarCho");if(b)b.disabled=false;
+      toast((lerEnvioFicha(chave)?"Edição sem confirmação. Confira o recibo antes de repetir. ":"Não deu para salvar: ")+(err.message||err)+" Fotos anteriores preservadas.","err");
+      controles.forEach(x=>x.el.disabled=x.disabled);
+      if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();
     }
   }finally{ficha.gravando=false;}
 }
 
 async function apagarChopeira(){
+  if(lerEnvioFicha())return toast("Confira a edição anterior antes de qualquer alteração.","err");
   if(!confirm("Apagar esta chopeira? Não dá para desfazer. As fotos não serão apagadas automaticamente.")) return;
   try{
     await db.collection("chopeiras").doc(editando.id).delete();
