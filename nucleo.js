@@ -317,6 +317,52 @@ function paraNumero(v){
   return Number(s) || 0;
 }
 
+/* Entrada financeira explícita: vazio não é zero. */
+function decimalCadastro(v,casas){
+  if(typeof v!=="string" && typeof v!=="number") return null;
+  const txt=String(v).trim();
+  if(!txt) return null;
+  const simples=new RegExp("^\\d+(?:[.,]\\d{1,"+casas+"})?$");
+  const grupo=new RegExp("^\\d{1,3}(?:\\.\\d{3})+,\\d{1,"+casas+"}$");
+  const normal=grupo.test(txt)?txt.replace(/\./g,"").replace(",","."):simples.test(txt)?txt.replace(",","."):null;
+  if(normal===null) return null;
+  const n=Number(normal);
+  return Number.isFinite(n) && Number.isSafeInteger(Math.round(n*10**casas))?n:null;
+}
+function centavosLinha(i){
+  if(!i) return null;
+  const qtd=decimalCadastro(i.qtd,3),valor=decimalCadastro(i.valorUnit,2);
+  if(qtd===null || qtd<=0 || valor===null) return null;
+  const cent=(BigInt(Math.round(qtd*1000))*BigInt(Math.round(valor*100))+500n)/1000n;
+  return cent<=BigInt(Number.MAX_SAFE_INTEGER)?Number(cent):null;
+}
+function calcularOrcamento(itens){
+  const erros=[],limpos=[];let pecas=0,servico=0;
+  for(const [idx,i] of (Array.isArray(itens)?itens:[]).entries()){
+    const desc=i && typeof i.descricao==="string"?i.descricao.trim():"";
+    const cent=centavosLinha(i);
+    if(!desc || !["peca","servico"].includes(i.tipo) || cent===null){
+      erros.push("Linha "+(idx+1)+": informe descrição, quantidade positiva (até 3 decimais) e valor não negativo (até 2 decimais).");continue;
+    }
+    if(i.tipo==="peca") pecas+=cent;else servico+=cent;
+    limpos.push({tipo:i.tipo,pecaId:i.pecaId||null,descricao:desc,qtd:decimalCadastro(i.qtd,3),valorUnit:decimalCadastro(i.valorUnit,2)});
+  }
+  if(!limpos.length && !erros.length) erros.push("O orçamento está vazio.");
+  if(!Number.isSafeInteger(pecas) || !Number.isSafeInteger(servico) || !Number.isSafeInteger(pecas+servico))
+    erros.push("Total fora do limite de precisão.");
+  return {valido:!erros.length,erros,itens:limpos,totalPecas:pecas/100,totalServico:servico/100,total:(pecas+servico)/100};
+}
+function orcamentoProtegido(o){
+  return !!(o && o.orcamento && (o.status==="orcamento_aprovado" ||
+    o.decisaoCliente?.valor==="aprovado" ||
+    (Array.isArray(o.historico) && o.historico.some(x=>x?.status==="orcamento_aprovado"))));
+}
+function orcamentoConferido(orc){
+  if(!orc) return false;
+  const soma=calcularOrcamento(orc.itens);
+  const bate=(a,b)=>typeof a==="number" && Number.isFinite(a) && Math.abs(a-b)<0.0000001;
+  return soma.valido && bate(orc.totalPecas,soma.totalPecas) && bate(orc.totalServico,soma.totalServico) && bate(orc.total,soma.total);
+}
 function somarOrcamento(itens){
   const soma = t => (itens || []).filter(i => i.tipo === t)
     .reduce((n, i) => n + (Number(i.qtd)||0) * (Number(i.valorUnit)||0), 0);
@@ -475,6 +521,7 @@ if(typeof module !== "undefined" && module.exports){
     reais,
     paraNumero,
     somarOrcamento,
+    decimalCadastro,centavosLinha,calcularOrcamento,orcamentoProtegido,orcamentoConferido,
     diaDaOrdem,
     limparNome,
     hojeISO,

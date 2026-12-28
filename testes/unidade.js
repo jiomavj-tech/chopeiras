@@ -471,6 +471,22 @@ certo("preço anterior inválido não vira zero",conferirPecas([{descricao:"Peç
 certo("descrições próximas na mesma lista bloqueiam",conferirPecas([{descricao:"Peça B",precoVenda:2},{descricao:"PECA  B",precoVenda:3}]).erros.length);
 certo("código repetido na lista bloqueia",conferirPecas([{descricao:"Peça B",codigo:"08",precoVenda:2},{descricao:"Peça C",codigo:"08",precoVenda:3}]).erros.length);
 errado("assinatura inclui código e unidade",IMP.assinaturaPrecos([{descricao:"Peça Á"}],catTeste)===IMP.assinaturaPrecos([{descricao:"Peça Á"}],[{...catTeste[0],unidade:"kg"}]));
+eq("preço vazio não é zero",N.decimalCadastro("",2),null);
+eq("zero explícito",N.decimalCadastro("0",2),0);
+eq("preço BRL agrupado",N.decimalCadastro("1.234,56",2),1234.56);
+eq("preço com texto rejeitado",N.decimalCadastro("abc10",2),null);
+eq("negativo rejeitado",N.decimalCadastro("-2",2),null);
+eq("fração centavo rejeitada",N.decimalCadastro("0,001",2),null);
+eq("centavo arredondado por linha",N.centavosLinha({qtd:"0,5",valorUnit:"0,01"}),1);
+eq("quantidade zero rejeitada",N.centavosLinha({qtd:0,valorUnit:3}),null);
+const calculoEstrito=N.calcularOrcamento([{tipo:"peca",descricao:"A",qtd:0.5,valorUnit:0.01},{tipo:"servico",descricao:"B",qtd:0.5,valorUnit:0.01}]);
+eq("duas linhas somam centavos exibidos",calculoEstrito.total,0.02);
+errado("descrição ausente não some",N.calcularOrcamento([{tipo:"peca",descricao:"",qtd:1,valorUnit:5}]).valido);
+errado("preço ausente impede total",N.calcularOrcamento([{tipo:"servico",descricao:"A",qtd:1,valorUnit:""}]).valido);
+certo("zero explícito é válido",N.calcularOrcamento([{tipo:"servico",descricao:"Garantia",qtd:1,valorUnit:0}]).valido);
+certo("histórico de aprovação protege",N.orcamentoProtegido({orcamento:{},historico:[{status:"orcamento_aprovado"}]}));
+errado("total divergente impede aprovação",N.orcamentoConferido({...calculoEstrito,total:0.01}));
+certo("total válido",N.orcamentoConferido(calculoEstrito));
 /* ── resultado ────────────────────────────────────────────── */
 console.log('');
 if(falhas.length){
