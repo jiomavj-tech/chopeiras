@@ -23,13 +23,18 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
       o4:{...base,numero:'OS-INDEFINIDA',status:'legado-desconhecido',servicos:{antigo:'preservar'}},
       outraEmpresa:{...base,clienteId:'c2',numero:'NAO-MOSTRAR-C2',status:'entregue'},
       outraMaquina:{...base,chopeiraId:'h2',numero:'NAO-MOSTRAR-H2',status:'entregue'}
-    };__salvarLoja();
+    };
+    const primeira=__LOJA.ordens.o1,c=__LOJA.clientes.c1,h=__LOJA.chopeiras.h1;
+    primeira.laudo.contexto=contextoLaudo(primeira,c,h);
+    // Uma referência histórica sem contexto permanece registro não verificável.
+    primeira.laudosAnteriores.push({numero:'LAU-DIVERGENTE-OMITIR',contexto:{...primeira.laudo.contexto,numero:'OUTRA-OS'}});
+    __salvarLoja();
   });
   await pg.reload();await pg.waitForSelector('#nav button');
   await pg.evaluate(()=>{irPara('chopeiras');verChopeiraId('h1');});
   const base=await pg.evaluate(()=>JSON.stringify(__LOJA.ordens));
   const dados=await pg.evaluate(()=>dadosRelatorioHistorico(CHOPEIRAS.find(c=>c.id==='h1'),ORDENS,'Empresa fictícia','local'));
-  assert.equal(dados.visitas.length,4);assert.equal(dados.trocasTotal,1);assert.equal(dados.componentesSemConfirmacao,2);
+  assert.equal(dados.visitas.length,4);const l=dados.visitas.find(x=>x.numeroOS==='OS-ENTREGUE');assert.equal(l.numeroLaudo,'LAU-ATUAL');assert.equal(l.laudosLegados,1);assert.equal(l.laudosIndisponiveis,1);assert.deepEqual(l.anteriores,[]);assert.equal(dados.trocasTotal,1);assert.equal(dados.componentesSemConfirmacao,2);
   assert(dados.visitas.every(x=>x.data==='04/12/2026'));
   assert(dados.visitas.find(x=>x.numeroOS==='OS-ENTREGUE').situacao.includes('Entregue'));
   assert(dados.visitas.find(x=>x.numeroOS==='OS-CANCELADO').situacao.includes('Cancelado'));
@@ -46,9 +51,9 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   const bytes=fs.readFileSync(destino),txt=bytes.toString('latin1');
   assert(bytes.slice(0,5).toString()==='%PDF-'&&txt.includes('%%EOF'));
   const texto=Array.from(txt.matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g),m=>m[1].replace(/\\([0-7]{3}|[\\()])/g,(_,x)=>x.length===3?String.fromCharCode(parseInt(x,8)):x)).join(' ');
-  for(const v of ['OS-ENTREGUE','OS-CANCELADO','OS-ABERTO','OS-INDEFINIDA','LAU-ATUAL','LAU-ANTIGO','Entregue','Cancelado','Em manutenção','Motivo explicitado','Observação anterior','Observação da peça','Apenas observado','Histórico sem confirmação'])
+  for(const v of ['OS-ENTREGUE','OS-CANCELADO','OS-ABERTO','OS-INDEFINIDA','LAU-ATUAL','registro(s) legado(s)','vínculo divergente','Entregue','Cancelado','Em manutenção','Motivo explicitado','Observação anterior','Observação da peça','Apenas observado','Histórico sem confirmação'])
     assert(texto.includes(v),'PDF perdeu: '+v);
-  assert(!txt.includes('NAO-MOSTRAR-C2')&&!txt.includes('NAO-MOSTRAR-H2'));
+  assert(!txt.includes('NAO-MOSTRAR-C2')&&!txt.includes('NAO-MOSTRAR-H2')&&!texto.includes('LAU-ANTIGO')&&!texto.includes('LAU-DIVERGENTE-OMITIR'));
   assert(!txt.includes('Em andamento'));
   assert.equal(await pg.evaluate(()=>JSON.stringify(__LOJA.ordens)),base);
   if(process.env.PDF_FIXTURE_DIR)fs.copyFileSync(destino,path.join(process.env.PDF_FIXTURE_DIR,'fixture-relatorio.pdf'));

@@ -1053,15 +1053,23 @@ function folhaPDF(rodapeTexto){
   return f;
 }
 
+/* Nos novos relatórios, identificadores fora de WinAnsi ficam explícitos
+   (não viram "?" indistinguível). O cadastro e as revisões antigas não mudam. */
+function identificadorPDF(v){
+  return Array.from(String(v??"")).map(ch=>{
+    const cod=ch.codePointAt(0);
+    return (cod>=32&&cod<=126&&ch!=="["&&ch!=="]")||cod>=0xA0&&cod<=0xFF?ch:"[U+"+cod.toString(16).toUpperCase().padStart(4,"0")+"]";
+  }).join("");
+}
 function montarRelatorio(dados){
-  const f = folhaPDF("Relatório de manutenção · chopeira " + dados.chopeiraCodigo);
+  const f = folhaPDF("Relatório de manutenção");
   f.novaPagina();
 
   f.escrever(PAG.ml, f.y - 8, "GIBA SOLUÇÕES", 9, true, COR.marca);
   f.y -= 24;
   f.escrever(PAG.ml, f.y - 20, "Relatório de manutenção", 21, true, COR.tinta);
   f.y -= 30;
-  f.paragrafo("Chopeira "+dados.chopeiraCodigo+(dados.equipamento?" · "+dados.equipamento:"")+" · "+dados.cliente,PAG.ml,f.LU,10,false,COR.fraca,14);
+  f.paragrafo("Chopeira "+identificadorPDF(dados.chopeiraCodigo)+(dados.equipamento?" · "+dados.equipamento:"")+" · "+dados.cliente,PAG.ml,f.LU,10,false,COR.fraca,14);
   f.y -= 6;
   f.risco(PAG.ml, f.y, PAG.w - PAG.mr, f.y, COR.linha, 1);
   f.y -= 22;
@@ -1083,8 +1091,10 @@ function montarRelatorio(dados){
     f.y -= 6;
 
     f.paragrafo(v.data,PAG.ml,f.LU,12,true,COR.marca,15);
-    const ref=[v.numeroOS?"OS: "+v.numeroOS:"",v.numeroLaudo?"Laudo atual: "+v.numeroLaudo:"",v.anteriores?.length?"Revisões anteriores: "+v.anteriores.join(", "):""].filter(Boolean).join(" · ");
+    const ref=[v.numeroOS?"OS: "+identificadorPDF(v.numeroOS):"",v.numeroLaudo?"Laudo atual: "+identificadorPDF(v.numeroLaudo):"",v.anteriores?.length?"Revisões anteriores: "+v.anteriores.map(identificadorPDF).join(", "):""].filter(Boolean).join(" · ");
     if(ref)f.paragrafo(ref,PAG.ml,f.LU,8.5,false,COR.fraca,12);
+    if(v.laudosLegados)f.paragrafo(v.laudosLegados+" registro(s) legado(s) de laudo sem contexto original comprovado. Numeração não exibida.",PAG.ml,f.LU,8.5,false,COR.fraca,12);
+    if(v.laudosIndisponiveis)f.paragrafo(v.laudosIndisponiveis+" referência(s) de laudo com vínculo divergente, ambíguo ou incompleto. Numeração não exibida.",PAG.ml,f.LU,8.5,false,COR.fraca,12);
     f.paragrafo(v.situacao,PAG.ml,f.LU,10,true,COR.tinta,14);
     if(v.problema){
       f.paragrafo("Problema relatado: "+v.problema, PAG.ml, f.LU, 9.5, false, COR.fraca, 12.5);
@@ -1156,8 +1166,17 @@ function dadosRelatorioHistorico(cho,ordens,cliente,estadoCarga){
     }
     const st=STATUS.find(x=>x.id===o.status);
     const dia=diaRelatorioOrdem(o);
-    return {dia,data:formatoDataRelatorio(dia),numeroOS:o.numero||"",numeroLaudo:o.laudo?.numero||"",
-      anteriores:historicoLaudos(o).map(x=>x?.numero).filter(Boolean),
+    let laudosLegados=0,laudosIndisponiveis=0;
+    const numeroConfirmado=l=>{
+      if(!l)return "";
+      const estado=estadoVinculoLaudo(l,o);
+      if(estado==="confirmado"&&typeof l.numero==="string"&&l.numero.trim())return l.numero;
+      if(estado==="legado")laudosLegados++;else laudosIndisponiveis++;
+      return "";
+    };
+    const numeroLaudo=numeroConfirmado(o.laudo),anteriores=historicoLaudos(o).map(numeroConfirmado).filter(Boolean);
+    if(o.laudosAnteriores!=null&&!Array.isArray(o.laudosAnteriores))laudosIndisponiveis++;
+    return {dia,data:formatoDataRelatorio(dia),numeroOS:o.numero||"",numeroLaudo,anteriores,laudosLegados,laudosIndisponiveis,
       problema:String(o.problemaRelatado||"").trim(),trocas,outros,
       situacao:st?"Situação registrada: "+st.rot:"Situação registrada não confirmada"+(o.status?" ("+String(o.status)+")":"")};
   }).sort((a,b)=>(a.dia||"9999-99-99").localeCompare(b.dia||"9999-99-99")||String(a.numeroOS).localeCompare(String(b.numeroOS)));
@@ -1610,7 +1629,7 @@ async function baixarPDF(paginas,dados,nome,modo="baixar",vigente=()=>false){
 }
 
 function montarAvulso(d){
-  const f = folhaPDF(d.titulo + " · " + (d.cliente.nome || ""));
+  const f = folhaPDF(d.titulo);
   f.novaPagina();
 
   f.escrever(PAG.ml, f.y - 8, "GIBA SOLUÇÕES", 9, true, COR.marca);
@@ -1673,8 +1692,11 @@ function montarAvulso(d){
     f.titulo("O que foi visto");
     d.visita.forEach(i => {
       f.garantir(30);
-      if(i.equipamento) f.escrever(PAG.ml, f.y - 10, i.equipamento, 11, true, COR.tinta);
-      f.y -= 15;
+      if(i.equipamento){
+        const sufixo=i.equipamentoId?" · cadastro "+i.equipamentoId:"";
+        const rotulo=sufixo&&i.equipamento.endsWith(sufixo)?i.equipamento.slice(0,-sufixo.length)+" · cadastro "+identificadorPDF(i.equipamentoId):i.equipamento;
+        f.paragrafo(rotulo,PAG.ml,f.LU,11,true,COR.tinta,15);
+      }else f.y -= 15;
       if(i.detalhe) f.paragrafo(i.detalhe, PAG.ml, f.LU, 10, false, COR.tinta, 13.5);
       f.y -= 8;
     });
@@ -1686,15 +1708,20 @@ function montarAvulso(d){
   }
 
   if(d.assinaturas){
-    f.garantir(90);
+    f.garantir(115);
     f.y -= 30;
     const meia = (f.LU - 30) / 2;
     f.risco(PAG.ml, f.y, PAG.ml + meia, f.y, COR.tinta, 0.7);
     f.risco(PAG.ml + meia + 30, f.y, PAG.w - PAG.mr, f.y, COR.tinta, 0.7);
     f.y -= 12;
-    f.escrever(PAG.ml, f.y, d.tecnico, 9, false, COR.tinta);
-    f.escrever(PAG.ml + meia + 30, f.y, d.cliente.nome || "Cliente", 9, false, COR.tinta);
-    f.y -= 11;
+    const linhasAssinatura=txt=>{
+      const linhas=quebrar(txt,meia,9,false);
+      return linhas.length<=3?linhas:[...linhas.slice(0,2),"(nome completo no documento)"];
+    };
+    const tec=linhasAssinatura(d.tecnico),cli=linhasAssinatura(d.cliente.nome||"Cliente");
+    tec.forEach((l,i)=>f.escrever(PAG.ml,f.y-i*11,l,9,false,COR.tinta));
+    cli.forEach((l,i)=>f.escrever(PAG.ml+meia+30,f.y-i*11,l,9,false,COR.tinta));
+    f.y-=Math.max(tec.length,cli.length,1)*11;
     f.escrever(PAG.ml, f.y, "Técnico responsável", 8, false, COR.fraca);
     f.escrever(PAG.ml + meia + 30, f.y, "Recebido por", 8, false, COR.fraca);
   }
