@@ -19,6 +19,8 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
     await pg.setViewportSize({width:w,height:800});
     for(const [v,k,n] of [['semana','Semana',800],['chamados','Chamados',1000],['chopeiras','Chopeiras',800]]){
       const m=await pg.evaluate(([v,k])=>{
+        if(v==="semana")limparFiltrosSemana();else if(v==="chamados")window.__buscaChamados="";else if(v==="chopeiras")window.__buscaCho="";
+        PAGINAS_LISTAS.delete(v);
         let t=performance.now();irPara(v);
         let nodes=document.querySelectorAll('#tela *').length,cards=document.querySelectorAll('#tela .reg').length,scroll=document.documentElement.scrollWidth,elapsed=performance.now()-t;
         let input=document.getElementById('busca'+k);t=performance.now();input.value='SERIE-799';input.dispatchEvent(new Event('input',{bubbles:true}));let filtered=document.querySelectorAll('#tela .reg').length;let width=document.documentElement.scrollWidth,search=performance.now()-t;
@@ -57,7 +59,9 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   await pg.evaluate(()=>{EU={...EU,admin:false,clienteId:'c19',uid:'cliente-ficticio'};editando=null;window.__filtroChamados='todos';window.__buscaChamados='';irPara('chamados');});
   assert((await pg.locator('#resumoPaginaLista').innerText()).includes('de 50'));
   assert(await pg.locator('#tela .reg button[data-id]').evaluateAll(els=>els.every(x=>Number(x.dataset.id.slice(1))%20===19)));
+  await pg.evaluate(()=>{irPara('semana');limparSemana();});
   assert.equal(await pg.getByRole('button',{name:'Baixar lista CSV'}).count(),0);
+  assert(await pg.locator('#tela .reg button[data-id]').evaluateAll(els=>els.every(x=>Number(x.dataset.id.slice(1))%20===19)));
   console.log('Paginação: todos os IDs preservados, busca integral, CSV completo, teclado e escopo de conta.');
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
