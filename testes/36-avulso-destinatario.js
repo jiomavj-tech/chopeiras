@@ -1,0 +1,71 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
+ try{
+  const pg=await b.newPage({viewport:{width:390,height:844},timezoneId:'America/Sao_Paulo'});
+  let aceitar=false;pg.on('dialog',d=>aceitar?d.accept():d.dismiss());
+  await pg.addInitScript(fs.readFileSync(__dirname+'/firestore-de-mentira.js','utf8'));
+  await pg.route(/gstatic\.com|googleapis\.com|accounts\.google\.com|\/sw\.js(\?|$)|wa\.me/,r=>r.abort());
+  await pg.goto(process.env.URL_TESTE);await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{
+    __LOJA.clientes={c1:{nomeFantasia:'CLIENTE-ALFA',whatsapp:'48999999999',endereco:'ENDERECO-ALFA'},c2:{nomeFantasia:'CLIENTE-BETA'}};
+    __LOJA.chopeiras={h1:{codigo:'ETIQUETA-IGUAL',marca:'FICTICIA',clienteId:'c1'},h2:{codigo:'ETIQUETA-IGUAL',marca:'FICTICIA',clienteId:'c1'},
+      h3:{codigo:'DESATIVADA',clienteId:'c1',desativada:true},h4:{codigo:'OUTRA-EMPRESA',clienteId:'c2'}};
+    __salvarLoja();
+  });
+  await pg.reload();await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{
+    irPara('avulsos');novoOrcAvulso();
+    window.__pdfs=[];window.__links=[];
+    baixarPDF=async(p,d,n)=>{const blob=escreverPDF(p,[],d);__pdfs.push({n,b:Array.from(new Uint8Array(await blob.arrayBuffer()))});};
+    window.open=url=>__links.push(url);
+  });
+  await pg.selectOption('#av_cliente','c1');
+  assert(await pg.locator('#av_nome').getAttribute('readonly')!==null);
+  await pg.fill('#av_titulo','TITULO-ALFA');
+  await pg.locator('.itemOrc input').nth(0).fill('ITEM-ALFA');
+  await pg.locator('.itemOrc input').nth(2).fill('12,34');
+  await pg.locator('textarea[oninput="editando.dados.observacoes=this.value"]').fill('OBS-ALFA');
+  const antes=await pg.evaluate(()=>JSON.stringify(editando.dados));
+  await pg.selectOption('#av_cliente','c2');
+  assert.equal(await pg.locator('#av_cliente').inputValue(),'c1');
+  assert.equal(await pg.evaluate(()=>JSON.stringify(editando.dados)),antes);
+  aceitar=true;await pg.selectOption('#av_cliente','c2');
+  assert.equal(await pg.locator('#av_nome').inputValue(),'CLIENTE-BETA');
+  assert.equal(await pg.locator('#av_tel').inputValue(),'');assert.equal(await pg.locator('#av_local').inputValue(),'');
+  assert(!(await pg.evaluate(()=>JSON.stringify(editando.dados))).includes('ALFA'));
+  await pg.click('button:has-text("Gerar PDF")');assert.equal(await pg.evaluate(()=>__pdfs.length),0);
+  await pg.locator('.itemOrc input').nth(0).fill('ITEM-BETA');await pg.locator('.itemOrc input').nth(2).fill('0');
+  await pg.click('button:has-text("Gerar PDF")');await pg.waitForFunction(()=>__pdfs.length===1);
+  const pdf=Buffer.from(await pg.evaluate(()=>__pdfs[0].b)).toString('latin1');
+  assert(pdf.includes('CLIENTE-BETA')&&pdf.includes('ITEM-BETA')&&!pdf.includes('ALFA'));
+  await pg.evaluate(()=>{CLIENTES.find(x=>x.id==='c2').nomeFantasia='ALTERADO';});
+  await pg.click('button:has-text("Gerar PDF")');assert.equal(await pg.evaluate(()=>__pdfs.length),1);
+  await pg.evaluate(()=>novaVisita());await pg.selectOption('#av_cliente','c1');
+  await pg.click('button:has-text("Trazer as chopeiras ativas")');await pg.click('button:has-text("Trazer as chopeiras ativas")');
+  assert.deepEqual(await pg.evaluate(()=>editando.dados.itens.map(i=>i.equipamentoId)),['h1','h2']);
+  assert.notEqual(await pg.locator('.itemOrc input').nth(0).inputValue(),await pg.locator('.itemOrc input').nth(1).inputValue());
+  await pg.locator('.itemOrc textarea').nth(0).fill('DEFEITO-ALFA');
+  await pg.locator('input[type=date]').fill('2026-01-03');
+  const antesVisita=await pg.evaluate(()=>JSON.stringify(editando.dados));
+  aceitar=false;await pg.selectOption('#av_cliente','c2');assert.equal(await pg.evaluate(()=>JSON.stringify(editando.dados)),antesVisita);
+  await pg.click('button:has-text("Gerar PDF")');await pg.waitForFunction(()=>__pdfs.length===2);
+  const visita=Buffer.from(await pg.evaluate(()=>__pdfs[1].b)).toString('latin1');
+  assert(visita.includes('03/01/2026')&&visita.includes('cadastro h1')&&visita.includes('cadastro h2')&&!visita.includes('DESATIVADA')&&!visita.includes('OUTRA-EMPRESA'));
+  await pg.evaluate(()=>{CHOPEIRAS.find(x=>x.id==='h1').clienteId='c2';});
+  await pg.click('button:has-text("Gerar PDF")');assert.equal(await pg.evaluate(()=>__pdfs.length),2);
+  await pg.evaluate(()=>{CHOPEIRAS.find(x=>x.id==='h1').clienteId='c1';editando.dados.data='2026-02-30';});
+  await pg.click('button:has-text("Gerar PDF")');assert.equal(await pg.evaluate(()=>__pdfs.length),2);
+  aceitar=true;await pg.selectOption('#av_cliente','');
+  assert(!(await pg.evaluate(()=>JSON.stringify(editando.dados))).includes('ALFA'));
+  await pg.fill('#av_nome','MANUAL-A');await pg.fill('#av_tel','48999999999');await pg.locator('.itemOrc input').fill('MANUAL-EQUIP-A');
+  aceitar=false;await pg.fill('#av_nome','MANUAL-B');await pg.locator('#av_tel').focus();
+  assert.equal(await pg.locator('#av_nome').inputValue(),'MANUAL-A');
+  aceitar=true;await pg.fill('#av_nome','MANUAL-B');await pg.locator('#av_tel').focus();
+  assert.equal(await pg.locator('#av_nome').inputValue(),'MANUAL-B');
+  assert.equal(await pg.locator('#av_tel').inputValue(),'');assert.equal(await pg.locator('.itemOrc input').inputValue(),'');
+  assert.equal(await pg.evaluate(()=>__links.length),0);
+  console.log('Avulsos: destinatário confirmado, cancelar preserva, trocar limpa, IDs homônimos, inativas, data civil e PDF sintético isolado.');
+ }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exit(1);});
