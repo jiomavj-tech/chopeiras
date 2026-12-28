@@ -1519,7 +1519,8 @@ function telaSemana(){
   }).length;
 
   $("tela").innerHTML =
-    '<div class="btns" style="margin:0 0 12px"><button class="btn" onclick="atualizar()">Atualizar</button></div>' +
+    '<div class="btns" style="margin:0 0 12px"><button class="btn" onclick="atualizar()">Atualizar</button>' +
+      (EU.admin ? '<button class="btn" onclick="baixarSemanaCsv()">Baixar lista CSV</button>' : '') + '</div>' +
     '<div class="card" style="padding:13px">' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<span class="pill cold">' + abertas.length + ' em aberto</span>' +
@@ -1539,6 +1540,7 @@ function telaSemana(){
         ...STATUS.filter(st => ABERTOS.includes(st.id)).map(st=>[st.id,st.rot])]
         .map(([id,rot])=>'<option value="'+esc(id)+'"'+(filtroSemana===id?' selected':'')+'>'+esc(rot)+'</option>').join("") +
       '</select></div><button class="btn" onclick="limparSemana()">Limpar</button></div>' +
+    (EU.admin ? '<div class="esc">CSV baixa somente os chamados abertos que os filtros mostram. Arquivo local com nomes de clientes; guarde em segurança.</div>' : '') +
     '</div><div id="listaSemana">' + corpoSemana() + '</div>';
 }
 
@@ -1564,6 +1566,23 @@ function corpoSemana(){
   return (filtrando ? '<div class="esc" role="status">'+itensVisiveis.length+' de '+abertas.length+' chamados abertos</div>' : '') +
     GRUPOS.map(grupo).join("");
 
+}
+
+function baixarSemanaCsv(){
+  if(!EU.admin) return;
+  const linhas=ORDENS.filter(ehAberto).filter(combinaSemana).map(o=>{
+    const grupo=GRUPOS.find(g=>g.status.includes(o.status));
+    return {numero:o.numero,etiqueta:o.chopeiraCodigo,cliente:nomeCliente(o.clienteId),
+      situacao:status(o.status).rot,etapa:grupo ? grupo.rot : "",data:dataAgendaPendente(o)};
+  });
+  if(!linhas.length) return toast("Nenhum chamado com estes filtros.", "err");
+  const blob=new Blob([csvSemana(linhas)],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;a.download="GIBA_Semana_"+hojeISO()+".csv";
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+  toast("Lista CSV preparada no aparelho.", "ok");
 }
 
 function cartaoSemana(o, g){
