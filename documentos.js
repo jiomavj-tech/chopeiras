@@ -895,7 +895,7 @@ function ordensDaChopeira(id){
   if(!c || !c.clienteId)return [];
   return ordensDaConta().filter(o=>o.chopeiraId===id && o.clienteId===c.clienteId)
     .slice()
-    .sort((a,b) => String(diaDaOrdem(a)).localeCompare(String(diaDaOrdem(b))));
+    .sort((a,b)=>(diaRelatorioOrdem(a)||"9999-99-99").localeCompare(diaRelatorioOrdem(b)||"9999-99-99")||String(a.numero||"").localeCompare(String(b.numero||"")));
 }
 
 /* As folhas do relatório usam os mesmos primitivos do laudo, mas em
@@ -992,19 +992,18 @@ function montarRelatorio(dados){
   f.y -= 24;
   f.escrever(PAG.ml, f.y - 20, "Relatório de manutenção", 21, true, COR.tinta);
   f.y -= 30;
-  f.escrever(PAG.ml, f.y - 10, "Chopeira " + dados.chopeiraCodigo +
-    (dados.equipamento ? "  ·  " + dados.equipamento : "") +
-    "  ·  " + dados.cliente, 10, false, COR.fraca);
-  f.y -= 20;
+  f.paragrafo("Chopeira "+dados.chopeiraCodigo+(dados.equipamento?" · "+dados.equipamento:"")+" · "+dados.cliente,PAG.ml,f.LU,10,false,COR.fraca,14);
+  f.y -= 6;
   f.risco(PAG.ml, f.y, PAG.w - PAG.mr, f.y, COR.linha, 1);
   f.y -= 22;
 
   /* o cabeçalho que responde à pergunta de uma olhada */
-  f.escrever(PAG.ml, f.y - 10, dados.resumo, 11, true, COR.tinta);
-  f.y -= 26;
+  f.paragrafo(dados.resumo,PAG.ml,f.LU,11,true,COR.tinta,15);
+  if(dados.origemDados)f.paragrafo(dados.origemDados,PAG.ml,f.LU,9,false,COR.fraca,12);
+  f.y -= 10;
 
   if(!dados.visitas.length){
-    f.paragrafo("Esta chopeira ainda não tem manutenção registada.",
+    f.paragrafo("Não há chamados disponíveis para este equipamento nesta consulta.",
       PAG.ml, f.LU, 10.5, false, COR.fraca, 14);
   }
 
@@ -1014,15 +1013,12 @@ function montarRelatorio(dados){
     f.risco(PAG.ml, f.y + 6, PAG.w - PAG.mr, f.y + 6, COR.linha, 0.7);
     f.y -= 6;
 
-    /* data à esquerda, números à direita */
-    f.escrever(PAG.ml, f.y - 10, v.data, 12, true, COR.marca);
-    const ref = [v.numeroLaudo, v.numeroOS].filter(Boolean).join("  ·  ");
-    if(ref) f.escrever(PAG.w - PAG.mr - largura(paraWinAnsi(ref), 8.5, false),
-                       f.y - 10, ref, 8.5, false, COR.fraca);
-    f.y -= 20;
-
+    f.paragrafo(v.data,PAG.ml,f.LU,12,true,COR.marca,15);
+    const ref=[v.numeroOS?"OS: "+v.numeroOS:"",v.numeroLaudo?"Laudo atual: "+v.numeroLaudo:"",v.anteriores?.length?"Revisões anteriores: "+v.anteriores.join(", "):""].filter(Boolean).join(" · ");
+    if(ref)f.paragrafo(ref,PAG.ml,f.LU,8.5,false,COR.fraca,12);
+    f.paragrafo(v.situacao,PAG.ml,f.LU,10,true,COR.tinta,14);
     if(v.problema){
-      f.paragrafo(v.problema, PAG.ml, f.LU, 9.5, false, COR.fraca, 12.5);
+      f.paragrafo("Problema relatado: "+v.problema, PAG.ml, f.LU, 9.5, false, COR.fraca, 12.5);
       f.y -= 3;
     }
 
@@ -1038,7 +1034,7 @@ function montarRelatorio(dados){
       f.paragrafo(t, PAG.ml + 12, f.LU - 12, 9.5, false, COR.tinta, 12.5);
     });
     if(!v.trocas.length && !v.outros.length){
-      f.paragrafo(v.situacao || "Sem serviço registado.",
+      f.paragrafo("Sem serviço registrado nesta OS.",
         PAG.ml + 12, f.LU - 12, 9.5, false, COR.fraca, 12.5);
     }
     f.y -= 8;
@@ -1048,58 +1044,73 @@ function montarRelatorio(dados){
   return f.paginas;
 }
 
+function diaRelatorioOrdem(o){
+  const v=o?.abertoEm;
+  try{return dataCivil(v&&typeof v.toDate==="function"?v.toDate():v);}catch(_){return "";}
+}
+function formatoDataRelatorio(dia){return dia?dia.slice(8,10)+"/"+dia.slice(5,7)+"/"+dia.slice(0,4):"Data não informada";}
+function trocaDeclaradaRelatorio(s){
+  const x=s?.substituicao,c=s?.componente;
+  if(s?.tipo!=="Troca de peça"||!c||!String(c.tipo||"").trim()||!x)return false;
+  if(x.modo==="substituir")return Number.isInteger(x.linha)&&x.linha>=0&&x.anterior&&x.anterior.tipo===c.tipo;
+  return x.modo==="acrescentar"&&x.linha===null&&x.anterior===null;
+}
+function textoServicoRelatorio(s,confirmada){
+  if(!s||typeof s!=="object")return "Registro de serviço incompleto. Confira a OS original.";
+  const c=s.componente&&typeof s.componente==="object"?s.componente:null;
+  const comp=x=>[x?.tipo,resumoRegistroComponente(x)].filter(Boolean).join(" — ");
+  const dia=dataCivil(s.quando),texto=[];
+  if(dia)texto.push(formatoDataRelatorio(dia));
+  if(confirmada){
+    texto.push(s.substituicao.modo==="substituir"?"Troca declarada, registro anterior selecionado":"Troca declarada, registro anterior não identificado");
+    if(s.substituicao.anterior)texto.push("Anterior: "+comp(s.substituicao.anterior));
+    texto.push("Componente registrado: "+comp(c));
+    if(s.substituicao.mesmosDados===true)texto.push("Dados do registro anterior e posterior iguais.");
+  }else{
+    texto.push(String(s.tipo||"Serviço sem tipo informado"));
+    if(c)texto.push("Componente documentado, sem confirmação estruturada de troca: "+comp(c));
+  }
+  if(s.detalhe)texto.push("Detalhe: "+String(s.detalhe));
+  return texto.join(" · ");
+}
+function dadosRelatorioHistorico(cho,ordens,cliente,estadoCarga){
+  // Defesa adicional: relatório não usa etiqueta solta nem mistura empresas.
+  const validas=ordens.filter(o=>o.chopeiraId===cho.id&&o.clienteId===cho.clienteId);
+  let trocasTotal=0,componentesSemConfirmacao=0;
+  const visitas=validas.map(o=>{
+    const trocas=[],outros=[];
+    if(o.servicos!=null&&!Array.isArray(o.servicos))outros.push("Histórico de serviços não estruturado. Confira a OS original.");
+    for(const s of Array.isArray(o.servicos)?o.servicos:[]){
+      const confirmada=trocaDeclaradaRelatorio(s);
+      if(confirmada){trocasTotal++;trocas.push(textoServicoRelatorio(s,true));}
+      else{if(s?.componente)componentesSemConfirmacao++;outros.push(textoServicoRelatorio(s,false));}
+    }
+    const st=STATUS.find(x=>x.id===o.status);
+    const dia=diaRelatorioOrdem(o);
+    return {dia,data:formatoDataRelatorio(dia),numeroOS:o.numero||"",numeroLaudo:o.laudo?.numero||"",
+      anteriores:historicoLaudos(o).map(x=>x?.numero).filter(Boolean),
+      problema:String(o.problemaRelatado||"").trim(),trocas,outros,
+      situacao:st?"Situação registrada: "+st.rot:"Situação registrada não confirmada"+(o.status?" ("+String(o.status)+")":"")};
+  }).sort((a,b)=>(a.dia||"9999-99-99").localeCompare(b.dia||"9999-99-99")||String(a.numeroOS).localeCompare(String(b.numeroOS)));
+  const datas=visitas.map(x=>x.data).filter((_,i)=>!!visitas[i].dia);
+  const periodo=datas.length?(datas[0]===datas[datas.length-1]?datas[0]:datas[0]+" a "+datas[datas.length-1]):"";
+  const resumo=visitas.length?[
+    visitas.length+(visitas.length===1?" chamado registrado":" chamados registrados"),
+    periodo?"Datas registradas: "+periodo:"",
+    trocasTotal?trocasTotal+(trocasTotal===1?" troca declarada com confirmação registrada":" trocas declaradas com confirmação registrada"):"Nenhuma troca com confirmação registrada",
+    componentesSemConfirmacao?componentesSemConfirmacao+" registro(s) de componente sem confirmação estruturada":""
+  ].filter(Boolean).join(" · "):"Sem chamados disponíveis";
+  return {chopeiraCodigo:cho.codigo||"sem número",equipamento:[cho.marca,cho.modelo].filter(Boolean).join(" "),cliente,
+    dataEmissao:new Date().toLocaleDateString("pt-BR"),tecnico:EU.nome||"Giba Soluções",numero:"REL-"+(cho.codigo||""),
+    tituloPDF:"Relatório de manutenção · chopeira "+(cho.codigo||""),resumo,visitas,trocasTotal,componentesSemConfirmacao,
+    origemDados:estadoCarga==="servidor"?"Consulta aos dados do servidor.":estadoCarga==="carregado"?"Consulta aos dados disponíveis.":"Consulta aos dados disponíveis no aparelho; atualização do servidor não confirmada."};
+}
 async function baixarRelatorio(chopeiraId){
   const conta=chaveCarga(),ficha=editando;
   const vigente=()=>chaveCarga()===conta && editando===ficha;
   const cho=CHOPEIRAS.find(x=>x.id===chopeiraId && (EU.admin || (!!EU.clienteId && x.clienteId===EU.clienteId)));
-  if(!cho) return toast("Chopeira não encontrada.", "err");
-
-  const ordens = ordensDaChopeira(chopeiraId);
-  let trocasTotal = 0;
-
-  const visitas = ordens.map(o => {
-    const servicos = o.servicos || [];
-    const trocas = servicos.filter(s => s.componente).map(s => {
-      trocasTotal++;
-      return s.componente.tipo + " — " + resumoComponente(s.componente);
-    });
-    const outros = servicos.filter(s => !s.componente)
-      .map(s => s.tipo + (s.detalhe ? ": " + s.detalhe : ""));
-    return {
-      data: dataCurta(diaDaOrdem(o)) || "—",
-      numeroOS: o.numero || "",
-      numeroLaudo: (o.laudo && o.laudo.numero) || "",
-      problema: (o.problemaRelatado || "").trim(),
-      trocas: trocas,
-      outros: outros,
-      situacao: "Em andamento — " + ((status(o.status) || {}).rot || o.status)
-    };
-  });
-
-  const periodo = visitas.length
-    ? (visitas[0].data === visitas[visitas.length-1].data
-        ? visitas[0].data
-        : visitas[0].data + " a " + visitas[visitas.length-1].data)
-    : "";
-  const resumo = visitas.length
-    ? visitas.length + (visitas.length === 1 ? " manutenção" : " manutenções") +
-      (periodo ? " · " + periodo : "") +
-      (trocasTotal ? " · " + trocasTotal + (trocasTotal === 1 ? " peça trocada" : " peças trocadas")
-                   : " · nenhuma peça trocada")
-    : "Sem manutenção registada";
-
-  const dados = {
-    chopeiraCodigo: cho.codigo || "sem número",
-    equipamento: [cho.marca, cho.modelo].filter(Boolean).join(" "),
-    cliente: nomeCliente(cho.clienteId),
-    dataEmissao: new Date().toLocaleDateString("pt-BR"),
-    tecnico: EU.nome || "Giba Soluções",
-    numero: "REL-" + (cho.codigo || ""),
-    tituloPDF: "Relatório de manutenção · chopeira " + (cho.codigo || ""),
-    resumo: resumo,
-    visitas: visitas
-  };
-
+  if(!cho||!cho.clienteId)return toast("Chopeira não encontrada neste vínculo.", "err");
+  const dados=dadosRelatorioHistorico(cho,ordensDaChopeira(chopeiraId),nomeCliente(cho.clienteId),CARGA.estado);
   try{
     const blob = escreverPDF(montarRelatorio(dados), [], dados);
     const nome = "relatorio-" +
@@ -1108,7 +1119,7 @@ async function baixarRelatorio(chopeiraId){
     const arquivo = new File([blob], nome, {type:"application/pdf"});
     if(navigator.canShare && navigator.canShare({files:[arquivo]})){
       try{ await navigator.share({files:[arquivo], title:"Relatório " + dados.chopeiraCodigo}); return; }
-      catch(e){ /* cancelou: cai no download */ }
+      catch(e){if(e?.name==="AbortError")return;}
     }
     if(!vigente())return;
     const url = URL.createObjectURL(blob);
