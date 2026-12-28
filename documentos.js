@@ -542,7 +542,8 @@ function blocoHistoricoLaudo(o){
       (l.servicoExecutado?'<div><b>Serviço executado</b><div style="white-space:pre-wrap">'+esc(l.servicoExecutado)+'</div></div>':'')+
       (l.recomendacoes?'<div><b>Recomendações</b><div style="white-space:pre-wrap">'+esc(l.recomendacoes)+'</div></div>':'')+
       (Array.isArray(l.pecas)&&l.pecas.length?'<div><b>'+(l.criterioPecas===2?'Peças declaradas substituídas nesta revisão':'Peças registradas')+'</b><div>'+l.pecas.filter(Boolean).map(p=>esc(p.qtd)+' × '+esc(p.descricao)+(l.criterioPecas!==2&&l.contexto?.aprovado?' · '+esc(valorOrcTexto(p.valorUnit)):'')).join("<br>")+'</div></div>':'')+
-      (l.contexto?'<button class="btn sm" id="btPdfRev'+i+'" onclick="baixarLaudo('+i+')">Baixar PDF da revisão</button>':
+      (l.contexto?'<div class="btns"><button class="btn sm" id="btPdfRev'+i+'" onclick="baixarLaudo('+i+')">Baixar PDF da revisão</button>'+
+        '<button class="btn sm" id="btShareRev'+i+'" onclick="baixarLaudo('+i+',\'compartilhar\')">Compartilhar PDF da revisão</button></div>':
         '<div class="esc">Registro legado preservado. O contexto documental original não foi armazenado; não será reconstruído como PDF antigo.</div>')+'</details>';
   }).join("");
 }
@@ -579,6 +580,7 @@ function blocoLaudo(o){
       '<div class="muted" style="white-space:pre-wrap">' + esc(l.recomendacoes) + '</div></div>' : '') +
     '<div class="btns">' +
       '<button class="btn pri" id="btPdf" onclick="baixarLaudo()">Baixar o PDF</button>' +
+      '<button class="btn" id="btShare" onclick="baixarLaudo(null,\'compartilhar\')">Compartilhar PDF</button>' +
       (EU.admin ? '<button class="btn" onclick="montarLaudoForm()">Refazer como revisão</button>' : '') +
     '</div>'+blocoHistoricoLaudo(o);
 }
@@ -868,7 +870,7 @@ async function salvarLaudo(){
 }
 
 /* ── o PDF ── */
-async function baixarLaudo(indice=null){
+async function baixarLaudo(indice=null,modo="baixar"){
   const ficha=editando,o=ficha?.dados,conta=chaveCarga(),empresa=o?.clienteId;
   const escolher=()=>indice===null?o?.laudo:historicoLaudos(o)[indice];
   const l=escolher();
@@ -880,8 +882,12 @@ async function baixarLaudo(indice=null){
     ordemVisivel(o) && o.clienteId===empresa && escolher()===l && laudoVinculado(l,o) &&
     (!legado||JSON.stringify(Array.isArray(o.fotos)?o.fotos:[])===JSON.stringify(refsFoto));
   if(!vigente())return;
-  const botaoId=indice===null?"btPdf":"btPdfRev"+indice,b=$(botaoId);
-  if(b){b.disabled=true;b.textContent="Montando…";}
+  const ids=indice===null?["btPdf","btShare"]:["btPdfRev"+indice,"btShareRev"+indice];
+  const botaoId=modo==="compartilhar"?ids[1]:ids[0],b=$(botaoId);
+  if(ids.some(id=>$(id)?.disabled))return;
+  const controles=ids.map(id=>({id,el:$(id),texto:$(id)?.textContent})).filter(x=>x.el);
+  controles.forEach(x=>x.el.disabled=true);
+  if(b)b.textContent="Montando…";
   try{
     const imagens={};let n=0,indisponiveis=0;
     for(const fid of refsFoto){
@@ -917,18 +923,9 @@ async function baixarLaudo(indice=null){
     const nome="laudo-"+String(ctx.numero||o.numero).toLowerCase().replace(/[^a-z0-9]+/g,"-")+
       (legado?"-legado-reemitido":"-r"+revisaoLaudo(l))+".pdf";
     if(!vigente())return;
-    const arquivo=new File([blob],nome,{type:"application/pdf"});
-    if(navigator.canShare&&navigator.canShare({files:[arquivo]})){
-      try{await navigator.share({files:[arquivo],title:"Laudo "+ctx.numero});return;}
-      catch(err){if(err?.name==="AbortError")return;}
-    }
-    if(!vigente())return;
-    const url=URL.createObjectURL(blob),a=document.createElement("a");
-    a.href=url;a.download=nome;document.body.appendChild(a);a.click();a.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),4000);
-    toast("PDF gerado.","ok");
+    await entregarPDF(blob,nome,"Laudo "+ctx.numero,modo,vigente);
   }catch(err){if(vigente())toast("Não deu para gerar o PDF: "+(err.message||err),"err");}
-  finally{if(vigente()&&b&&$(botaoId)===b){b.disabled=false;b.textContent=indice===null?"Baixar o PDF":"Baixar PDF da revisão";}}
+  finally{for(const x of controles)if(vigente()&&$(x.id)===x.el){x.el.disabled=false;x.el.textContent=x.texto;}}
 }
 
 
@@ -1177,7 +1174,7 @@ function dadosRelatorioHistorico(cho,ordens,cliente,estadoCarga){
     tituloPDF:"Relatório de manutenção · chopeira "+(cho.codigo||""),resumo,visitas,trocasTotal,componentesSemConfirmacao,
     origemDados:estadoCarga==="servidor"?"Consulta aos dados do servidor.":estadoCarga==="carregado"?"Consulta aos dados disponíveis.":"Consulta aos dados disponíveis no aparelho; atualização do servidor não confirmada."};
 }
-async function baixarRelatorio(chopeiraId){
+async function baixarRelatorio(chopeiraId,modo="baixar"){
   const conta=chaveCarga(),ficha=editando;
   const vigente=()=>chaveCarga()===conta && editando===ficha;
   const cho=CHOPEIRAS.find(x=>x.id===chopeiraId && (EU.admin || (!!EU.clienteId && x.clienteId===EU.clienteId)));
@@ -1188,16 +1185,7 @@ async function baixarRelatorio(chopeiraId){
     const nome = "relatorio-" +
       String(cho.codigo || "chopeira").toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".pdf";
     if(!vigente())return;
-    const arquivo = new File([blob], nome, {type:"application/pdf"});
-    if(navigator.canShare && navigator.canShare({files:[arquivo]})){
-      try{ await navigator.share({files:[arquivo], title:"Relatório " + dados.chopeiraCodigo}); return; }
-      catch(e){if(e?.name==="AbortError")return;}
-    }
-    if(!vigente())return;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = nome; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    await entregarPDF(blob,nome,"Relatório "+dados.chopeiraCodigo,modo,vigente);
   }catch(e){
     if(vigente())toast("Não deu para gerar: " + (e.message || e), "err");
   }
@@ -1396,7 +1384,8 @@ function formOrcAvulso(){
       '<textarea oninput="editando.dados.observacoes=this.value">' + esc(d.observacoes) + '</textarea>' +
 
       '<div class="btns">' +
-        '<button class="btn pri" onclick="baixarOrcAvulso()">Gerar PDF</button>' +
+        '<button class="btn pri" onclick="baixarOrcAvulso()">Gerar PDF (baixar)</button>' +
+        '<button class="btn" onclick="baixarOrcAvulso(\'compartilhar\')">Compartilhar PDF</button>' +
         '<button class="btn" onclick="whatsOrcAvulso()">Mandar no WhatsApp</button>' +
         '<button class="btn" onclick="irPara(\'avulsos\')">Voltar</button>' +
       '</div>' +
@@ -1435,9 +1424,10 @@ function whatsOrcAvulso(){
   window.open("https://wa.me/"+numero+"?text="+encodeURIComponent(texto),"_blank");
 }
 
-async function baixarOrcAvulso(){
+async function baixarOrcAvulso(modo="baixar"){
   const d=editando.dados,conferido=validarAvulso();
   if(!conferido) return;
+  const vigente=vigenciaAvulso(d);
   try{
     const paginas=montarAvulso({
       titulo:"Orçamento",subtitulo:d.titulo,cliente:d,itens:conferido.itens,total:conferido.total,
@@ -1448,8 +1438,8 @@ async function baixarOrcAvulso(){
     await baixarPDF(paginas,{
       tituloPDF:"Orçamento — "+d.nome,tecnico:EU.nome||"Giba Soluções",
       dataEmissao:new Date().toLocaleDateString("pt-BR")
-    },"orcamento-"+limparNome(d.nome)+".pdf");
-  }catch(e){toast("Não deu para gerar: "+(e.message||e),"err");}
+    },"orcamento-"+limparNome(d.nome)+".pdf",modo,vigente);
+  }catch(e){if(vigente())toast("Não deu para gerar: "+(e.message||e),"err");}
 }
 
 /* ═══════ relatório de visita ═══════ */
@@ -1531,13 +1521,14 @@ function formVisita(){
       '<textarea oninput="editando.dados.observacoes=this.value">' + esc(d.observacoes) + '</textarea>' +
 
       '<div class="btns">' +
-        '<button class="btn pri" onclick="baixarVisita()">Gerar PDF</button>' +
+        '<button class="btn pri" onclick="baixarVisita()">Gerar PDF (baixar)</button>' +
+        '<button class="btn" onclick="baixarVisita(\'compartilhar\')">Compartilhar PDF</button>' +
         '<button class="btn" onclick="irPara(\'avulsos\')">Voltar</button>' +
       '</div>' +
     '</div>';
 }
 
-async function baixarVisita(){
+async function baixarVisita(modo="baixar"){
   const d=editando.dados;
   if(!destinatarioAvulsoValido(d))return;
   if(!d.nome.trim())return toast("Falta o nome de quem recebe.","err");
@@ -1548,6 +1539,7 @@ async function baixarVisita(){
   if(itens.some(i=>i.equipamentoId&&(!d.clienteId||i.clienteId!==d.clienteId||
     !CHOPEIRAS.some(c=>c.id===i.equipamentoId&&c.clienteId===d.clienteId&&c.desativada!==true&&rotuloEquipamentoVisita(c)===i.equipamento))))
     return toast("Equipamento mudou ou não está mais ativo neste vínculo. Confira o registro antes de gerar; rascunho preservado.","err");
+  const vigente=vigenciaAvulso(d);
   try{
     const paginas = montarAvulso({
       titulo: "Relatório de visita",
@@ -1559,28 +1551,62 @@ async function baixarVisita(){
       dataEmissao: new Date().toLocaleDateString("pt-BR"),
       tecnico: EU.nome || "Giba Soluções"
     });
-    baixarPDF(paginas, {
+    await baixarPDF(paginas, {
       tituloPDF: "Relatório de visita — " + d.nome,
       tecnico: EU.nome || "Giba Soluções",
       dataEmissao: new Date().toLocaleDateString("pt-BR")
-    }, "visita-" + limparNome(d.nome) + ".pdf");
-  }catch(e){ toast("Não deu para gerar: " + (e.message || e), "err"); }
+    }, "visita-" + limparNome(d.nome) + ".pdf",modo,vigente);
+  }catch(e){if(vigente())toast("Não deu para gerar: "+(e.message||e),"err");}
 }
 
 /* ═══════ o papel ═══════ */
 
 
-async function baixarPDF(paginas, dados, nome){
-  const blob = escreverPDF(paginas, [], dados);
-  const arquivo = new File([blob], nome, {type:"application/pdf"});
-  if(navigator.canShare && navigator.canShare({files:[arquivo]})){
-    try{ await navigator.share({files:[arquivo], title: dados.tituloPDF}); return; }
-    catch(e){ /* cancelou: cai no download */ }
+function vigenciaAvulso(d){
+  const tela=editando,conta=chaveCarga(),assinatura=JSON.stringify(d);
+  return ()=>EU.admin&&editando===tela&&editando.dados===d&&chaveCarga()===conta&&JSON.stringify(d)===assinatura&&
+    (!d.clienteId||CLIENTES.some(c=>c.id===d.clienteId&&Object.entries(contatoAvulso(c)).every(([k,v])=>d[k]===v)))&&
+    (tela.tipo!=="visita"||d.itens.every(i=>!i.equipamentoId||CHOPEIRAS.some(c=>c.id===i.equipamentoId&&c.clienteId===d.clienteId&&c.desativada!==true&&rotuloEquipamentoVisita(c)===i.equipamento)));
+}
+async function entregarPDF(blob,nome,titulo,modo,vigente){
+  if(!vigente())return;
+  $("pdfCompartilharPronto")?.remove();
+  if(modo==="baixar"){
+    const url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download=nome;document.body.appendChild(a);
+    try{if(vigente()){a.click();toast("PDF preparado no aparelho.","ok");}}
+    finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);}
+    return;
   }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = nome; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  if(modo!=="compartilhar")return;
+  const arquivo=new File([blob],nome,{type:"application/pdf"}),dados={files:[arquivo],title:titulo};
+  if(typeof navigator.share!=="function"||typeof navigator.canShare!=="function"||!navigator.canShare({files:[arquivo]})){
+    if(vigente())toast("Compartilhamento não disponível neste aparelho. Use Baixar PDF se desejar.","err");return;
+  }
+  const acionar=async()=>{
+    if(!vigente())return;
+    try{await navigator.share(dados);}
+    catch(e){if(vigente()&&e?.name!=="AbortError")toast("Não foi possível compartilhar. Nenhum download automático foi iniciado.","err");}
+  };
+  // A leitura das fotos pode expirar a ativação do clique. Nesse caso
+  // somente um novo toque explícito abre a folha de compartilhamento.
+  if(navigator.userActivation?.isActive===false){
+    const painel=document.createElement("div"),mensagem=document.createElement("div"),botao=document.createElement("button"),cancelar=document.createElement("button");
+    painel.id="pdfCompartilharPronto";painel.className="card";
+    mensagem.textContent="PDF pronto para compartilhar: "+nome;mensagem.className="esc";
+    botao.type=cancelar.type="button";botao.className="btn pri";botao.textContent="Compartilhar PDF preparado";
+    cancelar.className="btn";cancelar.textContent="Cancelar";
+    botao.onclick=()=>{if(!painel.isConnected||!vigente()){painel.remove();return;}painel.remove();void acionar();};
+    cancelar.onclick=()=>painel.remove();
+    painel.append(mensagem,botao,cancelar);
+    $("tela").appendChild(painel);botao.focus();return;
+  }
+  await acionar();
+}
+async function baixarPDF(paginas,dados,nome,modo="baixar",vigente=()=>false){
+  if(!vigente())return;
+  const blob=escreverPDF(paginas,[],dados);
+  await entregarPDF(blob,nome,dados.tituloPDF,modo,vigente);
 }
 
 function montarAvulso(d){
