@@ -68,64 +68,75 @@ function cartaoUsuario(u, pendente){
   '</div>';
 }
 
+let ACESSO_EM_CURSO=false;
 async function liberar(uid, valor){
   const u = USUARIOS.find(x=>x.uid === uid);
+  if(!EU.admin||!u||ehAdminEmail(u.email)||ACESSO_EM_CURSO) return;
   if(valor && u && !u.clienteId && !confirm(
       "Esta pessoa ainda não está ligada a nenhuma empresa e vai entrar sem ver nada. Aprovar assim mesmo?")){
     return;
   }
+  const chave=chaveCarga();
+  ACESSO_EM_CURSO=true;
   try{
-    /* "bloqueado" é a marca que a regra do servidor confere: distingue
-       quem nunca foi liberado de quem o administrador barrou. */
-    await db.collection("usuarios").doc(uid).update({ativo: !!valor, bloqueado: !valor});
-
-    /* Bloquear tem de segurar. Quem tem convite pode ligar-se sozinho à
-       empresa dele no acesso seguinte — é o que impede quem entrou antes
-       de ser liberado de ficar pendente para sempre. Só que a mesma
-       porta desfazia o bloqueio: bloqueava-se alguém e, ao abrir o
-       aplicativo, ele voltava a entrar. O convite é a chave, e ao
-       bloquear tira-se a chave. */
-    const email = (u && u.email || "").toLowerCase();
-    if(email){
-      if(!valor){
-        await db.collection("convites").doc(email).delete();
-      } else if(u && u.clienteId){
-        await db.collection("convites").doc(email).set({
-          clienteId: u.clienteId, criadoEm: firebase.firestore.FieldValue.serverTimestamp()});
+    if(!navigator.onLine) throw new Error("Conecte-se para conferir o cadastro.");
+    const {clientes,usuarios}=await cadastrosConviteServidor();
+    if(!EU.admin||chave!==chaveCarga()) return;
+    const atual=usuarios.find(x=>x.uid===uid);
+    if(!atual||emailConvite(atual.email)!==emailConvite(u.email)||atual.clienteId!==u.clienteId||atual.ativo!==u.ativo||!!atual.bloqueado!==!!u.bloqueado)
+      throw new Error("O acesso mudou. Atualize e confira antes de continuar.");
+    if(conflitoConvite(u.email,u.clienteId,clientes,usuarios,uid)) throw new Error("E-mail associado a outra empresa. Confira antes de alterar.");
+    /* Confirma usuário e convite juntos. Não lê convite alheio:
+       a regra vigente não autoriza essa consulta ao administrador.
+       A prechecagem em cadastros não prova ausência de convite legado. */
+    const ref=db.collection("usuarios").doc(uid), email=emailConvite(u.email);
+    await db.runTransaction(async tx=>{
+      const s=await tx.get(ref), d=s.data();
+      if(!s.exists||!d||emailConvite(d.email)!==email||d.clienteId!==u.clienteId||d.ativo!==u.ativo||!!d.bloqueado!==!!u.bloqueado)
+        throw new Error("O acesso mudou. Atualize e confira.");
+      tx.update(ref,{ativo:!!valor,bloqueado:!valor});
+      if(email){
+        const cv=db.collection("convites").doc(email);
+        if(!valor)tx.delete(cv);
+        else if(u.clienteId)tx.set(cv,{clienteId:u.clienteId,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
       }
-    }
-
-    toast(valor ? "Acesso liberado." : "Acesso bloqueado.", "ok");
-    telaAcessos();
-  }catch(e){ toast("Não deu: " + (e.message||e), "err"); }
+    },true);
+    if(EU.admin&&chave===chaveCarga()){toast(valor?"Acesso confirmado pelo servidor.":"Bloqueio confirmado pelo servidor.","ok");telaAcessos();}
+  }catch(e){ if(EU.admin&&chave===chaveCarga()) toast("Não deu: " + (e.message||e), "err"); }finally{ACESSO_EM_CURSO=false;}
 }
 
 async function vincular(uid){
   const v = $("vinc_"+uid).value || null;
   const u = USUARIOS.find(x => x.uid === uid);
+  const seletor=$("vinc_"+uid);
+  if(!EU.admin||!u||ehAdminEmail(u.email)||ACESSO_EM_CURSO){if(seletor&&u)seletor.value=u.clienteId||"";return;}
+  if(v=== (u.clienteId||null)) return;
+  if(u.clienteId&&!confirm("Alterar a empresa vinculada a esta conta? A conta deixará de ver os registros da empresa anterior. Confira o novo vínculo.")){seletor.value=u.clienteId||"";return;}
+  const chave=chaveCarga();
+  ACESSO_EM_CURSO=true;
   try{
-    await db.collection("usuarios").doc(uid).update({clienteId: v});
-
-    /* O convite manda mais do que esta decisão: no acesso seguinte, a
-       pessoa liga-se sozinha à empresa que o convite disser. Se ficasse
-       um convite antigo apontando para outra empresa, ela voltaria para
-       lá e a mudança feita aqui desfazia-se sem aviso nenhum.
-
-       Por isso o convite acompanha: apagado quando se desliga, e
-       reescrito para a empresa nova quando se muda. */
-    const email = (u && u.email || "").toLowerCase();
-    if(email){
-      if(v){
-        await db.collection("convites").doc(email).set({
-          clienteId: v, criadoEm: firebase.firestore.FieldValue.serverTimestamp()});
-      } else {
-        await db.collection("convites").doc(email).delete();
+    if(!navigator.onLine) throw new Error("Conecte-se para conferir o cadastro.");
+    const {clientes,usuarios}=await cadastrosConviteServidor();
+    if(!EU.admin||chave!==chaveCarga()) return;
+    const atual=usuarios.find(x=>x.uid===uid);
+    if(!atual||emailConvite(atual.email)!==emailConvite(u.email)||atual.clienteId!==u.clienteId||atual.ativo!==u.ativo||!!atual.bloqueado!==!!u.bloqueado)
+      throw new Error("O acesso mudou. Atualize e confira antes de continuar.");
+    if(v&&!clientes.some(c=>c.id===v)) throw new Error("Empresa não encontrada no servidor.");
+    if(conflitoConvite(u.email,v,clientes,usuarios,uid)) throw new Error("E-mail associado a outra empresa. Confira antes de alterar.");
+    const ref=db.collection("usuarios").doc(uid), email=emailConvite(u.email);
+    await db.runTransaction(async tx=>{
+      const s=await tx.get(ref),d=s.data();
+      if(!s.exists||!d||emailConvite(d.email)!==email||d.clienteId!==u.clienteId||d.ativo!==u.ativo||!!d.bloqueado!==!!u.bloqueado)
+        throw new Error("O acesso mudou. Atualize e confira.");
+      tx.update(ref,{clienteId:v});
+      if(email){
+        const cv=db.collection("convites").doc(email);
+        if(v)tx.set(cv,{clienteId:v,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
+        else tx.delete(cv);
       }
-    }
-
-    toast(v ? "Ligado a " + nomeCliente(v) + "." : "Desligado da empresa.", "ok");
-    telaAcessos();
-  }catch(e){ toast("Não deu: " + (e.message||e), "err"); }
+    },true);
+    if(EU.admin&&chave===chaveCarga()){toast("Vínculo confirmado pelo servidor.","ok");telaAcessos();}
+  }catch(e){ if(EU.admin&&chave===chaveCarga()){if(seletor.isConnected)seletor.value=u.clienteId||"";toast("Não deu: " + (e.message||e), "err");} }finally{ACESSO_EM_CURSO=false;}
 }
 
 /* ═══════════════════ MINHA EMPRESA (cliente) ═══════════════════ */

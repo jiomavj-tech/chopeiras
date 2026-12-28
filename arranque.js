@@ -203,7 +203,8 @@ function semEsperarRede(fs){
       const p=fs.runTransaction(tx=>fn({
         get:ref=>tx.get(refs.get(ref)),
         update:(ref,v)=>tx.update(refs.get(ref),v),
-        set:(ref,v)=>tx.set(refs.get(ref),v)
+        set:(ref,v)=>tx.set(refs.get(ref),v),
+        delete:ref=>tx.delete(refs.get(ref))
       }));
       return acompanhar?seguirSincronia(p,true):p;
     },
