@@ -282,6 +282,7 @@ function montarLaudo(dados, imagens){
       f.paragrafo("Ficha original de " + dados.ficha.desde + ".", PAG.ml, f.LU, 9, false, COR.fraca, 12);
       f.y -= 4;
     }
+    f.paragrafo("Comparação de registros; não comprova troca física.",PAG.ml,f.LU,8.5,false,COR.fraca,11.5);
     dados.ficha.itens.forEach(it => {
       f.garantir(24);
       f.escrever(PAG.ml, f.y - 9, it.tipo, 10, true, COR.tinta);
@@ -683,7 +684,7 @@ async function baixarLaudo(){
   if(b){ b.disabled = true; b.textContent = "Montando…"; }
   try{
     const c = CLIENTES.find(x => x.id === o.clienteId) || {};
-    const cho = CHOPEIRAS.find(x => x.id === o.chopeiraId) || {};
+    const cho = CHOPEIRAS.find(x => x.id === o.chopeiraId && x.clienteId === o.clienteId) || {};
 
     /* As fotos do chamado entram no laudo: são a prova do estado em que
        o equipamento chegou. */
@@ -729,17 +730,13 @@ async function baixarLaudo(){
       ficha: (function(){
         const atuais = cho.componentes || [];
         const orig = (cho.fichaOriginal && cho.fichaOriginal.itens) || [];
-        const itens = atuais.map(x => {
-          const antes = acharPorTipo(orig, x.tipo);
-          const mudou = antes && resumoComponente(antes) !== resumoComponente(x);
-          return {tipo: x.tipo, resumo: resumoComponente(x),
-                  estado: mudou ? "trocado" : (antes ? "original" : "acrescentado"),
-                  era: mudou ? resumoComponente(antes) : ""};
-        });
-        /* O que saiu e não foi reposto também conta como história. */
-        orig.filter(a => !acharPorTipo(atuais, a.tipo)).forEach(a => {
-          itens.push({tipo: a.tipo, resumo: "", estado: "retirado", era: resumoComponente(a)});
-        });
+        const comparacao=compararComponentes(orig,atuais);
+        const itens=comparacao.atuais.map(({novo:x,antes,estado})=>({
+          tipo:x.tipo,resumo:resumoRegistroComponente(x),
+          estado:!cho.fichaOriginal?"sem referência":estado==="igual"?"registro igual":estado==="revisado"?"dados revistos":"novo registro",
+          era:estado==="revisado"?resumoRegistroComponente(antes):""
+        }));
+        comparacao.retirados.forEach(a=>itens.push({tipo:a.tipo,resumo:"",estado:"não consta",era:resumoRegistroComponente(a)}));
         return {desde: cho.fichaOriginal
                   ? dataCurta(String(cho.fichaOriginal.quando).slice(0,10)) : "",
                 itens: itens};
