@@ -137,7 +137,7 @@ servidor.listen(PORTA, '127.0.0.1', async () => {
 
   if(!await correr('unidade.js', ambiente)) falhou++;
 
-  for (const suite of ['1-cadastros.js', '2-chamados.js', '3-orcamento.js', '4-laudo-e-semana.js']) {
+  for (const suite of ['1-cadastros.js', '2-chamados.js', '3-orcamento.js', '4-laudo-e-semana.js', '5-cache.js']) {
     if (!await correr(suite, ambiente)) falhou++;
   }
 

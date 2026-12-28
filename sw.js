@@ -1,23 +1,8 @@
-/* Service worker do app de Chopeiras.
-
-   Serve para a aplicação abrir sem rede depois de instalada. Nada mais.
-
-   A estratégia é deliberada, por causa de uma armadilha conhecida: um
-   service worker que serve primeiro da cache faz a página velha continuar
-   a aparecer depois de publicada uma correção, e o sintoma é
-   indistinguível de um erro no código.
-
-     - Navegação (o HTML): rede primeiro, cache só se a rede falhar.
-     - Ficheiros fixos (ícones, manifesto): cache primeiro, com
-       atualização em segundo plano.
-
-   O SDK do Firebase e as chamadas ao Firestore NÃO passam por aqui: o
-   próprio Firestore guarda os dados no aparelho (enablePersistence).
-
-   Ao mudar a aplicação, incrementar VERSAO — as caches antigas são
-   apagadas no activate — e atualizar o número em #versaoApp no index.html.
-*/
-const VERSAO = 'chopeiras-v16';
+/* Cache somente dos arquivos públicos deste aplicativo.
+   O mesmo domínio hospeda outros apps GIBA: nunca limpar caches alheios.
+   Dados do Firebase não passam pelo service worker.
+   Cada versão deve ter o conjunto completo antes de ficar ativa. */
+const VERSAO = 'chopeiras-v17';
 const ESSENCIAIS = [
   './',
   './index.html',
@@ -42,56 +27,52 @@ const ESSENCIAIS = [
   './icone-mascara.png'
 ];
 
-/* Um a um, e não com addAll: o addAll é tudo-ou-nada — basta um
-   ficheiro falhar para a instalação inteira ser recusada, e aí o
-   aplicativo nunca passa a abrir sem rede. Num aplicativo de campo,
-   isso é o defeito que só aparece longe do escritório. */
+const ESCOPO = self.registration.scope;
+const CHAVES = new Set(ESSENCIAIS.map(p => new URL(p, ESCOPO).href));
+const PAGINA = new URL('./index.html', ESCOPO).href;
+const RAIZ = new URL('./', ESCOPO).href;
+
 self.addEventListener('install', e => {
-  e.waitUntil(
-    caches.open(VERSAO)
-      .then(c => Promise.all(ESSENCIAIS.map(u => c.add(u).catch(() => null))))
-      .then(() => self.skipWaiting())
-  );
+  e.waitUntil(caches.open(VERSAO)
+    .then(c => c.addAll(ESSENCIAIS.map(p => new Request(new URL(p, ESCOPO), {cache:'reload'}))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k !== VERSAO).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil(caches.keys()
+    .then(ks => Promise.all(ks.filter(k => /^chopeiras-v\d+$/.test(k) && k !== VERSAO).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
 });
+
+/* Rede primeiro para evitar misturar código antigo com HTML novo após
+   publicação. A cache atual é o fallback offline; não usar caches globais.
+   Nunca guardar erro HTTP nem deixar falha da cache apagar a resposta. */
+async function redeOuCache(req, chave){
+  const c = await caches.open(VERSAO).catch(() => null);
+  let resposta;
+  try { resposta = await fetch(req, {cache:'no-cache'}); }
+  catch (erro) {
+    const antiga = c && await c.match(chave);
+    return antiga || Response.error();
+  }
+  if(resposta.ok && !resposta.redirected && c){
+    try { await c.put(chave, resposta.clone()); } catch(_) {}
+  }
+  return resposta;
+}
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET') return;
+  if(req.method !== 'GET' || req.cache === 'no-store' || req.headers.has('range')) return;
 
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return;   // Firebase e fontes passam direto
-
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req)
-        .then(r => {
-          const copia = r.clone();
-          caches.open(VERSAO).then(c => c.put('./index.html', copia));
-          return r;
-        })
-        .catch(() => caches.match('./index.html').then(r => r || caches.match('./')))
-    );
+  const semConsulta = url.origin + url.pathname;
+  /* Só páginas do app. ?demo compartilha o mesmo HTML, nunca outro caminho. */
+  if(req.mode === 'navigate'){
+    if(semConsulta !== RAIZ && semConsulta !== PAGINA) return;
+    e.respondWith(redeOuCache(req, PAGINA));
     return;
   }
-
-  e.respondWith(
-    caches.match(req).then(cacheado => {
-      const rede = fetch(req).then(r => {
-        if (r && r.ok) {
-          const copia = r.clone();
-          caches.open(VERSAO).then(c => c.put(req, copia));
-        }
-        return r;
-      }).catch(() => cacheado);
-      return cacheado || rede;
-    })
-  );
+  if(!CHAVES.has(url.href)) return;
+  e.respondWith(redeOuCache(req, url.href));
 });
