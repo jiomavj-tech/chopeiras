@@ -370,6 +370,22 @@ const normalBusca = v => String(v == null ? "" : v).normalize("NFD").replace(/[\
 const termosBusca = v => normalBusca(v).split(/\s+/).filter(Boolean);
 /* Pendências de cadastro, não diagnóstico. Ausente e explicitamente
    desconhecido são diferentes; nenhum valor é inferido da série. */
+/* Etiqueta exata, sem remover zeros, acentos ou pontuação. O cliente
+   só verifica registros da sua própria empresa, mesmo se tiver cache antigo. */
+function resolverEtiqueta(lista,empresa,codigo,admin){
+  const key=v=>String(v==null?"":v).trim().toLowerCase();
+  if(!empresa || !key(codigo)) return {tipo:"incompleto"};
+  const visiveis=lista.filter(c=>admin || c.clienteId===empresa);
+  const exatas=visiveis.filter(c=>key(c.codigo)===key(codigo));
+  const proprias=exatas.filter(c=>c.clienteId===empresa);
+  if(proprias.length>1) return {tipo:"ambigua"};
+  if(proprias.length===1) return {tipo:"existente",id:proprias[0].id};
+  if(exatas.length) return {tipo:"divergente"};
+  if(visiveis.some(c=>Array.isArray(c.componentes) &&
+    c.componentes.some(x=>x && key(x.serie)===key(codigo))))
+    return {tipo:"serie"};
+  return {tipo:"nova"};
+}
 function estadoInformacao(v){
   const n=normalBusca(v);
   if(!n) return "ausente";
@@ -469,6 +485,7 @@ if(typeof module !== "undefined" && module.exports){
     combinaBusca,
     estadoInformacao,
     pendenciasFicha,
+    resolverEtiqueta,
     celulaCsv,
     csvSemana,
     diasAte

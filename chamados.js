@@ -172,6 +172,8 @@ function empresaDoChamado(){
 }
 
 function trocarEmpresaChamado(v){
+  if(editando.enviando) return;
+  editando.problemaRascunho=$("ch_problema")?.value || "";
   editando.clienteId = v;
   editando.chopeira = null;
   editando.provisoria = false;
@@ -218,7 +220,7 @@ function formChamado(){
 
       '<h3>O que está acontecendo</h3>' +
       '<textarea id="ch_problema" placeholder="O chope está saindo quente desde ontem de manhã." ' +
-        'style="min-height:110px"></textarea>' +
+        'style="min-height:110px">' + esc(e.problemaRascunho||"") + '</textarea>' +
       '<div class="btns" style="margin-top:8px">' +
         '<button class="btn" id="btDitar" aria-pressed="false" onclick="ditarProblema()">Ditar</button>' +
       '</div>' +
@@ -237,24 +239,27 @@ function formChamado(){
 
 function acharChopeira(v){
   const e = editando, alvo = $("ch_achou");
+  if(e.enviando) return;
   const codigo = String(v||"").trim();
   e.codigoLivre = codigo;
   if(!codigo){ e.chopeira = null; e.provisoria = false; alvo.innerHTML = ""; return; }
 
-  /* O administrador vê todas as chopeiras, mas o chamado é de uma
-     empresa só: procurar fora dela daria um chamado ligado à errada. */
-  const daEmpresa = CHOPEIRAS.filter(c =>
-    !empresaDoChamado() || c.clienteId === empresaDoChamado());
-
-  const achada = daEmpresa.find(c => String(c.codigo||"").toLowerCase() === codigo.toLowerCase());
-  if(achada){
-    e.chopeira = achada; e.provisoria = false;
-    alvo.innerHTML = '<div class="alert grn"><b>' + esc(achada.codigo) + '</b> — ' +
-      esc([achada.marca, achada.modelo].filter(Boolean).join(" ") || "sem marca cadastrada") +
-      (achada.local ? ' · ' + esc(achada.local) : '') + '</div>';
+  const empresa=empresaDoChamado();
+  const daEmpresa=CHOPEIRAS.filter(c=>empresa && c.clienteId===empresa);
+  const r=resolverEtiqueta(CHOPEIRAS,empresa,codigo,EU.admin);
+  e.chopeira=null;e.provisoria=false;
+  if(r.tipo==="existente"){
+    const achada=daEmpresa.find(c=>c.id===r.id);
+    e.chopeira=achada;
+    alvo.innerHTML='<div class="alert grn"><b>'+esc(achada.codigo)+'</b> — '+
+      esc([achada.marca,achada.modelo].filter(Boolean).join(" ") || "sem marca cadastrada")+
+      (achada.local?' · '+esc(achada.local):'')+'</div>';
     return;
   }
-
+  if(r.tipo!=="nova"){
+    alvo.innerHTML='<div class="alert yel">'+esc(avisoEtiqueta(r.tipo))+'</div>';
+    return;
+  }
   const parecidas = daEmpresa.filter(c =>
     String(c.codigo||"").toLowerCase().includes(codigo.toLowerCase())).slice(0,4);
   e.chopeira = null; e.provisoria = true;
@@ -268,6 +273,15 @@ function acharChopeira(v){
 /* As chopeiras já cadastradas da empresa, para tocar em vez de digitar.
    Fica vazio enquanto não houver empresa escolhida — mostrar as de todas
    as empresas convidaria a abrir o chamado na errada. */
+function avisoEtiqueta(tipo){
+  return ({
+    incompleto:"Escolha a empresa e informe a etiqueta.",
+    ambigua:"Etiqueta repetida no cadastro. Confira a identificação antes de abrir o chamado.",
+    divergente:"Etiqueta já cadastrada fora da empresa selecionada. Confira a empresa e a etiqueta.",
+    serie:"Este número coincide com uma série de componente, não com etiqueta cadastrada. Confira a etiqueta da máquina."
+  })[tipo] || "Não foi possível confirmar a etiqueta.";
+}
+
 function listaChopeirasDoChamado(){
   const empresa = empresaDoChamado();
   if(!empresa) return "";
@@ -289,7 +303,8 @@ function listaChopeirasDoChamado(){
 
 function usarChopeira(id){
   const c = CHOPEIRAS.find(x => x.id === id);
-  if(!c) return;
+  if(!c || editando.enviando || c.clienteId!==empresaDoChamado()) return;
+  editando.problemaRascunho=$("ch_problema")?.value || "";
   editando.chopeira = c;
   editando.provisoria = false;
   editando.codigoLivre = c.codigo;
@@ -330,6 +345,7 @@ function tirarFoto(i){
 async function enviarChamado(){
   pararDitado();
   const e = editando;
+  if(!e || e.tipo!=="novoChamado" || e.enviando) return;
   const codigo = String($("ch_busca").value || "").trim();
   const problema = $("ch_problema").value.trim();
   const clienteId = empresaDoChamado();
@@ -337,9 +353,29 @@ async function enviarChamado(){
   if(!codigo)   return toast("Falta o número da chopeira.", "err");
   if(!problema) return toast("Conte o que está acontecendo.", "err");
 
-  $("btEnviar").disabled = true;
+  // Confere a fonte no servidor antes de criar uma provisória ou vincular
+  // uma ficha. Falha de leitura não significa equipamento inexistente.
+  const local=resolverEtiqueta(CHOPEIRAS,clienteId,codigo,EU.admin);
+  if(!["existente","nova"].includes(local.tipo)) return toast(avisoEtiqueta(local.tipo),"err");
+  const conta=chaveCarga(),admin=EU.admin;
+  e.enviando=true;
+  const fotos=e.fotos.slice(),thumb=e.thumb;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")];
+  controles.forEach(x=>x.disabled=true);
+  const vigente=()=>editando===e && chaveCarga()===conta;
   try{
-    let chopeiraId = e.chopeira ? e.chopeira.id : null;
+    let consulta=db.collection("chopeiras");
+    if(!admin) consulta=consulta.where("clienteId","==",clienteId);
+    const snap=await consulta.get({source:"server"});
+    if(!vigente()) return;
+    if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))
+      throw new Error("Não foi possível confirmar a etiqueta no servidor.");
+    const lista=snap.docs.map(d=>({id:d.id,...d.data()}));
+    const resolvida=resolverEtiqueta(lista,clienteId,codigo,admin);
+    if(!["existente","nova"].includes(resolvida.tipo)) throw new Error(avisoEtiqueta(resolvida.tipo));
+    if(local.tipo==="existente" && (resolvida.tipo!=="existente" || resolvida.id!==local.id))
+      throw new Error("O cadastro mudou. Atualize e confira a etiqueta antes de enviar.");
+    let chopeiraId=resolvida.tipo==="existente"?resolvida.id:null;
 
     /* Chopeira que o cliente não tinha cadastrada entra provisória: o
        chamado não pode esperar o cadastro ficar perfeito. */
@@ -351,19 +387,21 @@ async function enviarChamado(){
         compressorGas:"", compressorAplicacao:"",
         observacoes: EU.admin ? "Cadastrada ao abrir um chamado."
                              : "Cadastrada pelo cliente ao abrir um chamado.",
-        thumb: e.thumb || null, fotoId: null,
+        thumb: thumb || null, fotoId: null,
         criadoEm: firebase.firestore.FieldValue.serverTimestamp()
       });
       chopeiraId = ref.id;
+      if(!vigente()) return;
     }
 
     const fotoIds = [];
-    for(const f of e.fotos){
+    for(const f of fotos){
       const r = await db.collection("fotos").add({
         dataUrl: f.grande, clienteId: clienteId, de:"ordem",
         criadoEm: firebase.firestore.FieldValue.serverTimestamp()
       });
       fotoIds.push(r.id);
+      if(!vigente()) return;
     }
 
     const agora = new Date().toISOString();
@@ -375,7 +413,7 @@ async function enviarChamado(){
       status: "aberto",
       problemaRelatado: problema,
       fotos: fotoIds,
-      thumb: e.thumb || null,
+      thumb: thumb || null,
       historico: [{status:"aberto", quando:agora, quem: EU.nome || EU.email, nota:""}],
       agenda: {recolhaPrevista:"", entregaPrevista:""},
       abertoPor: {uid: EU.uid, nome: EU.nome || "", email: EU.email},
@@ -385,7 +423,9 @@ async function enviarChamado(){
       atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
     });
 
+    if(!vigente()) return;
     await recarregar();
+    if(!vigente()) return;
     irPara("chamados");
 
     if(EU.admin){
@@ -394,7 +434,9 @@ async function enviarChamado(){
       confirmarChamadoAberto();
     }
   }catch(err){
-    toast("Não deu para enviar: " + (err.message || err), "err");
-    const b = $("btEnviar"); if(b) b.disabled = false;
-  }
+    if(vigente()){
+      toast("Não deu para enviar: " + (err.message || err), "err");
+      controles.forEach(x=>x.disabled=false);
+    }
+  }finally{ e.enviando=false; }
 }
