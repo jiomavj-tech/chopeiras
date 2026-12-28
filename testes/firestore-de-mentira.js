@@ -114,6 +114,7 @@
       return {set:(ref,v)=>escritas.push([ref,v,"set"]),commit:()=>aplicarLote(escritas)};
     },
     runTransaction: async fn=>{
+      if(window.__antesTransacao){const fnAntes=window.__antesTransacao;window.__antesTransacao=null;await fnAntes();}
       const escritas=[];
       const resultado=await fn({get:ref=>ref.get(),update:(ref,v)=>escritas.push([ref,v,"update"]),set:(ref,v)=>escritas.push([ref,v,"set"]),delete:ref=>escritas.push([ref,null,"delete"])});
       await aplicarLote(escritas);return resultado;

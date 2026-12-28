@@ -356,8 +356,12 @@ eq('com o serviço junto', cham(bom, ['0069']).chamados[0].servicos.length, 1);
 /* Reimportar o mesmo arquivo não pode abrir a mesma ordem outra vez —
    duas OS do mesmo atendimento, e nenhuma errada o bastante para
    alguém reparar. */
-eq('ref já usada não abre chamado de novo',
-   cham(bom, ['0069'], ['at-01']).chamados[0].acao, 'jatem');
+eq('ref já usada exige resolver o registro completo, não assumir duplicata',
+   cham(bom, ['0069'], ['at-01']).chamados[0].acao, 'conferirRef');
+eq('referência NFC e caixa mantém acento',IMP.chaveRefImportacao('  CAFÉ  '),IMP.chaveRefImportacao('Cafe\u0301'));
+certo('referência sem acento não é identidade exata',IMP.chaveRefImportacao('cafe')!==IMP.chaveRefImportacao('café'));
+eq('referência semelhante só serve para conferência',IMP.refParecida('cafe'),IMP.refParecida('café'));
+certo('referência semelhante na lista bloqueada',cham([bom,{...bom,ref:'AT-01'}],['0069']).problemas.length);
 certo('chamado sem ref é recusado',
       /sem "ref"/.test(cham({chopeiraCodigo:'0069', status:'aberto'}, ['0069']).problemas.join(' ')));
 
