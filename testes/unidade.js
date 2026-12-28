@@ -146,6 +146,20 @@ eq('data inválida não vira compromisso', N.janelaAgenda('não é data', '09:00
 certo('link da agenda leva o fuso',
    N.linkAgenda({data:'2026-09-10', hora:'09:00', titulo:'Retirar'}).includes('America%2FSao_Paulo'));
 
+eq('compromisso atravessa ano', N.janelaAgenda('2026-12-31','23:15'),
+   {inicio:'2026-12-31T23:15:00',fim:'2027-01-01T01:15:00'});
+eq('dia impossível recusado',N.janelaAgenda('2026-02-30','09:00'),null);
+eq('hora impossível recusada',N.janelaAgenda('2026-12-31','99:99'),null);
+eq('minuto impossível recusado',N.janelaAgenda('2026-12-31','12:60'),null);
+eq('hora ausente preserva padrão',N.janelaAgenda('2026-12-31','').inicio,'2026-12-31T09:00:00');
+eq('aspas e delimitador no CSV',N.celulaCsv('A;"B"'),'"A;""B"""');
+eq('neutraliza fórmula com espaço',N.celulaCsv(' =1+1'),'"\' =1+1"');
+eq('neutraliza sinal +',N.celulaCsv('+123'),'"\'+123"');
+eq('neutraliza sinal -',N.celulaCsv('-123'),'"\'-123"');
+eq('neutraliza @',N.celulaCsv('@SUM(1)'),'"\'@SUM(1)"');
+eq('neutraliza tabulação e nova linha',N.celulaCsv('\t=1\n2'),'"\' =1 2"');
+certo('CSV preserva zeros e sai com BOM',N.csvSemana([{etiqueta:'0069'}]).startsWith('\uFEFF') && N.csvSemana([{etiqueta:'0069'}]).includes('"0069"'));
+
 /* ── texto ────────────────────────────────────────────────── */
 eq('esc fecha as tags', N.esc('<b>&"'), '&lt;b&gt;&amp;&quot;');
 eq('esc aceita nulo', N.esc(null), '');

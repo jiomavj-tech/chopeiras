@@ -255,6 +255,14 @@ e da empresa. A série aparece separada da etiqueta; a busca não altera nem ass
 Combine com situações de atraso, agenda de hoje, recolha/entrega sem data, orçamento vencido
 ou status. Os totais gerais continuam visíveis e o resultado filtrado é indicado separadamente.
 
+**Lista de trabalho CSV (v21).** O botão da Semana baixa no aparelho os chamados abertos que os
+filtros mostram: OS, etiqueta, nome do cliente, situação, etapa e data prevista. Não inclui telefone,
+documento, endereço, fotos, número de série ou preços; não envia nem compartilha nada. Guarde o
+arquivo em segurança por conter nomes de clientes. O CSV é UTF-8, separado por ponto e vírgula;
+ao importar em planilha, use texto para a coluna Etiqueta para manter zeros à esquerda.
+Valores de texto que poderiam ser interpretados como fórmulas são neutralizados. Compromissos
+de duas horas podem terminar no dia seguinte, inclusive na virada do ano.
+
 **Laudo com os ensaios que você faz.** Ao concluir, o app monta o laudo a partir da sua própria
 tabela de testes do app de compressores — protetor térmico, relé magnético e voltimétrico,
 capacitores, solenoide, micromotor, pressostatos e o checklist do compressor. **Nenhum ensaio

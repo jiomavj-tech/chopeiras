@@ -272,15 +272,15 @@ const AGENDA_HORAS  = 2;
 
 function janelaAgenda(data, hora){
   const dia = String(data || "").slice(0,10);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return null;
-  const hm = /^\d{2}:\d{2}$/.test(hora || "") ? hora : "09:00";
-  const [h, m] = hm.split(":").map(Number);
-  const fim = new Date(2000, 0, 1, h + AGENDA_HORAS, m);
-  const dois = n => String(n).padStart(2, "0");
-  return {
-    inicio: dia + "T" + hm + ":00",
-    fim:    dia + "T" + dois(Math.min(fim.getHours(), 23)) + ":" + dois(fim.getMinutes()) + ":00"
-  };
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dataCivil(dia)!==dia) return null;
+  const hm = hora == null || hora === "" ? "09:00" : String(hora);
+  if(!/^\d{2}:\d{2}$/.test(hm)) return null;
+  const [h,m] = hm.split(":").map(Number);
+  if(h>23 || m>59) return null;
+  // Faz aritmética civil, sem converter o horário local em outro fuso.
+  const fim = new Date(dia + "T" + hm + ":00Z");
+  fim.setUTCHours(fim.getUTCHours()+AGENDA_HORAS);
+  return {inicio:dia+"T"+hm+":00", fim:fim.toISOString().slice(0,19)};
 }
 
 function linkAgenda(dados){
@@ -364,6 +364,22 @@ function dataAgendaPendente(o){
   return "";
 }
 
+/* CSV de consulta local, com delimitador habitual no Brasil.
+   Texto começando por sinal de fórmula ou controle é neutralizado;
+   o arquivo não inclui documento, telefone, endereço, fotos ou valores. */
+function celulaCsv(v){
+  const bruto=String(v == null ? "" : v);
+  const perigoso=/^[\s\uFEFF]*[=+\-@]/.test(bruto) || /^[\t\r\n]/.test(bruto);
+  const limpo=bruto.replace(/[\r\n\u0000-\u001F]/g," ");
+  return '"' + (perigoso ? "'" : "") + limpo.replace(/"/g,'""') + '"';
+}
+
+function csvSemana(linhas){
+  const cab=["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista"];
+  return "\uFEFF"+[cab,...linhas.map(x=>[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data])]
+    .map(l=>l.map(celulaCsv).join(";")).join("\r\n")+"\r\n";
+}
+
 /* Em Node vira módulo, para os testes; no navegador esta parte não roda
    e tudo continua global, como o resto do aplicativo espera. */
 if(typeof module !== "undefined" && module.exports){
@@ -413,6 +429,8 @@ if(typeof module !== "undefined" && module.exports){
     hojeISO,
     dataCivil,
     dataAgendaPendente,
+    celulaCsv,
+    csvSemana,
     diasAte
   };
 }

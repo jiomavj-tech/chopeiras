@@ -143,6 +143,20 @@ const JPEG_2x2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc
   await filtro.selectOption('atrasados');
   (await pg.locator('#listaSemana .reg').count()===1 && (await pg.locator('#listaSemana').innerText()).includes('Recolha agendada'))
     ? ok('agenda atrasada exclui recolha antiga de OS concluída') : falha('filtro atrasado');
+  // Exporta só a ordem filtrada; não inclui valores nem dados de contato.
+  await pg.evaluate(()=>{const c=CLIENTES.find(x=>x.id==='c1');window.__nomeTesteCsv=c.nomeFantasia;c.nomeFantasia=' =1+1; "Teste"';});
+  const baixar = pg.waitForEvent('download');
+  await pg.getByRole('button',{name:'Baixar lista CSV'}).click();
+  const baixado=await baixar;
+  const csv=fs.readFileSync(await baixado.path(),'utf8');
+  (baixado.suggestedFilename().endsWith('.csv') && csv.includes('OS-260823-P2LM') &&
+   !csv.includes('OS-260819-K7QP') && !csv.includes('OS-260824-Q8WN') &&
+   csv.includes('"Etiqueta";"Cliente"') && !csv.includes('48 99999-1234') &&
+   !csv.includes('11222333000181') && !csv.includes('Rua das Palmeiras') && !csv.includes('312'))
+    ? ok('CSV local contém só ordem filtrada e colunas mínimas') : falha('CSV trouxe dados indevidos');
+  csv.includes('"\' =1+1; ""Teste"""')
+    ? ok('CSV neutraliza fórmula e escapa aspas de nome') : falha('fórmula não neutralizada');
+  await pg.evaluate(()=>{CLIENTES.find(x=>x.id==='c1').nomeFantasia=window.__nomeTesteCsv;});
   (await pg.evaluate(()=>dadosSemana({chopeiraId:'h1',clienteId:'outro'}).series.length===0))
     ? ok('série do cadastro só vinculada pelo id e cliente correto') : falha('vínculo de cliente');
   await pg.locator('button:has-text("Limpar")').click();
