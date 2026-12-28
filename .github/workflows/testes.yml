@@ -22,7 +22,7 @@ jobs:
           TZ=America/New_York node testes/unidade.js
       - name: Navegador
         run: |
-          npm install --no-save --no-package-lock playwright@1.58.2
+          npm install --no-save --no-package-lock playwright@1.58.2 axe-core@4.10.3
           npx playwright install --with-deps chromium
       - name: Regressão com banco fictício
         env:
