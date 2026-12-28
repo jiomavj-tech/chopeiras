@@ -5,9 +5,7 @@
 Cadastro das chopeiras de cada cliente, com acesso controlado: o cliente entra com a conta Google
 dele e vê apenas os equipamentos da própria empresa. O Giba vê e mantém tudo.
 
-**As cinco entregas planeadas estão feitas**, e desde então o aplicativo ganhou ficha técnica dos
-equipamentos, registo de serviços, relatório de manutenção, agenda do Google e funcionamento sem
-internet. O que continua de fora, e porquê, está no fim.
+**Versão 75 (28/12/2026).** Cadastro, chamados, serviços, orçamentos, laudos e relatórios foram revisados com foco em uso no celular, preservação de histórico, confirmação no servidor e funcionamento offline limitado. A demonstração é um ambiente separado para aprender sem modificar cadastros reais. O que continua de fora está no fim.
 
 ## Experimentar sem configurar nada
 
@@ -26,17 +24,17 @@ nada até ser aprovado — e ninguém se aprova a si próprio, nem por erro de p
 proíbe está em `firestore.rules`, conferida no servidor do Google, não nesta página.
 
 **Convite por e-mail.** Ao cadastrar a empresa, escrevem-se os e-mails que podem entrar por ela.
-Quem entrar com um desses e-mails já nasce ligado àquela empresa e liberado, sem passar pela fila.
+Quem entrar com convite válido pode ser ligado à empresa após confirmação do perfil no servidor. Conta ativa ou bloqueada não é readmitida automaticamente por convite. A titularidade global de convites legados não pode ser garantida só pelas regras atuais: confira e-mails e vínculos antes de aprovar.
 Sem isto, um e-mail novo a aparecer no painel não teria como ser ligado à empresa certa — e aprovar
 às cegas é como alguém acaba a ver a chopeira do vizinho.
 
 **Cadastro de empresas.** CNPJ com máscara e conferência dos dois dígitos verificadores (avisa na
 hora se não bater, e recusa CNPJ repetido noutra empresa), razão social, nome fantasia, endereço,
-contacto e o WhatsApp — que é por onde os avisos de status vão sair na entrega 2.
+contato e WhatsApp, usado apenas mediante prévia e ação explícita.
 
 **Cadastro de chopeiras.** Número da etiqueta (é por ele que se busca), empresa dona, local de
 instalação, marca, modelo, tipo, torneiras, e os dados do compressor: marca, modelo, potência, gás
-e aplicação. Mais uma foto, reduzida no próprio aparelho antes de subir.
+e aplicação. Fotos novas reduzidas no aparelho; galeria e referências antigas preservadas.
 
 **Painel de acessos.** Quem está na fila, quem já entrou, a que empresa cada um pertence, e os
 botões de aprovar e bloquear. Aprovar alguém sem empresa ligada dá aviso antes — essa pessoa
@@ -45,7 +43,7 @@ entraria e não veria nada.
 **Chamado aberto pelo cliente.** Ele digita o número da etiqueta e o app busca no cadastro dele:
 se achar, mostra a ficha para confirmar; se não achar, deixa enviar assim mesmo e a chopeira entra
 como **provisória**, para o Giba completar depois — um chamado não pode esperar o cadastro ficar
-perfeito. Até três fotos, e o problema escrito ou **ditado**.
+perfeito. Desde que a etiqueta seja identificada e conferida, inclusive para provisórias. Até três fotos, e o problema escrito ou **ditado**. A abertura exige confirmação no servidor, e não confunde série de peça com etiqueta.
 
 **Pessoa física, além de empresa.** O cadastro aceita CNPJ ou CPF, com máscara e conferência dos
 dígitos em ambos, e recusa documento repetido. Quem trabalha em nome próprio não tem de inventar
@@ -65,7 +63,7 @@ não haver duas a divergir sobre a mesma máquina. Concluir sem nada registado d
 
 **Relatório de manutenção.** Na ficha da chopeira, para o Giba e para o cliente: o histórico da
 máquina numa folha, cada passagem com data, número do laudo, o problema em uma linha e o que foi
-feito — as trocas primeiro e em destaque. É a resposta a "o que já fizeram nesta chopeira?" sem
+feito, distinguindo serviços registrados das trocas físicas confirmadas. É a resposta a "o que já fizeram nesta chopeira?" sem
 abrir laudo por laudo.
 
 **Prazos que aparecem.** Os recados ao cliente trazem a data: *"Passamos para buscar dia 26/08"*,
@@ -78,14 +76,11 @@ oficina: orçamento sem resposta há N dias (vermelho acima de sete), orçamento
 tempo está à espera de peça. Antes, um chamado podia ficar três semanas parado sem nada a
 assinalá-lo, porque o grupo "na oficina" não tinha data nenhuma.
 
-**Convidar o cliente.** Botão na aba Clientes, e um por cliente já cadastrado — esse vai direto
-para a conversa de WhatsApp dele. O texto pede as duas coisas sem as quais o acesso não pode ser
-liberado, documento e e-mail, e explica porque tem de ser um e-mail do Google.
+**Convidar o cliente.** Botão na aba Clientes, com prévia do destinatário e da mensagem. Confirme o contato, escolha WhatsApp, copiar ou compartilhar; o aplicativo não envia a mensagem. Para novo cadastro, peça nome e e-mail, e receba documento somente por canal combinado quando necessário.
 
 **Catálogo do app de compressores.** Botão que traz 398 itens: os componentes do circuito da
 chopeira, 166 compressores (Embraco da tabela de equivalência, Elgin e Tecumseh), 33 ventiladores
-e 189 itens de material elétrico. Traz só o que ainda não existe, e sempre com preço zerado: o
-valor é do Giba, não do catálogo.
+e 189 itens de material elétrico. Traz só o que ainda não existe, em etapas confirmadas, com **preço não definido**: o valor é do Giba, não do catálogo. Zero digitado e preço ausente são distintos.
 
 O material elétrico é o que faltava e é o que mais se troca: relé de partida, protetor térmico,
 capacitor de partida e de marcha, relé amperométrico DICOM, kit de relé e de protetor Tecumseh
@@ -110,8 +105,7 @@ node ferramentas/gerar-catalogo.mjs /outro/caminho/index.html
 node testes/unidade.js                         # apanha catálogo truncado, repetido ou com preço
 ```
 
-O preço sai sempre zerado, de propósito: o valor de venda é do Giba e mora no Firestore dele. Se o
-catálogo trouxesse preço, uma regeração apagaria a tabela de preços inteira.
+O arquivo gerado de referência não é tabela de venda; sua marcação de preço zero não vira preço real na importação. Valores existentes são preservados; o Giba informa explicitamente os preços de venda.
 
 **A busca não perde o teclado.** Com a lista grande, procurar é a única forma de usar o cadastro —
 e a tela inteira era redesenhada a cada tecla, o que apagava a caixa de busca e escrevia outra
@@ -145,8 +139,7 @@ duplicados no cadastro, incompatibilidade da empresa escolhida e código novo qu
 com série de componente já registrada; apresenta o proprietário real dos registros existentes.
 Se a lista, o destino ou o cadastro carregado mudar, confira novamente. Em interrupção, confira
 o que já entrou antes de preparar a lista restante; não repita automaticamente.
-A revisão não substitui a conferência de dados em outros aparelhos nem torna importação uma
-transação atômica no servidor.
+A importação tem conferência e confirmação por etapas, com recibo da tentativa incerta. Não é uma única transação global do arquivo inteiro; confira o que foi confirmado antes de seguir em outro aparelho.
 
 **Fotos.** A lista pode trazer fotos, embutidas como `data:image/jpeg;base64,...` — e um
 equipamento passa a poder ter **várias**: a máquina, o compressor, a plaqueta, a etiqueta de
@@ -173,7 +166,7 @@ máquina. Aí vale a mesma regra de sempre — **acrescentar, nunca substituir**
   sabe mais do que quem esteve com a máquina na frente;
 - observações: emendadas ao que já estava escrito, nunca trocadas, e sem repetir se a mesma ficha
   for importada duas vezes;
-- componentes: só entram os que faltavam, comparando tipo, modelo e série.
+- componentes: conserva multiplicidade, marca, modelo, série, especificação e observações; correspondência parcial não prova troca física nem substitui registro antigo.
 
 Se não houver nada a mudar, a tela diz isso em vez de prometer uma gravação que não muda nada.
 
@@ -186,8 +179,7 @@ anteriores, inclusive o fotoId legado, e preserva a capa já cadastrada. O vínc
 é acrescentado ao array; nenhuma foto antiga é apagada automaticamente, nem se a gravação da
 ficha falhar. A tentativa novamente na mesma ficha só reutiliza a foto nova após conferência
 do arquivo recém-enviado. Referência que não abre é indicada como indisponível, sem exclusão.
-Respostas atrasadas de imagem não podem preencher outra ficha após navegação. Ao apagar um
-equipamento, o aplicativo não apaga automaticamente suas fotos.
+Respostas atrasadas de imagem não podem preencher outra ficha após navegação. A interface desativa/reativa equipamento e arquiva/desarquiva cliente, preservando referências e histórico; arquivar cadastro não revoga acesso.
 
 **Chamado com o serviço já feito.** A lista pode trazer `chamados`, e isso tapa um buraco: o
 trabalho feito em campo, sem chamado aberto antes, não tinha como entrar. Ficava escrito nas
@@ -210,8 +202,7 @@ atendimento, e diz que veio de registo de campo. Um laudo que afirma uma recolha
 pior do que um histórico curto.
 
 A data obrigatória é a do atendimento, não a da importação, para o chamado cair na semana certa. Informe AAAA-MM-DD (dia de Santa Catarina, sem inventar hora) ou um instante ISO com fuso explícito. Como é
-registo do que já passou, não acende aviso de não lido para ninguém. Peça trocada entra também na
-ficha da máquina, para não ficarem duas listas a dizer coisas diferentes.
+registro do que já passou, não acende aviso de não lido para ninguém. Componentes da OS histórica ficam no histórico; não provam que ainda estão na máquina. A ficha atual só muda mediante indicação explícita e conferência.
 
 Recusa, nomeando o problema: status que não existe, data ausente, inválida ou no futuro, serviço sem dizer o que foi
 feito nem qual peça entrou, chamado apontando para máquina não cadastrada, e `ref` repetida.
@@ -262,11 +253,7 @@ O portão diferencia falha na verificação de acesso de acesso realmente penden
 quem mudou, quando, e o recado escrito para o cliente — e os dois lados veem a mesma linha do
 tempo. Os encerrados saem da lista de abertos sem sumir: ficam atrás de um botão.
 
-**Aviso de duas vias.** Toda mudança acende um **sino** no cabeçalho do outro lado, que se apaga
-ao abrir o chamado. Depois de confirmar o status, o botão **Avisar no WhatsApp** abre a conversa, por ação do Giba, com a
-mensagem já escrita — o que foi combinado, **a data**, o valor quando é orçamento, e o que o
-cliente tem de decidir. Sem número de OS e sem subtotais: ele não sabe o que é uma OS, e a
-decomposição peças/serviço só convida a negociar item a item.
+**Aviso de duas vias.** Atualizações relevantes acendem um **sino** no cabeçalho do outro lado. O aviso de leitura só baixa após confirmar a versão da OS efetivamente aberta; se mudou, volte aos chamados, atualize e abra novamente. Depois de confirmar o status, o botão **Avisar no WhatsApp** prepara uma prévia do contato e da mensagem; escolha abrir a conversa e envie manualmente. A mensagem inclui o que foi combinado, **a data**, o valor quando é orçamento e o que o cliente precisa decidir. Confira destinatário e conteúdo antes de enviar.
 
 **Cadastro de peças.** Código, descrição, unidade, preço de venda e onde serve. A descrição sugere
 as peças de chopeira do app de compressores — pressostato KP1, relé voltimétrico, capacitor de
@@ -289,13 +276,11 @@ e da empresa. A série aparece separada da etiqueta; a busca não altera nem ass
 Combine com situações de atraso, agenda de hoje, recolha/entrega sem data, orçamento vencido
 ou status. Os totais gerais continuam visíveis e o resultado filtrado é indicado separadamente.
 
-**Lista de trabalho CSV (v21).** O botão da Semana baixa no aparelho os chamados abertos que os
-filtros mostram: OS, etiqueta, nome do cliente, situação, etapa e data prevista. Não inclui telefone,
-documento, endereço, fotos, número de série ou preços; não envia nem compartilha nada. Guarde o
-arquivo em segurança por conter nomes de clientes. O CSV é UTF-8, separado por ponto e vírgula;
+**Lista de trabalho CSV (v72–73).** O botão da Semana baixa no aparelho todos os chamados abertos ou a conferir dos filtros atuais, inclusive outras páginas. O modo operacional padrão não inclui nome de cliente nem referências internas; o modo Conferência é uma escolha explícita para aquela exportação. Não inclui telefone, documento, endereço, fotos ou preços; não envia nem compartilha nada. Etiquetas e OS são identificadores, não anonimização. Guarde o arquivo com cuidado. O CSV é UTF-8, separado por ponto e vírgula;
 ao importar em planilha, use texto para a coluna Etiqueta para manter zeros à esquerda.
-Valores de texto que poderiam ser interpretados como fórmulas são neutralizados. Compromissos
-de duas horas podem terminar no dia seguinte, inclusive na virada do ano.
+Valores de texto que poderiam ser interpretados como fórmulas são neutralizados. Compromissos podem terminar no dia seguinte, inclusive na virada do ano; horário e duração são escolhidos/confirmados antes da integração.
+
+**Inventário e listas (v73–74).** Semana, Chamados e Chopeiras exibem 40 cartões por página sem limitar a pesquisa, os totais ou a exportação. Em Chopeiras, filtre fichas com informações pendentes, desconhecidas ou vínculo/etiqueta a conferir. O checklist CSV inclui todos os resultados filtrados, distingue o patrimônio das séries de componentes e deixa a conferência em campo em branco. Nomes/referências de cliente e séries efetivas só entram com opções independentes marcadas naquele download. Não inclui contatos, endereço, fotos, observações privadas ou valores.
 
 **Laudo com os ensaios que você faz.** Ao concluir, o app monta o laudo a partir da sua própria
 tabela de testes do app de compressores — protetor térmico, relé magnético e voltimétrico,
@@ -308,9 +293,7 @@ ruim.
 problema constatado, ensaios com a conclusão de cada um, o serviço executado item a item com data,
 peças substituídas com valores, a **ficha técnica** com cada componente marcado como original ou
 trocado, recomendações, as fotos do chamado e as duas linhas de assinatura. Cada laudo tem número
-próprio (`LAU-AAMMDD-XXXX`), e reeditar não renumera. Não é contador sequencial de propósito: um
-contador teria de ir ao servidor buscar o último número, e sem rede dois laudos sairiam iguais. No celular, o
-botão abre a folha de partilha e vai direto para o WhatsApp.
+próprio (`LAU-AAMMDD-XXXX`). Uma revisão nova preserva a versão anterior com seu contexto; orçamento aprovado não prova serviço executado ou peça substituída. **Baixar PDF** salva localmente, **Compartilhar PDF** abre a partilha quando escolhida. Cancelar não dispara download ou envio.
 
 **Aprovação do cliente, por escrito.** Quando o orçamento é enviado, aparecem no aplicativo dele os
 botões de **aprovar** e **não aprovar** — este último pedindo o motivo. A resposta fica gravada com
@@ -421,7 +404,7 @@ Publicando assim, as regras do Firestore continuam a ter de ser enviadas à part
 | `firebase.json`, `.firebaserc` | Hospedagem e projeto |
 | `manifest.webmanifest` | Nome, cores e ícones para instalar no celular |
 | `sw.js` | Faz o app abrir sem rede depois de instalado |
-| `testes/` | Os testes de unidade, as quatro suítes de navegador e o Firestore de mentira |
+| `testes/` | Os testes de unidade, as suítes de navegador e o Firestore de mentira |
 | `pecas-compressores.json` | Catálogo trazido do app de compressores — **dado gerado, não se edita à mão** |
 | `ferramentas/gerar-catalogo.mjs` | Gera o arquivo acima a partir do app de compressores |
 | `MANUAL-CLIENTE.md` | Guia de uma página para mandar ao cliente |
@@ -466,7 +449,7 @@ node testes/unidade.js
 
 Confere as regras do `nucleo.js`, a lista do service worker, o catálogo de peças e o que as
 regras do Firestore dizem — documento válido, prazo que vira o mês, orçamento que vence, soma de
-orçamento, o texto que o cliente lê, fluxo de status. **125 verificações em ~90 ms.**
+orçamento, o texto que o cliente lê, fluxo de status. **273 verificações do núcleo na versão 75**, incluindo datas em três fusos no CI.
 
 **Antes de publicar** (uns dois minutos):
 
@@ -476,20 +459,20 @@ node testes/rodar.js
 
 Confere a sintaxe de tudo, corre os testes de unidade, e só depois abre o aplicativo num Chromium
 de verdade, com um Firestore de mentira no lugar do Google, percorrendo os fluxos inteiros —
-**118 verificações**, incluindo importar equipamentos, juntar fotos, atualizar ficha e abrir chamado com o serviço já feito, trazer o catálogo do
+**54 suítes de navegador na versão 75**, incluindo importar equipamentos, juntar fotos, atualizar ficha, testes de falha e concorrência, cache íntegro, acessibilidade automatizada e telas de 320/390 px, abrir chamado com o serviço já feito, trazer o catálogo do
 Compressores inteiro e achar um relé pelo
 modelo do compressor, e gerar o PDF e conferir que o arquivo é mesmo um PDF, com a foto embutida. Detalhe do que cobre e do que **não** cobre
 em [`testes/LEIAME.md`](testes/LEIAME.md).
 
 ## O que ficou de fora, e porquê
 
-**Notificação push automática.** Exige um servidor para disparar — uma página estática não pode
-guardar a chave de envio — e isso pede o plano pago do Firebase. Enquanto isso o aviso sai pelo
+**Notificação push automática.** Não está implantada; exigiria um componente para disparar — uma página estática não pode
+guardar a chave de envio. Não foi contratado serviço novo. Enquanto isso o aviso sai pelo
 sino dentro do app e pelo WhatsApp, com a mensagem pronta. No iPhone, push exigiria ainda que o
 cliente tivesse o app na tela inicial.
 
 **Desconto e imposto no orçamento.** É soma de linhas: quantidade × valor, em dois grupos.
-Desconto, por ora, é uma linha de serviço com valor negativo.
+Valores e quantidades negativos ou inválidos são recusados; não há campo de desconto automático.
 
 ## Limitações conhecidas
 
@@ -505,7 +488,7 @@ Desconto, por ora, é uma linha de serviço com valor negativo.
 - **O cadastro é mantido pelo Giba.** O cliente lê e não corrige — de propósito, para não haver
   duas versões da mesma empresa.
 - **O orçamento não calcula imposto nem desconto.** É soma de linhas: quantidade × valor, em dois
-  grupos. Desconto, por enquanto, é uma linha de serviço com valor negativo.
+  grupos. Valores e quantidades negativos ou inválidos são recusados.
 
 ## Licença
 
