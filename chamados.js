@@ -105,7 +105,8 @@ function telaChamados(){
     '<div id="listaChamados">'+corpoChamados()+'</div>';
 }
 
-function ordensDaConta(){return ORDENS.filter(o=>EU.admin || (!!EU.clienteId && o.clienteId===EU.clienteId));}
+function ordemVisivel(o){return !!(o && (EU.admin || (!!EU.clienteId && o.clienteId===EU.clienteId)));}
+function ordensDaConta(){return ORDENS.filter(ordemVisivel);}
 function verNovidadesChamados(){
   window.__filtroChamados="todos";window.__buscaChamados="";
   irPara("chamados");

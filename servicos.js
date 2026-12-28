@@ -235,7 +235,9 @@ function blocoServicos(o){
 }
 
 function verOrdem(){
-  const o = editando.dados, s = status(o.status);
+  const o=editando?.dados;
+  if(!ordemVisivel(o)){ $("tela").innerHTML='<div class="alert yel">Chamado indisponível nesta conta.</div>';return; }
+  const s=status(o.status);
   const cho = CHOPEIRAS.find(c => c.id === o.chopeiraId && c.clienteId===o.clienteId);
 
   const linhaTempo = (o.historico || []).slice().reverse().map((h,i) => {
@@ -248,8 +250,9 @@ function verOrdem(){
       '</div></div>';
   }).join("");
 
-  const fotos = (o.fotos || []).map((f,i) =>
-    '<img id="of_' + i + '" class="foto" style="display:none" alt="Foto do chamado">').join("");
+  const fotos=(Array.isArray(o.fotos)?o.fotos:[]).map((f,i)=>
+    '<img id="of_'+i+'" class="foto" style="display:none" alt="Foto '+(i+1)+' do chamado">'+
+    '<div class="esc" id="of_aviso_'+i+'" hidden>Foto '+(i+1)+' indisponível; referência preservada.</div>').join("");
 
   $("tela").innerHTML =
     '<div class="card">' +
@@ -300,6 +303,7 @@ function verOrdem(){
 
       '<div class="btns"><button class="btn" onclick="irPara(\'chamados\')">Voltar</button></div>' +
     '</div>';
+  carregarFotosOrdem();
 }
 
 function painelAdmin(o){
