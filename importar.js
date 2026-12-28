@@ -99,7 +99,11 @@ function lerListaEquipamentos(texto, codigosExistentes, refsUsadas){
         problemas.push(onde + ': campo desconhecido "' + k + '".');
     });
 
-    const codigo = String(bruto.codigo || "").trim();
+    if(typeof bruto.codigo !== "string"){
+      problemas.push(onde + ': escreva o código de etiqueta entre aspas para preservar zeros à esquerda.');
+      return null;
+    }
+    const codigo = bruto.codigo.trim();
     if(!codigo){ problemas.push(onde + ": sem número de etiqueta."); return null; }
 
     const chave = codigo.toLowerCase();
@@ -200,7 +204,11 @@ function lerChamados(brutos, equipamentos, codigosExistentes, refsUsadas, proble
       problemas.push('A ref "' + ref + '" aparece duas vezes na lista.');
     refsNoTexto[ref.toLowerCase()] = true;
 
-    const codigo = String(bruto.chopeiraCodigo || "").trim();
+    if(typeof bruto.chopeiraCodigo !== "string"){
+      problemas.push(onde + ': escreva chopeiraCodigo entre aspas para preservar a etiqueta.');
+      return null;
+    }
+    const codigo = bruto.chopeiraCodigo.trim();
     if(!codigo){ problemas.push(onde + ": sem o número da chopeira."); return null; }
 
     const status = String(bruto.status || "").trim();
@@ -357,12 +365,76 @@ function oQueMuda(linha, atual){
   return {campos: campos, observacoes: observacoes, componentes: componentes, mantidos: mantidos};
 }
 
-/* Procura o equipamento cadastrado com este número. */
-function equipamentoPeloCodigo(codigo){
-  return CHOPEIRAS.find(c =>
-    String(c.codigo || "").toLowerCase() === String(codigo || "").toLowerCase());
+/* Nunca escolher o primeiro registro com etiqueta repetida.
+   Comparação preserva zeros e aceita apenas a própria etiqueta, não série. */
+const chaveEtiqueta = v => String(v == null ? "" : v).trim().toLowerCase();
+function equipamentosPeloCodigo(codigo){
+  const chave = chaveEtiqueta(codigo);
+  return CHOPEIRAS.filter(c => chaveEtiqueta(c.codigo) === chave);
 }
 
+function equipamentoPeloCodigo(codigo){
+  const encontrados = equipamentosPeloCodigo(codigo);
+  return encontrados.length === 1 ? encontrados[0] : null;
+}
+
+/* A conferência e a gravação usam os mesmos bloqueios. Uma máquina
+   homônima ou de outra empresa exige correção no arquivo/cadastro;
+   um código de máquina que só coincide com série de componente também
+   exige conferência manual. Não fazemos vínculo nem transferência. */
+function conferirIdentidades(lido, clienteId){
+  const codigos = [...new Set([...lido.equipamentos.map(e=>e.codigo),
+    ...lido.chamados.map(c=>c.chopeiraCodigo)])];
+  const problemas = [], alvos=[];
+  codigos.forEach(codigo=>{
+    const encontrados = equipamentosPeloCodigo(codigo);
+    if(encontrados.length > 1){
+      problemas.push('Etiqueta "'+codigo+'" aparece em mais de um cadastro. Confira os registros antes de importar.');
+      return;
+    }
+    if(encontrados.length===1){
+      const alvo=encontrados[0];
+      if(!alvo.clienteId || !CLIENTES.some(c=>c.id===alvo.clienteId)){
+        problemas.push('Etiqueta "'+codigo+'" sem empresa válida no cadastro. Corrija o vínculo antes de importar.');
+        return;
+      }
+      if(clienteId && alvo.clienteId!==clienteId){
+        problemas.push('Etiqueta "'+codigo+'" pertence a outra empresa ('+nomeCliente(alvo.clienteId)+'). Escolha a empresa correta ou separe a lista.');
+        return;
+      }
+      alvos.push(alvo);
+    } else {
+      const coincidencias=CHOPEIRAS.filter(c=>Array.isArray(c.componentes) &&
+        c.componentes.some(x=>x && x.serie && chaveEtiqueta(x.serie)===chaveEtiqueta(codigo)));
+      if(coincidencias.length){
+        problemas.push('Código "'+codigo+'" coincide com série de componente de equipamento cadastrado ('+
+          coincidencias.map(c=>c.codigo).join(", ")+'). Informe a etiqueta/patrimônio correto; série não é etiqueta.');
+      }
+    }
+  });
+  return {problemas,alvos};
+}
+
+/* Impressão somente em memória: detecta alterações do cadastro já
+   carregado entre a conferência e a gravação. Nenhuma gravação do
+   arquivo ou dos dados em armazenamento do navegador. */
+function assinaturaConferencia(lido,identidades){
+  const codigosChamado = new Set(lido.chamados.map(c=>c.ref.toLowerCase()));
+  const nomesPecas = new Set(lido.pecas.map(p=>String(p.descricao||"").toLowerCase()));
+  return JSON.stringify({
+    alvos: identidades.alvos,
+    refs: ORDENS.filter(o=>codigosChamado.has(String(o.refImportacao||"").toLowerCase()))
+      .map(o=>[o.id,o.refImportacao,o.chopeiraId]),
+    precos: PECAS.filter(p=>nomesPecas.has(String(p.descricao||"").toLowerCase()))
+      .map(p=>[p.id,p.descricao,p.precoVenda]),
+    problemas:identidades.problemas
+  });
+}
+
+function empresaDoCodigo(codigo){
+  const alvo= equipamentoPeloCodigo(codigo);
+  return alvo ? '<div class="dt">Empresa do cadastro: '+esc(nomeCliente(alvo.clienteId))+'</div>' : "";
+}
 
 /* ── A tela ───────────────────────────────────────────────────────── */
 function importarEquipamentos(){
@@ -420,7 +492,7 @@ function formImportarEquipamentos(){
       '<div class="esc" style="margin:6px 0">Escolha o arquivo, ou cole o conteúdo aqui embaixo.</div>' +
       '<textarea id="imp_texto" style="min-height:120px;font-family:ui-monospace,monospace;font-size:12px" ' +
         'placeholder=\'{"equipamentos": [ ... ]}\' ' +
-        'oninput="editando.dados.texto=this.value">' + esc(d.texto) + '</textarea>' +
+        'oninput="alterarTextoImportacao(this.value)">' + esc(d.texto) + '</textarea>' +
 
       '<div class="btns" style="margin-top:12px">' +
         '<button class="btn" onclick="conferirLista()">Conferir</button>' +
@@ -428,9 +500,10 @@ function formImportarEquipamentos(){
       '</div>' +
     '</div>' +
 
+    '<div id="imp_resultado">' +
     (lido ? resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei,
                                    chamadosNovos, chamadosSemMaquina, chamadosJaFeitos,
-                                   pecasNovas, pecasPreco, empresa) : "");
+                                   pecasNovas, pecasPreco, empresa) : "") + '</div>';
 }
 
 function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos, naoAchei,
@@ -509,7 +582,7 @@ function resultadoDaConferencia(lido, novos, comFotos, paraAtualizar, repetidos,
       paraAtualizar.map(linhaAtualizacao).join("") + '</div>' : '') +
     (repetidos.length
       ? '<h3>Já cadastrados, não mexo</h3><div class="esc">' +
-        repetidos.map(e => esc(e.codigo)).join(" · ") + '</div>'
+        repetidos.map(e => esc(e.codigo) + empresaDoCodigo(e.codigo)).join(" · ") + '</div>'
       : '') +
     (pecasPreco.length
       ? '<h3>Preços que mudam</h3><div class="tabelinha">' +
@@ -589,7 +662,7 @@ function linhaChamado(c){
   const rot = (STATUS.find(x => x.id === c.status) || {}).rot || c.status;
   const quando = c.quando ? dataCurta(c.quando.slice(0, 10)) : "";
   return '<div class="reg"><div class="top"><div style="min-width:0">' +
-    '<div class="nm">' + esc(c.chopeiraCodigo) + '</div>' +
+    '<div class="nm">' + esc(c.chopeiraCodigo) + '</div>' + empresaDoCodigo(c.chopeiraCodigo) +
     '<div class="dt">' + esc(rot) + (quando ? ' · ' + esc(quando) : '') + '</div>' +
     (c.problemaRelatado
       ? '<div class="dt">' + esc(c.problemaRelatado.slice(0, 90)) + '</div>' : '') +
@@ -612,7 +685,7 @@ function linhaAtualizacao(e){
   if(e.fotos.length) diz.push(e.fotos.length + ' foto' + (e.fotos.length === 1 ? '' : 's'));
 
   return '<div class="reg"><div class="top"><div style="min-width:0">' +
-    '<div class="nm">' + esc(e.codigo) + '</div>' +
+    '<div class="nm">' + esc(e.codigo) + '</div>' + empresaDoCodigo(e.codigo) +
     '<div class="dt">' + diz.join(' · ') + '</div>' +
     (m.mantidos.length
       ? '<div class="dt">não mexo em: ' +
@@ -633,7 +706,7 @@ function linhaConferencia(e){
      está, quando nada do cadastro é tocado. */
   if(e.acao === "sofotos" || e.acao === "naoachei"){
     return '<div class="reg"><div class="top"><div style="min-width:0">' +
-      '<div class="nm">' + esc(e.codigo) + '</div>' +
+      '<div class="nm">' + esc(e.codigo) + '</div>' + empresaDoCodigo(e.codigo) +
       '<div class="dt">' + (e.acao === "naoachei"
         ? 'não há equipamento com este número' : 'só fotos — o cadastro não é tocado') + '</div>' +
       '</div>' +
@@ -657,13 +730,22 @@ function linhaConferencia(e){
 }
 
 /* ── Os botões ────────────────────────────────────────────────────── */
+function alterarTextoImportacao(valor){
+  const d=editando.dados;
+  d.texto=valor;
+  d.lido=null;
+  d.conferencia=null;
+  trocarLista("imp_resultado", '<div class="esc">Texto alterado. Confira novamente antes de gravar.</div>');
+}
+
 function arquivoDaLista(input){
   const f = input.files && input.files[0];
   if(!f) return;
+  const tela=editando;
   const leitor = new FileReader();
   leitor.onload = () => {
-    editando.dados.texto = String(leitor.result || "");
-    editando.dados.lido = null;
+    if(editando!==tela) return;
+    alterarTextoImportacao(String(leitor.result || ""));
     telaChopeiras();
     conferirLista();
   };
@@ -671,25 +753,33 @@ function arquivoDaLista(input){
   leitor.readAsText(f);
 }
 
-/* Escolher a empresa tem de redesenhar: o botão de gravar só aparece
-   depois de haver empresa, e sem redesenhar ele ficava escondido para
-   sempre. Só não dava para ver com uma empresa só cadastrada, que é
-   escolhida sozinha — com duas, carregava-se o arquivo, escolhia-se a
-   empresa e não havia botão nenhum em que tocar. */
+/* Mudar de empresa refaz a conferência com o destino novo, nunca
+   reaproveita a decisão feita para a empresa anterior. */
 function escolherEmpresaDaLista(id){
-  editando.dados.clienteId = id;
-  telaChopeiras();
+  const d=editando.dados;
+  d.clienteId=id;
+  if(d.lido) conferirLista();
+  else telaChopeiras();
 }
 
 function conferirLista(){
+  const d=editando.dados;
   const campo = $("imp_texto");
-  if(campo) editando.dados.texto = campo.value;
-  const texto = (editando.dados.texto || "").trim();
-  if(!texto){ editando.dados.lido = null; return toast("Cole a lista, ou escolha o arquivo.", "err"); }
+  if(campo) d.texto = campo.value;
+  const texto = (d.texto || "").trim();
+  if(!texto){
+    d.lido=null;d.conferencia=null;
+    trocarLista("imp_resultado","");
+    return toast("Cole a lista, ou escolha o arquivo.", "err");
+  }
 
-  const existentes = CHOPEIRAS.map(c => String(c.codigo || "").toLowerCase());
+  const existentes = CHOPEIRAS.map(c => chaveEtiqueta(c.codigo));
   const refs = ORDENS.map(o => o.refImportacao).filter(Boolean);
-  editando.dados.lido = lerListaEquipamentos(texto, existentes, refs);
+  const lido = lerListaEquipamentos(texto, existentes, refs);
+  const identidades = conferirIdentidades(lido,d.clienteId);
+  lido.problemas.push(...identidades.problemas);
+  d.lido=lido;
+  d.conferencia={texto,clienteId:d.clienteId,assinatura:assinaturaConferencia(lido,identidades)};
   telaChopeiras();
 }
 
@@ -720,7 +810,16 @@ async function guardarFotos(fotos, clienteId){
 
 async function gravarLista(){
   const d = editando.dados;
-  if(!d.lido || d.lido.problemas.length) return toast("Confira a lista primeiro.", "err");
+  if(d.gravando) return;
+  if(!d.lido || d.lido.problemas.length || !d.conferencia) return toast("Confira a lista primeiro.", "err");
+  const texto=String($("imp_texto") ? $("imp_texto").value : d.texto || "").trim();
+  const identidades=conferirIdentidades(d.lido,d.clienteId);
+  if(texto!==d.conferencia.texto || d.clienteId!==d.conferencia.clienteId ||
+     identidades.problemas.length || assinaturaConferencia(d.lido,identidades)!==d.conferencia.assinatura){
+    d.lido=null;d.conferencia=null;
+    trocarLista("imp_resultado",'<div class="alert red">A lista, empresa ou cadastro mudou. Confira novamente. Nada foi gravado.</div>');
+    return;
+  }
 
   const novos = d.lido.equipamentos.filter(e => e.acao === "novo");
   const comFotos = d.lido.equipamentos.filter(e => e.acao === "sofotos");
@@ -734,6 +833,7 @@ async function gravarLista(){
      && !pecasNovas.length && !pecasPreco.length)
     return toast("Não há nada a fazer.", "ok");
 
+  d.gravando=true;
   const bt = $("btImportarEq");
   if(bt){ bt.disabled = true; bt.textContent = "Gravando…"; }
 
@@ -776,8 +876,7 @@ async function gravarLista(){
     /* Acrescentar, nunca substituir: quem já tinha posto uma foto à mão
        não a perde por importar as do documento. */
     for(const e of comFotos){
-      const alvo = CHOPEIRAS.find(c =>
-        String(c.codigo || "").toLowerCase() === e.codigo.toLowerCase());
+      const alvo = equipamentoPeloCodigo(e.codigo);
       if(!alvo) continue;
       const ids = await guardarFotos(e.fotos, alvo.clienteId || d.clienteId);
       fotosFeitas += ids.length;
@@ -907,8 +1006,12 @@ async function gravarLista(){
   }catch(err){
     toast("Parou no " + (feitos + 1) + "º: " + (err.message || err) +
           (feitos ? " (" + feitos + " já entraram)" : ""), "err");
-    if(bt){ bt.disabled = false; bt.textContent = "Tentar de novo"; }
+    d.gravando=false;d.lido=null;d.conferencia=null;
     await recarregar();
+    if(editando && editando.dados===d){
+      telaChopeiras();
+      trocarLista("imp_resultado",'<div class="alert red">Importação interrompida. Confira o que já entrou e considere apenas o que ainda falta, antes de nova conferência.</div>');
+    }
   }
 }
 

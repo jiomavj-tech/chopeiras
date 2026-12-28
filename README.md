@@ -132,6 +132,15 @@ metade.
 Campo escrito errado é recusado de propósito: `compressorModelo2` gravaria calado e o aplicativo
 nunca mais leria aquele valor. É melhor parar na conferência.
 
+**Proteções da conferência (v20).** Informe etiquetas e o campo chopeiraCodigo entre aspas, mantendo
+zeros à esquerda. Nunca se usa série de componente como etiqueta. A conferência recusa códigos
+duplicados no cadastro, incompatibilidade da empresa escolhida e código novo que coincida
+com série de componente já registrada; apresenta o proprietário real dos registros existentes.
+Se a lista, o destino ou o cadastro carregado mudar, confira novamente. Em interrupção, confira
+o que já entrou antes de preparar a lista restante; não repita automaticamente.
+A revisão não substitui a conferência de dados em outros aparelhos nem torna importação uma
+transação atômica no servidor.
+
 **Fotos.** A lista pode trazer fotos, embutidas como `data:image/jpeg;base64,...` — e um
 equipamento passa a poder ter **várias**: a máquina, o compressor, a plaqueta, a etiqueta de
 série. É isso que se quer olhar quando ela volta e ninguém lembra como estava. A ficha mostra
