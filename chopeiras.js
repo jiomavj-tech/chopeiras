@@ -60,7 +60,7 @@ function seriesBuscaChopeira(c,consulta){
 }
 
 const FILTROS_FICHAS=[
-  ["todas","Todas as fichas"],["pendentes","Com informações por conferir"],
+  ["todas","Todas as fichas"],["ativas","Em uso"],["desativadas","Desativadas (histórico preservado)"],["pendentes","Com informações por conferir"],
   ["provisoria","Provisórias"],["identificacao","Etiqueta, marca ou modelo"],
   ["compressor","Modelo no resumo do compressor"],["gas","Gás no resumo do compressor"],
   ["componentes","Sem componente identificado"],["foto","Sem referência de foto"],
@@ -78,7 +78,7 @@ function corpoChopeiras(){
   const filtro=EU.admin?(window.__filtroFichas||"todas"):"todas";
   const lista=visiveis.filter(c=>{
     const p=pendenciasFicha(c);
-    return (filtro==="todas" || (filtro==="pendentes"?p.length>0:
+    return (filtro==="todas" || (filtro==="ativas"?c.desativada!==true:filtro==="desativadas"?c.desativada===true:filtro==="pendentes"?p.length>0:
       p.some(x=>x.chave===filtro || (filtro==="desconhecido" && x.estado===filtro)))) &&
       combinaBusca(busca,[...camposBuscaChopeira(c),EU.admin ? nomeCliente(c.clienteId) : ""]);
   });
@@ -111,6 +111,7 @@ function cartaoChopeira(c){
     (c.tipo ? '<span class="pill">'+esc(c.tipo)+'</span>' : '') +
     (c.torneiras ? '<span class="pill">'+esc(c.torneiras)+' torneira'+(Number(c.torneiras)===1?"":"s")+'</span>' : '') +
     (c.compressorGas ? '<span class="pill cold">'+esc(c.compressorGas)+'</span>' : '') +
+    (c.desativada===true ? '<span class="pill pend">Desativada</span>' : '') +
     (c.provisorio ? '<span class="pill pend">ficha por completar</span>' : '') +
     (EU.admin ? pendenciasFicha(c).filter(p=>p.chave!=="provisoria").map(p=>'<span class="pill">'+esc(p.rot)+'</span>').join("") : '') +
   '</div></div>';
@@ -418,6 +419,7 @@ function verChopeira(){
         '<h2 class="mono" style="font-size:22px">'+esc(c.codigo||"sem número")+'</h2></div>' +
         (EU.admin ? '<button class="btn sm" onclick="editarChopeira(\''+c.id+'\')">Editar</button>' : '') +
       '</div>' +
+      (c.desativada===true?'<div class="alert yel">Equipamento desativado. Ficha, fotos e manutenção anterior continuam disponíveis.</div>':'') +
       (fotosDa(c).length
         ? '<div class="galeria">' + fotosDa(c).map((f, i) =>
             '<img id="fotoGrande' + i + '" class="foto" style="display:none" ' +
@@ -576,7 +578,7 @@ function formChopeira(){
       '<div class="btns">' +
         '<button class="btn pri" id="btSalvarCho" onclick="salvarChopeira()">Salvar</button>' +
         '<button class="btn" onclick="irPara(\'chopeiras\')">Cancelar</button>' +
-        (editando.id ? '<button class="btn dg" onclick="apagarChopeira()">Apagar</button>' : '') +
+        (editando.id ? '<button class="btn '+(d.desativada===true?'':'dg')+'" onclick="alterarUsoChopeira()">'+(d.desativada===true?'Reativar equipamento':'Desativar equipamento')+'</button>' : '') +
       '</div>' +
     '</div>';
 
@@ -713,15 +715,62 @@ async function salvarChopeira(){
   }finally{ficha.gravando=false;}
 }
 
-async function apagarChopeira(){
-  if(lerEnvioFicha())return toast("Confira a edição anterior antes de qualquer alteração.","err");
-  if(!confirm("Apagar esta chopeira? Não dá para desfazer. As fotos não serão apagadas automaticamente.")) return;
+/* Não apagar equipamento pelo app. O histórico pode ter referências
+   legadas, fotos e OS novas concorrentes. O cadastro permanece íntegro,
+   e apenas o estado de uso é alterado sob confirmação explícita. */
+async function alterarUsoChopeira(){
+  if(!EU.admin||editando?.tipo!=="chopeira"||!editando.id||editando.gravando||conferindoEnvioFicha)return;
+  const ficha=editando,conta=chaveCarga(),chave=chaveEnvioFicha(),banco=db;
+  const vigente=()=>EU.admin&&editando===ficha&&chaveCarga()===conta;
+  if(lerEnvioFicha(chave))return toast("Confira a edição anterior antes de qualquer alteração.","err");
+  if(!navigator.onLine&&!window.__demoLoja)return toast("Sem internet. Preserve o cadastro até a conexão voltar.","err");
+  const desativar=ficha.dados.desativada!==true;
+  if(!confirm(desativar?"Desativar este equipamento para novos chamados? O cadastro, fotos e histórico serão preservados. Para voltar a atender, reative-o.":"Reativar este equipamento para novos chamados?"))return;
+  ficha.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")].map(el=>({el,disabled:el.disabled}));
+  controles.forEach(x=>x.el.disabled=true);
+  let recibo=null;
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
   try{
-    await db.collection("chopeiras").doc(editando.id).delete();
+    const ref=banco.collection("chopeiras").doc(ficha.id);
+    const s=await ref.get({source:"server"});
+    if(!vigente())return;
+    if(!s.exists||s.metadata&&(s.metadata.fromCache||s.metadata.hasPendingWrites))throw erro("Equipamento não confirmado no servidor.");
+    const atual=s.data(),campos=["desativada","historicoUso"],conferencia=["codigo","clienteId",...campos];
+    const base=await provaImportacao(atual,conferencia);
+    if(base!==await provaImportacao(ficha.dados,conferencia))throw erro("O vínculo ou estado mudou. Atualize a ficha.");
+    if(atual.historicoUso!=null&&!Array.isArray(atual.historicoUso))throw erro("Histórico de uso antigo precisa de conferência. Nenhum dado será alterado.");
+    if(desativar){
+      // Admin lê todas as ordens; vínculo por ID é prioritário e etiqueta
+      // legada na mesma empresa também é considerada, sem inferir troca.
+      const q=await banco.collection("ordens").get({source:"server"});
+      if(!vigente())return;
+      if(q.metadata&&(q.metadata.fromCache||q.metadata.hasPendingWrites))throw erro("Não foi possível conferir os chamados no servidor.");
+      const possui=q.docs.some(d=>{
+        const o=d.data();
+        return !["entregue","cancelado"].includes(o.status) &&
+          (o.chopeiraId===ficha.id || (o.clienteId===atual.clienteId&&chaveEtiqueta(o.chopeiraCodigo)===chaveEtiqueta(atual.codigo)&&chaveEtiqueta(atual.codigo)));
+      });
+      if(possui)throw erro("Há chamado em aberto ou não conferido para esta máquina. Encerre o atendimento antes de desativar.");
+    }
+    const mudanca={desativada:desativar,historicoUso:[...(atual.historicoUso||[]),{desativada:desativar,quando:new Date().toISOString(),quem:EU.uid}]};
+    const antes=await provaImportacao(atual,campos),depois=await provaImportacao({...atual,...mudanca},campos);
+    if(!vigente())return;
+    recibo={colecao:"chopeiras",id:ref.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar o recibo. Nenhuma alteração iniciada.");}
+    await banco.runTransaction(async tx=>{
+      const snap=await tx.get(ref);
+      if(!vigente()||!snap.exists||await provaImportacao(snap.data(),conferencia)!==base)throw erro("Estado do equipamento mudou durante o envio. Confira.");
+      if(!vigente())throw erro("A conta ou cadastro mudou durante o envio.");
+      tx.update(ref,mudanca);
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
     await recarregar();
-    irPara("chopeiras");
-    toast("Chopeira apagada.", "ok");
-  }catch(e){
-    toast("Não deu para apagar: " + (e.message || e), "err");
-  }
+    if(vigente()){irPara("chopeiras");toast(desativar?"Equipamento desativado. Histórico e fotos preservados.":"Equipamento reativado.","ok");}
+  }catch(err){
+    if(recibo&&["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))retirarEnvioFicha(chave,recibo.id);
+    if(vigente()){toast((lerEnvioFicha(chave)?"Alteração sem confirmação. Confira o recibo. ":"Não deu: ")+(err.message||err),"err");if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();}
+  }finally{ficha.gravando=false;if(vigente())controles.forEach(x=>x.el.disabled=x.disabled);}
 }
+function apagarChopeira(){return toast("Exclusão física indisponível para preservar registros. Use Desativar equipamento.","err");}
