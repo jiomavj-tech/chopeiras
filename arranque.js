@@ -88,7 +88,7 @@ let db = null;
 let EU = { uid:null, email:"", nome:"", foto:"", papel:"cliente", clienteId:null, admin:false };
 
 function agMostrar(id){
-  ["agLoading","agLogin","agPendente","agSetup"].forEach(k=>{
+  ["agLoading","agLogin","agPendente","agFalha","agSetup"].forEach(k=>{
     const e = document.getElementById(k);
     if(e) e.style.display = (k === id ? "" : "none");
   });
@@ -100,7 +100,7 @@ function agEntrar(){
   firebase.auth().signInWithPopup(p).catch(e=>{
     const erro = document.getElementById("agErro");
     erro.style.display = "";
-    erro.innerHTML = "<b>Não deu para entrar.</b> " + (e && e.message ? e.message : "Tente de novo.");
+    erro.textContent = "Não deu para entrar. " + (e && e.message ? e.message : "Tente de novo.");
   });
 }
 function agSair(){ firebase.auth().signOut().then(()=>location.reload()); }
@@ -280,6 +280,7 @@ async function procurarAtualizacao(){
   }
 }
 
+let PORTAO_SEQ=0;
 const QUER_DEMO = /[?&]demo\b/.test(location.search);
 
 if(!CONFIGURADO || QUER_DEMO){
@@ -300,22 +301,26 @@ if(!CONFIGURADO || QUER_DEMO){
   pintarRede();
 
   firebase.auth().onAuthStateChanged(function(user){
+    const seq=++PORTAO_SEQ;
+    document.getElementById("authGate").style.display="flex";
+    if(typeof limparCarga==="function") limparCarga();
     ativarSincroniaUsuario(user ? user.uid : null);
     if(!user){ agMostrar("agLogin"); return; }
     agMostrar("agLoading");
-    portao(user);
+    portao(user,seq);
   });
 }
 
 /* O portão decide três coisas: quem é a pessoa, se está liberada,
    e a qual empresa pertence. */
-async function portao(user){
+async function portao(user, seq=PORTAO_SEQ){
   const email = (user.email || "").toLowerCase();
   const admin = email === ADMIN_EMAIL.toLowerCase();
   const ref = db.collection("usuarios").doc(user.uid);
 
   try{
     let snap = await ref.get();
+    if(seq!==PORTAO_SEQ) return;
 
     /* O convite é o que liga a pessoa à empresa. É conferido em TODO
        acesso, e não só no primeiro: quem entrou antes de o administrador
@@ -330,6 +335,7 @@ async function portao(user){
 
     if(!snap.exists){
       const cv = await convite();
+      if(seq!==PORTAO_SEQ) return;
       await ref.set({
         nome:  user.displayName || "",
         email: email,
@@ -349,6 +355,7 @@ async function portao(user){
       const d0 = snap.data() || {};
       if(!admin && d0.ativo !== true){
         const cv = await convite();
+        if(seq!==PORTAO_SEQ) return;
         if(cv){
           await ref.update({ativo: true, clienteId: cv.clienteId});
           snap = await ref.get();
@@ -356,6 +363,7 @@ async function portao(user){
       }
     }
 
+    if(seq!==PORTAO_SEQ) return;
     const d = snap.data() || {};
     if(admin || d.ativo === true){
       EU = {
@@ -373,8 +381,8 @@ async function portao(user){
       document.getElementById("agEmail").textContent = user.email || "";
       agMostrar("agPendente");
     }
-  }catch(e){
-    document.getElementById("agEmail").textContent = user.email || "";
-    agMostrar("agPendente");
+  }catch(_){
+    if(seq!==PORTAO_SEQ) return;
+    agMostrar("agFalha");
   }
 }

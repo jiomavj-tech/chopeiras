@@ -266,7 +266,11 @@ function semear(){
 
 async function atualizar(){
   toast("Atualizando…");
-  await recarregar();
+  const resultado=await recarregar();
   desenhar();
-  toast("Pronto.", "ok");
+  if(resultado==="servidor") toast("Dados atualizados.", "ok");
+  else if(resultado==="local") toast("Dados do aparelho; atualização não confirmada.", "");
+  else if(resultado==="carregado") toast("Dados carregados.", "ok");
+  // Falha já avisada por recarregar; nunca substituir por 'Pronto'.
+
 }

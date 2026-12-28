@@ -231,6 +231,13 @@ erros, e só somem após conferência manual. Se a persistência não estiver di
 que a escrita esteja guardada no aparelho; mantenha o app aberto. Não reenvie uma operação sem
 conferir o registro, especialmente pedidos e orçamentos.
 
+**Estado da consulta (v23).** O botão de atualizar só confirma atualização do servidor quando
+as consultas retornam confirmação. Dados locais são identificados; se a consulta falhar, o aviso
+continua visível e os registros anteriores da mesma conta não são apresentados como recém-atualizados.
+Sem carga inicial, a tela mostra tentativa de carregar em vez de uma lista vazia enganadora.
+Ao trocar de conta/papel, os dados anteriores são limpos da tela e respostas antigas são descartadas.
+O portão diferencia falha na verificação de acesso de acesso realmente pendente.
+
 **Status e linha do tempo.** Catorze estados, de *chamado aberto* a *entregue*. Cada mudança guarda
 quem mudou, quando, e o recado escrito para o cliente — e os dois lados veem a mesma linha do
 tempo. Os encerrados saem da lista de abertos sem sumir: ficam atrás de um botão.

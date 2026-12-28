@@ -128,3 +128,7 @@ ol.passos li{margin-bottom:7px}
 .semanaLinha{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin-top:8px}
 .semanaLinha .btn{min-height:42px}
 .semanaFiltros input,.semanaFiltros select{min-height:42px}
+
+#faixaCarga{padding:9px 14px;text-align:center;font-size:13px;line-height:1.4;color:var(--warn);background:#E0B34122}
+#faixaCarga.falha{color:var(--danger);background:#E0655522}
+#faixaCarga[hidden]{display:none}
