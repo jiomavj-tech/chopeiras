@@ -178,6 +178,9 @@ function montarLaudo(dados, imagens){
   f.risco(PAG.ml, f.y, PAG.w - PAG.mr, f.y, COR.linha, 1);
   f.y -= 20;
 
+  if(dados.legado)f.paragrafo("Reemissão de registro legado: contexto original não armazenado; dados disponíveis na geração.",PAG.ml,f.LU,9,false,COR.fraca,12);
+  else f.paragrafo("Revisão "+dados.revisao+" · contexto registrado na emissão; referências de evidência conferidas.",PAG.ml,f.LU,9,false,COR.fraca,12);
+
   /* ── cliente e equipamento, lado a lado ── */
   const meia = (f.LU - 18) / 2;
   const yTopo = f.y;
@@ -481,6 +484,27 @@ function podeLaudo(o){
 }
 
 /* ── o que os dois lados veem, depois de emitido ── */
+function revisaoLaudo(l){return Number.isSafeInteger(l?.revisao)&&l.revisao>0?l.revisao:1;}
+function laudoVinculado(l,o){
+  return !!l && (!l.contexto || (l.contexto.clienteId===o.clienteId && l.contexto.chopeiraId===o.chopeiraId));
+}
+function historicoLaudos(o){return Array.isArray(o.laudosAnteriores)?o.laudosAnteriores:[];}
+function blocoHistoricoLaudo(o){
+  const anteriores=historicoLaudos(o);
+  if(!anteriores.length)return "";
+  return '<h3>Revisões anteriores preservadas</h3>'+anteriores.map((l,i)=>{
+    if(!laudoVinculado(l,o))return '<div class="esc">Revisão anterior indisponível neste vínculo.</div>';
+    return '<details class="itemOrc"><summary>'+esc(l.numero||"Laudo anterior")+' · Revisão '+revisaoLaudo(l)+' · '+esc(quando(l.emitidoEm))+'</summary>'+
+      (l.tecnico?'<div class="esc">Técnico: '+esc(l.tecnico)+'</div>':'')+
+      (l.problemaConstatado?'<div><b>Problema constatado</b><div class="muted" style="white-space:pre-wrap">'+esc(l.problemaConstatado)+'</div></div>':'')+
+      (Array.isArray(l.componentes)?l.componentes.filter(Boolean).map(x=>'<div><b>'+esc(x.nome)+'</b><div style="white-space:pre-wrap">'+esc(x.ensaios)+'</div><div>'+esc(x.conclusao)+'</div></div>').join(""):'')+
+      (l.servicoExecutado?'<div><b>Serviço executado</b><div style="white-space:pre-wrap">'+esc(l.servicoExecutado)+'</div></div>':'')+
+      (l.recomendacoes?'<div><b>Recomendações</b><div style="white-space:pre-wrap">'+esc(l.recomendacoes)+'</div></div>':'')+
+      (Array.isArray(l.pecas)&&l.pecas.length?'<div><b>Peças registradas</b><div>'+l.pecas.filter(Boolean).map(p=>esc(p.qtd)+' × '+esc(p.descricao)+(l.contexto?.aprovado?' · '+esc(valorOrcTexto(p.valorUnit)):'')).join("<br>")+'</div></div>':'')+
+      (l.contexto?'<button class="btn sm" id="btPdfRev'+i+'" onclick="baixarLaudo('+i+')">Baixar PDF da revisão</button>':
+        '<div class="esc">Registro legado preservado. O contexto documental original não foi armazenado; não será reconstruído como PDF antigo.</div>')+'</details>';
+  }).join("");
+}
 function blocoLaudo(o){
   const l = o.laudo;
   if(!l) return EU.admin && podeLaudo(o)
@@ -490,6 +514,7 @@ function blocoLaudo(o){
       'o que foi ensaiado e o que foi trocado.</div>'
     : '';
 
+  if(!laudoVinculado(l,o))return '<h3>Laudo</h3><div class="alert yel">Laudo indisponível neste vínculo. Confira a empresa e a OS.</div>';
   const comp = (l.componentes || []).map(c =>
     '<div style="margin-bottom:10px">' +
       '<div style="font-weight:700">' + esc(c.nome) + '</div>' +
@@ -501,7 +526,8 @@ function blocoLaudo(o){
 
   return '<h3>Laudo</h3>' +
     '<div class="alert grn" style="margin-top:0"><b>Laudo emitido</b> em ' +
-      esc(quando(l.emitidoEm)) + (l.tecnico ? ' por ' + esc(l.tecnico) : '') + '.</div>' +
+      esc(quando(l.emitidoEm)) + (l.tecnico ? ' por ' + esc(l.tecnico) : '') + ' · Revisão '+revisaoLaudo(l)+'.</div>' +
+    (!l.contexto?'<div class="esc">Laudo legado: o PDF será uma reemissão com dados disponíveis, não o arquivo original.</div>':'<div class="esc">A revisão conserva seu contexto e referências de evidência.</div>') +
     (l.problemaConstatado ? '<div style="margin-top:10px"><b>Problema constatado</b>' +
       '<div class="muted" style="white-space:pre-wrap">' + esc(l.problemaConstatado) + '</div></div>' : '') +
     (comp ? '<div style="margin-top:12px"><b>Ensaios realizados</b><div style="margin-top:6px">' +
@@ -512,13 +538,15 @@ function blocoLaudo(o){
       '<div class="muted" style="white-space:pre-wrap">' + esc(l.recomendacoes) + '</div></div>' : '') +
     '<div class="btns">' +
       '<button class="btn pri" id="btPdf" onclick="baixarLaudo()">Baixar o PDF</button>' +
-      (EU.admin ? '<button class="btn" onclick="montarLaudoForm()">Refazer</button>' : '') +
-    '</div>';
+      (EU.admin ? '<button class="btn" onclick="montarLaudoForm()">Refazer como revisão</button>' : '') +
+    '</div>'+blocoHistoricoLaudo(o);
 }
 
 /* ── o formulário, só do lado do Giba ── */
 function montarLaudoForm(){
-  const o = editando.dados, l = o.laudo;
+  const o=editando?.dados,l=o?.laudo;
+  if(!EU.admin || !ordemVisivel(o) || lerEnvioFicha())return toast("Confira a alteração anterior antes de emitir laudo.","err");
+  if((!l && !podeLaudo(o)) || (l && !laudoVinculado(l,o)))return toast("Confira a situação e vínculo da OS.","err");
   const aprovado = o.decisaoCliente && o.decisaoCliente.valor === "aprovado";
   const pecasDoOrcamento = (aprovado && o.orcamento ? o.orcamento.itens : [])
     .filter(i => i.tipo === "peca")
@@ -556,14 +584,15 @@ function formLaudo(){
     '</div>';
 
   return '<div style="border-top:1px solid var(--line);margin-top:16px;padding-top:4px">' +
-    '<h3>Emitir o laudo</h3>' +
+    '<h3>'+(editando.dados.laudo?"Nova revisão do laudo":"Emitir o laudo")+'</h3>' +
+    (editando.dados.laudo?'<div class="alert yel">A versão anterior será preservada. Corrija somente o que foi conferido; não substitua evidências históricas.</div>':'') +
     '<div class="alert blu" style="margin-top:0">Os textos de ensaio vêm da sua tabela de testes ' +
       'do app de compressores. <b>Escolha só o que você mediu</b>, e corrija o texto se o ' +
       'ensaio foi outro — quem assina é você.</div>' +
 
     '<label>Problema constatado</label>' +
     '<textarea id="l_constatado" placeholder="Pressostato de baixa não fechava o contato, ' +
-      'deixando o compressor sem partir." style="min-height:80px">' +
+      'deixando o compressor sem partir." style="min-height:80px" oninput="mudarCampoLaudo(\'problemaConstatado\',this.value)">' +
       esc(e.problemaConstatado) + '</textarea>' +
 
     '<h3>Ensaios realizados</h3>' +
@@ -585,7 +614,7 @@ function formLaudo(){
 
     '<h3>Serviço executado</h3>' +
     '<textarea id="l_servico" placeholder="Substituído o pressostato de baixa, refeita a ' +
-      'conexão elétrica e testado o ciclo completo." style="min-height:80px">' +
+      'conexão elétrica e testado o ciclo completo." style="min-height:80px" oninput="mudarCampoLaudo(\'servicoExecutado\',this.value)">' +
       esc(e.servicoExecutado) + '</textarea>' +
 
     '<h3>Peças substituídas</h3>' +
@@ -601,10 +630,10 @@ function formLaudo(){
 
     '<h3>Recomendações</h3>' +
     '<textarea id="l_recomenda" placeholder="Recomendada a limpeza do condensador a cada ' +
-      'três meses.">' + esc(e.recomendacoes) + '</textarea>' +
+      'três meses." oninput="mudarCampoLaudo(\'recomendacoes\',this.value)">' + esc(e.recomendacoes) + '</textarea>' +
 
     '<label>Assina o laudo</label>' +
-    '<input id="l_tecnico" value="' + esc(e.tecnico) + '">' +
+    '<input id="l_tecnico" value="' + esc(e.tecnico) + '" oninput="mudarCampoLaudo(\'tecnico\',this.value)">' +
 
     '<div class="btns">' +
       '<button class="btn pri" id="btLaudo" onclick="salvarLaudo()">Salvar o laudo</button>' +
@@ -613,7 +642,9 @@ function formLaudo(){
   '</div>';
 }
 
+function mudarCampoLaudo(k,v){if(!editando.laudo.gravando)editando.laudo[k]=v;}
 function porEnsaio(sel){
+  if(editando.laudo.gravando)return;
   const v = sel.value;
   sel.value = "";
   if(!v) return;
@@ -635,164 +666,197 @@ function porEnsaio(sel){
 }
 function mudarEnsaio(i, campo, valor){
   const c = editando.laudo.componentes[i];
-  if(c) c[campo] = valor;      /* sem redesenhar: o cursor ficaria para trás */
+  if(c && !editando.laudo.gravando) c[campo] = valor;      /* sem redesenhar: o cursor ficaria para trás */
 }
-function tirarEnsaio(i){ editando.laudo.componentes.splice(i,1); verOrdem(); }
-function tirarPecaLaudo(i){ editando.laudo.pecas.splice(i,1); verOrdem(); }
+function tirarEnsaio(i){if(editando.laudo.gravando)return;editando.laudo.componentes.splice(i,1);verOrdem();}
+function tirarPecaLaudo(i){if(editando.laudo.gravando)return;editando.laudo.pecas.splice(i,1);verOrdem();}
 
-async function salvarLaudo(){
-  const e = editando.laudo, o = editando.dados;
-  const laudo = {
-    problemaConstatado: $("l_constatado").value.trim(),
-    componentes: e.componentes.filter(c => c.nome).map(c => ({
-      nome: c.nome, ensaios: (c.ensaios||"").trim(), conclusao: (c.conclusao||"").trim()})),
-    servicoExecutado: $("l_servico").value.trim(),
-    recomendacoes: $("l_recomenda").value.trim(),
-    pecas: e.pecas,
-    tecnico: $("l_tecnico").value.trim() || "Giba Soluções",
-    emitidoEm: new Date().toISOString(),
-    /* reeditar não renumera: o laudo que já saiu tem de continuar o mesmo */
-    numero: (o.laudo && o.laudo.numero) || numeroLaudo()
+function contextoLaudo(o,c,cho,fotoProvas=[]){
+  const comparacao=compararComponentes(cho.fichaOriginal?.itens,cho.componentes);
+  const itens=comparacao.atuais.map(({novo:x,antes,estado})=>({
+    tipo:String(x.tipo||""),resumo:resumoRegistroComponente(x),
+    estado:!cho.fichaOriginal?"sem referência":estado==="igual"?"registro igual":estado==="revisado"?"dados revistos":"novo registro",
+    era:estado==="revisado"?resumoRegistroComponente(antes):""
+  }));
+  comparacao.retirados.forEach(x=>itens.push({tipo:String(x.tipo||""),resumo:"",estado:"não consta",era:resumoRegistroComponente(x)}));
+  const aprovado=o.decisaoCliente?.valor==="aprovado";
+  return {
+    clienteId:o.clienteId,chopeiraId:o.chopeiraId,numero:String(o.numero||""),chopeiraCodigo:String(o.chopeiraCodigo||""),
+    cliente:{nome:String(c.nomeFantasia||c.razaoSocial||""),razao:c.razaoSocial&&c.nomeFantasia?String(c.razaoSocial):"",
+      cnpj:c.cnpj?cnpjFormatado(c.cnpj):"",endereco:String(c.endereco||""),cidade:[c.cidade,c.uf].filter(Boolean).join(" · ")},
+    equipamento:{codigo:"Chopeira "+(cho.codigo||o.chopeiraCodigo||""),marcaModelo:[cho.marca,cho.modelo].filter(Boolean).join(" "),
+      tipo:cho.tipo?cho.tipo+(cho.torneiras?" · "+cho.torneiras+" torneiras":""):"",
+      compressor:[cho.compressorMarca,cho.compressorModelo,cho.compressorHp].filter(Boolean).join(" "),
+      gas:cho.compressorGas?"Gás "+cho.compressorGas:""},
+    problemaRelatado:String(o.problemaRelatado||""),
+    ficha:{desde:cho.fichaOriginal?dataCurta(String(cho.fichaOriginal.quando).slice(0,10)):"",itens},
+    servicos:(Array.isArray(o.servicos)?o.servicos:[]).map(x=>({quando:dataCurta(String(x.quando).slice(0,10)),tipo:String(x.tipo||""),
+      detalhe:String(x.detalhe||""),peca:x.componente?String(x.componente.tipo||"")+": "+resumoComponente(x.componente):""})),
+    aprovado,totais:aprovado&&o.orcamento?valorOrcTexto(o.orcamento.total):"",
+    fotos:Array.isArray(o.fotos)?o.fotos.slice():[],fotoProvas
   };
-  if(!laudo.problemaConstatado && !laudo.servicoExecutado){
-    return toast("Um laudo sem problema constatado nem serviço executado não diz nada.", "err");
-  }
-
-  const b = $("btLaudo"); if(b) b.disabled = true;
+}
+async function salvarLaudo(){
+  if(!EU.admin || editando?.modo!=="laudo" || editando.laudo.gravando || conferindoEnvioFicha)return;
+  const tela=editando,e=tela.laudo,o=tela.dados,conta=chaveCarga(),chave=chaveEnvioFicha();
+  const vigente=()=>editando===tela && chaveCarga()===conta;
+  if(lerEnvioFicha(chave))return toast("Confira a edição anterior antes de emitir o laudo.","err");
+  if(!navigator.onLine && !window.__demoLoja)return toast("Sem internet. Preserve o formulário até voltar a conexão.","err");
+  if((!o.laudo&&!podeLaudo(o)) || (o.laudo&&!laudoVinculado(o.laudo,o)))
+    return toast("Confira a situação e vínculo desta OS.","err");
+  if(o.laudosAnteriores!=null && !Array.isArray(o.laudosAnteriores))
+    return toast("Histórico legado precisa de conferência manual. Não será substituído.","err");
+  if(!o.clienteId || !o.chopeiraId)return toast("Confira a empresa e equipamento vinculados à OS.","err");
+  const anteriores=historicoLaudos(o);
+  const laudo={
+    problemaConstatado:$("l_constatado").value.trim(),
+    componentes:e.componentes.filter(c=>c.nome).map(c=>({nome:c.nome,ensaios:(c.ensaios||"").trim(),conclusao:(c.conclusao||"").trim()})),
+    servicoExecutado:$("l_servico").value.trim(),recomendacoes:$("l_recomenda").value.trim(),
+    pecas:JSON.parse(JSON.stringify(e.pecas||[])),tecnico:$("l_tecnico").value.trim(),
+    emitidoEm:new Date().toISOString(),numero:o.laudo?.numero||numeroLaudo(),
+    revisao:o.laudo?anteriores.reduce((max,x)=>Math.max(max,revisaoLaudo(x)),revisaoLaudo(o.laudo))+1:1
+  };
+  if(!laudo.problemaConstatado&&!laudo.servicoExecutado)
+    return toast("Um laudo sem problema constatado nem serviço executado não diz nada.","err");
+  if(!laudo.tecnico)return toast("Informe quem assina o laudo.","err");
+  if(o.laudo && !confirm("Emitir a nova revisão? A versão anterior e seu contexto serão preservados."))return;
+  const camposOS=["clienteId","chopeiraId","status","numero","chopeiraCodigo","problemaRelatado","laudo","laudosAnteriores","orcamento","decisaoCliente","servicos","fotos"];
+  const camposCli=["nomeFantasia","razaoSocial","cnpj","endereco","cidade","uf"];
+  const camposMaq=["clienteId","codigo","marca","modelo","tipo","torneiras","compressorMarca","compressorModelo","compressorHp","compressorGas","componentes","fichaOriginal"];
+  e.gravando=true;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")].map(el=>({el,disabled:el.disabled}));
+  controles.forEach(x=>x.el.disabled=true);
+  let recibo=null;
+  const erro=msg=>Object.assign(new Error(msg),{code:"invalid-argument"});
+  const valido=s=>s?.exists && !(s.metadata&&(s.metadata.fromCache||s.metadata.hasPendingWrites));
   try{
-    await db.collection("ordens").doc(o.id).update({
-      laudo: laudo,
-      naoLidoCliente: true,
-      atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
-    });
-    o.laudo = laudo;
-    o.naoLidoCliente = true;
-    editando.modo = null;
-    verOrdem();
-    desenharSino();
-    toast("Laudo emitido. O cliente já pode baixar o PDF.", "ok");
+    const ref=db.collection("ordens").doc(o.id),cli=db.collection("clientes").doc(o.clienteId),maq=db.collection("chopeiras").doc(o.chopeiraId);
+    const baseOS=await provaImportacao(o,camposOS);
+    const [s,c,m]=await Promise.all([ref.get({source:"server"}),cli.get({source:"server"}),maq.get({source:"server"})]);
+    if(!vigente())return;
+    if(!valido(s)||await provaImportacao(s.data(),camposOS)!==baseOS)throw erro("A OS mudou no servidor. Confira antes de emitir.");
+    if(!valido(c)||!valido(m)||m.data().clienteId!==o.clienteId)throw erro("Vínculo de empresa/equipamento não confirmado.");
+    const atual=s.data(),cliente=c.data(),maquina=m.data();
+    const baseCli=await provaImportacao(cliente,camposCli),baseMaq=await provaImportacao(maquina,camposMaq);
+    const fotoProvas=[];
+    for(const id of (Array.isArray(atual.fotos)?atual.fotos:[])){
+      if(!vigente())return;
+      let sha=null;
+      if(typeof id!=="string"||!id){fotoProvas.push({id:String(id??""),sha:null});continue;}
+      try{
+        const f=await db.collection("fotos").doc(id).get({source:"server"});
+        if(!vigente())return;
+        const url=valido(f)?urlFotoOrdem(f.data(),atual):null;
+        if(url && /^data:image\/jpeg;base64,/i.test(url)){
+          const bytes=bytesDeDataUrl(url);
+          if(bytes[0]===0xff&&bytes[1]===0xd8&&await medirImagem(url))sha=await hashImportacao(url);
+        }
+      }catch(_){/* ausência explícita, não inventa evidência */}
+      fotoProvas.push({id,sha});
+    }
+    laudo.contexto=contextoLaudo(atual,cliente,maquina,fotoProvas);
+    if(!vigente())return;
+    const mudanca={laudo,naoLidoCliente:true,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+    if(atual.laudo)mudanca.laudosAnteriores=historicoLaudos(atual).concat([atual.laudo]);
+    // Margem conservadora: não descartamos revisão ou foto para caber na OS.
+    if(new TextEncoder().encode(JSON.stringify({...atual,...mudanca})).length>800000)
+      throw erro("O histórico está grande demais para nova revisão. Exporte e confira manualmente; nenhuma versão será apagada.");
+    const campos=["laudo","laudosAnteriores"],antes=await provaImportacao(atual,campos),depois=await provaImportacao({...atual,...mudanca},campos);
+    if(!vigente())return;
+    recibo={colecao:"ordens",id:ref.id,campos,antes,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erro("Não foi possível guardar recibo; nenhuma gravação iniciada.");}
+    await db.runTransaction(async tx=>{
+      const osAtual=await tx.get(ref),cliAtual=await tx.get(cli),maqAtual=await tx.get(maq);
+      if(!vigente()||!osAtual.exists||!cliAtual.exists||!maqAtual.exists ||
+        await provaImportacao(osAtual.data(),camposOS)!==baseOS ||
+        await provaImportacao(cliAtual.data(),camposCli)!==baseCli ||
+        await provaImportacao(maqAtual.data(),camposMaq)!==baseMaq)
+        throw erro("OS, cliente ou ficha mudou durante a emissão. Confira novamente.");
+      for(const prova of fotoProvas.filter(x=>x.sha)){
+        const f=await tx.get(db.collection("fotos").doc(prova.id));
+        const url=f.exists?urlFotoOrdem(f.data(),osAtual.data()):null;
+        if(!url||await hashImportacao(url)!==prova.sha)throw erro("Evidência fotográfica mudou durante a emissão.");
+      }
+      if(!vigente())throw erro("Conta ou tela mudou durante a emissão.");
+      tx.update(ref,mudanca);
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    if(!vigente())return;
+    await recarregar();
+    if(vigente()){await abrirOrdem(o.id);toast(o.laudo?"Revisão emitida e confirmada. Versão anterior preservada.":"Laudo emitido e confirmado. O cliente pode baixar o PDF.","ok");}
   }catch(err){
-    toast("Não deu para salvar: " + (err.message || err), "err");
-    if(b) b.disabled = false;
-  }
+    if(recibo&&["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))
+      retirarEnvioFicha(chave,recibo.id);
+    if(vigente()){
+      toast((lerEnvioFicha(chave)?"Laudo sem confirmação. Confira o recibo antes de repetir. ":"Não deu para salvar: ")+(err.message||err),"err");
+      controles.forEach(x=>x.el.disabled=x.disabled);
+      if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();
+    }
+  }finally{e.gravando=false;}
 }
 
 /* ── o PDF ── */
-async function baixarLaudo(){
-  const ficha=editando,o=ficha?.dados,l=o?.laudo,conta=chaveCarga(),empresa=o?.clienteId;
-  const refsFoto=Array.isArray(o?.fotos)?o.fotos.slice():[];
-  const vigente=()=>editando===ficha && ficha?.tipo==="verOrdem" && ficha.id===o.id &&
-    chaveCarga()===conta && ordemVisivel(o) && o.clienteId===empresa && o.laudo===l &&
-    JSON.stringify(Array.isArray(o.fotos)?o.fotos:[])===JSON.stringify(refsFoto);
-  if(!l || !vigente())return;
-  const b = $("btPdf");
-  if(b){ b.disabled = true; b.textContent = "Montando…"; }
+async function baixarLaudo(indice=null){
+  const ficha=editando,o=ficha?.dados,conta=chaveCarga(),empresa=o?.clienteId;
+  const escolher=()=>indice===null?o?.laudo:historicoLaudos(o)[indice];
+  const l=escolher();
+  if(!l || !ordemVisivel(o) || !laudoVinculado(l,o))return;
+  if(indice!==null && !l.contexto)return toast("O contexto original deste laudo legado não foi armazenado. O registro anterior permanece disponível.","err");
+  const legado=!l.contexto;
+  const c=CLIENTES.find(x=>x.id===empresa)||{},cho=CHOPEIRAS.find(x=>x.id===o.chopeiraId&&x.clienteId===empresa)||{};
+  const ctx=l.contexto||contextoLaudo(o,c,cho),refsFoto=Array.isArray(ctx.fotos)?ctx.fotos.slice():[];
+  const vigente=()=>editando===ficha && ficha?.tipo==="verOrdem" && ficha.id===o.id && chaveCarga()===conta &&
+    ordemVisivel(o) && o.clienteId===empresa && escolher()===l && laudoVinculado(l,o) &&
+    (!legado||JSON.stringify(Array.isArray(o.fotos)?o.fotos:[])===JSON.stringify(refsFoto));
+  if(!vigente())return;
+  const botaoId=indice===null?"btPdf":"btPdfRev"+indice,b=$(botaoId);
+  if(b){b.disabled=true;b.textContent="Montando…";}
   try{
-    const c = CLIENTES.find(x => x.id === o.clienteId) || {};
-    const cho = CHOPEIRAS.find(x => x.id === o.chopeiraId && x.clienteId === o.clienteId) || {};
-
-    /* As fotos do chamado entram no laudo: são a prova do estado em que
-       o equipamento chegou. */
-    const imagens = {};
-    let n=0,indisponiveis=0;
+    const imagens={};let n=0,indisponiveis=0;
     for(const fid of refsFoto){
       if(!vigente())return;
       try{
+        const prova=Array.isArray(ctx.fotoProvas)?ctx.fotoProvas.find(x=>x.id===fid):null;
+        // Uma referência indisponível na emissão não vira evidência de
+        // uma revisão anterior por aparecer mais tarde.
+        if(!legado&&!prova?.sha){indisponiveis++;continue;}
+        if(typeof fid!=="string"||!fid){indisponiveis++;continue;}
         const snap=await db.collection("fotos").doc(fid).get();
         if(!vigente())return;
         const url=snap.exists?urlFotoOrdem(snap.data(),o):null;
-        // O escritor PDF aceita JPEG bruto (DCTDecode), não outros formatos.
-        if(!url || !/^data:image\/jpeg;base64,/i.test(url)){indisponiveis++;continue;}
+        if(!url||!/^data:image\/jpeg;base64,/i.test(url)){indisponiveis++;continue;}
+        if(!legado&&await hashImportacao(url)!==prova.sha){indisponiveis++;continue;}
+        if(!vigente())return;
         const dim=await medirImagem(url);
         if(!vigente())return;
         const bytes=bytesDeDataUrl(url);
-        if(!dim || bytes[0]!==0xff || bytes[1]!==0xd8){indisponiveis++;continue;}
+        if(!dim||bytes[0]!==0xff||bytes[1]!==0xd8){indisponiveis++;continue;}
         n++;imagens[fid]={nome:"Im"+n,w:dim.w,h:dim.h,bytes};
       }catch(_){if(!vigente())return;indisponiveis++;}
     }
-
-    const aprovado = o.decisaoCliente && o.decisaoCliente.valor === "aprovado";
-    const dados = {
-      numero: o.numero,
-      chopeiraCodigo: o.chopeiraCodigo,
-      dataLaudo: quando(l.emitidoEm),
-      cliente: {
-        nome: c.nomeFantasia || c.razaoSocial || "",
-        razao: c.razaoSocial && c.nomeFantasia ? c.razaoSocial : "",
-        cnpj: c.cnpj ? cnpjFormatado(c.cnpj) : "",
-        endereco: c.endereco || "",
-        cidade: [c.cidade, c.uf].filter(Boolean).join(" · ")
-      },
-      equipamento: {
-        codigo: "Chopeira " + (cho.codigo || o.chopeiraCodigo),
-        marcaModelo: [cho.marca, cho.modelo].filter(Boolean).join(" "),
-        tipo: cho.tipo ? cho.tipo + (cho.torneiras ? " · " + cho.torneiras + " torneiras" : "") : "",
-        compressor: [cho.compressorMarca, cho.compressorModelo, cho.compressorHp]
-          .filter(Boolean).join(" "),
-        gas: cho.compressorGas ? "Gás " + cho.compressorGas : ""
-      },
-      problemaRelatado: o.problemaRelatado || "",
-      problemaConstatado: l.problemaConstatado,
-      componentes: l.componentes,
-      numeroLaudo: l.numero || "",
-      servicoExecutado: l.servicoExecutado,
-      ficha: (function(){
-        const atuais = cho.componentes || [];
-        const orig = (cho.fichaOriginal && cho.fichaOriginal.itens) || [];
-        const comparacao=compararComponentes(orig,atuais);
-        const itens=comparacao.atuais.map(({novo:x,antes,estado})=>({
-          tipo:x.tipo,resumo:resumoRegistroComponente(x),
-          estado:!cho.fichaOriginal?"sem referência":estado==="igual"?"registro igual":estado==="revisado"?"dados revistos":"novo registro",
-          era:estado==="revisado"?resumoRegistroComponente(antes):""
-        }));
-        comparacao.retirados.forEach(a=>itens.push({tipo:a.tipo,resumo:"",estado:"não consta",era:resumoRegistroComponente(a)}));
-        return {desde: cho.fichaOriginal
-                  ? dataCurta(String(cho.fichaOriginal.quando).slice(0,10)) : "",
-                itens: itens};
-      })(),
-      servicos: (o.servicos || []).map(x => ({
-        quando: dataCurta(String(x.quando).slice(0,10)),
-        tipo: x.tipo,
-        detalhe: x.detalhe || "",
-        peca: x.componente ? x.componente.tipo + ": " + resumoComponente(x.componente) : ""
-      })),
-      recomendacoes: l.recomendacoes,
-      pecas: (l.pecas || []).map(p => ({
-        descricao: p.descricao, qtd: p.qtd,
-        valor: aprovado ? reais((Number(p.qtd)||0) * (Number(p.valorUnit)||0)) : ""
-      })),
-      totais: aprovado && o.orcamento ? reais(o.orcamento.total) : "",
-      fotos:refsFoto,fotosIndisponiveis:indisponiveis,
-      tecnico: l.tecnico
-    };
-
+    const dados={...ctx,dataLaudo:quando(l.emitidoEm),numeroLaudo:l.numero||"",revisao:revisaoLaudo(l),legado,
+      problemaConstatado:l.problemaConstatado,componentes:l.componentes,servicoExecutado:l.servicoExecutado,
+      recomendacoes:l.recomendacoes,tecnico:l.tecnico,
+      pecas:(Array.isArray(l.pecas)?l.pecas:[]).map(p=>({descricao:p.descricao,qtd:p.qtd,
+        valor:ctx.aprovado?(centavosLinha(p)===null?"Não informado":reais(centavosLinha(p)/100)):""})),
+      fotos:refsFoto,fotosIndisponiveis:indisponiveis};
     if(!vigente())return;
-    const paginas = montarLaudo(dados, imagens);
-    const blob = escreverPDF(paginas, imagens, dados);
-    const nome = "laudo-" + String(o.numero).toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".pdf";
-
-    /* Partilhar, no celular, abre o WhatsApp direto. Onde não houver,
-       cai no download de sempre. */
+    const paginas=montarLaudo(dados,imagens),blob=escreverPDF(paginas,imagens,dados);
+    const nome="laudo-"+String(ctx.numero||o.numero).toLowerCase().replace(/[^a-z0-9]+/g,"-")+
+      (legado?"-legado-reemitido":"-r"+revisaoLaudo(l))+".pdf";
     if(!vigente())return;
-    const arquivo = new File([blob], nome, {type:"application/pdf"});
-    if(navigator.canShare && navigator.canShare({files:[arquivo]})){
-      try{
-        await navigator.share({files:[arquivo], title:"Laudo " + o.numero});
-        return;
-      }catch(err){ if(err && err.name === "AbortError") return; }
+    const arquivo=new File([blob],nome,{type:"application/pdf"});
+    if(navigator.canShare&&navigator.canShare({files:[arquivo]})){
+      try{await navigator.share({files:[arquivo],title:"Laudo "+ctx.numero});return;}
+      catch(err){if(err?.name==="AbortError")return;}
     }
     if(!vigente())return;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = nome;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    toast("PDF gerado.", "ok");
-  }catch(err){
-    if(vigente())toast("Não deu para gerar o PDF: " + (err.message || err), "err");
-  }finally{
-    if(vigente() && b && $("btPdf")===b){b.disabled=false;b.textContent="Baixar o PDF";}
-  }
+    const url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download=nome;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+    toast("PDF gerado.","ok");
+  }catch(err){if(vigente())toast("Não deu para gerar o PDF: "+(err.message||err),"err");}
+  finally{if(vigente()&&b&&$(botaoId)===b){b.disabled=false;b.textContent=indice===null?"Baixar o PDF":"Baixar PDF da revisão";}}
 }
 
 
