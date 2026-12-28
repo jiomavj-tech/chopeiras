@@ -93,6 +93,12 @@
     const modo=window.__lotesTeste?.length?window.__lotesTeste.shift():window.__modoLote;window.__modoLote=null;
     if(modo==="rejeitar") throw Object.assign(new Error("falha sintética"),{code:"permission-denied"});
     if(modo==="aguardar") await new Promise(r=>window.__liberarLote=r);
+    if(window.__antesLote){const antes=window.__antesLote;window.__antesLote=null;await antes();}
+    // Opt-in, apenas fixture de concorrência de criação do cliente.
+    // A regra real é testada separadamente no emulador.
+    if(window.__bloquearUpdateCliente&&window.__USUARIO.email.toLowerCase()!=="gibasolucoes@gmail.com"&&
+       escritas.some(([ref,v,t])=>ref._col==="chopeiras"&&t==="set"&&LOJA.chopeiras?.[ref.id]))
+      throw Object.assign(new Error("criação concorrente sintética recusada"),{code:"permission-denied"});
     const copia=clonar(LOJA);
     for(const [ref,v,tipo] of escritas){
       copia[ref._col]=copia[ref._col]||{};

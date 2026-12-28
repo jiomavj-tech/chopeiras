@@ -667,7 +667,7 @@ async function salvarChopeira(){
       await provaImportacao(atual,camposEditaveis)!==await provaImportacao(ficha.dados,camposEditaveis)))
       throw erro("A ficha mudou desde que foi aberta. Atualize e confira antes de salvar.");
     if(!vigente())return;
-    const ref=banco.collection("chopeiras").doc(ficha.id||undefined);
+    const ref=banco.collection("chopeiras").doc(ficha.id||await idEquipamentoNovo(d.clienteId,d.codigo));
     let fotoRef=null,fotoDados=null;
     if(ficha.novaFoto){
       fotoRef=banco.collection("fotos").doc();
@@ -695,10 +695,12 @@ async function salvarChopeira(){
         tx.update(ref,d);
       },true);
     }else{
-      const lote=banco.loteConfirmado();
-      if(fotoRef)lote.set(fotoRef,fotoDados);
-      lote.set(ref,{...d,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
-      await lote.commit();
+      await banco.runTransaction(async tx=>{
+        const s=await tx.get(ref);
+        if(!vigente()||s.exists)throw erro("Identificador de novo equipamento já ocupado. Confira a etiqueta antes de repetir.");
+        if(fotoRef)tx.set(fotoRef,fotoDados);
+        tx.set(ref,{...d,criadoEm:firebase.firestore.FieldValue.serverTimestamp()});
+      },true);
     }
     retirarEnvioFicha(chave,recibo.id);
     if(!vigente())return;

@@ -440,7 +440,7 @@ async function enviarChamado(){
   const controles=[...$("tela").querySelectorAll("input,textarea,select,button")];
   controles.forEach(x=>x.disabled=true);
   const vigente=()=>editando===e && chaveCarga()===conta;
-  let recibo=null;
+  let recibo=null,provisoriaNova=false;
   try{
     let consulta=db.collection("chopeiras");
     if(!admin) consulta=consulta.where("clienteId","==",clienteId);
@@ -456,7 +456,9 @@ async function enviarChamado(){
     const writes=[];
     let chopeiraId=resolvida.tipo==="existente"?resolvida.id:null;
     if(!chopeiraId){
-      const ref=db.collection("chopeiras").doc();
+      const ref=db.collection("chopeiras").doc(await idEquipamentoNovo(clienteId,codigo));
+      if(!vigente())return;
+      provisoriaNova=true;
       chopeiraId=ref.id;
       writes.push([ref,{
         codigo,clienteId,provisorio:true,local:"",marca:"",modelo:"",tipo:"",torneiras:"",
@@ -496,9 +498,18 @@ async function enviarChamado(){
           throw Object.assign(new Error("O vínculo da máquina mudou. Confira novamente."),{code:"invalid-argument"});
         writes.forEach(([ref,dados])=>tx.set(ref,dados));
       },true);
+    }else if(admin&&provisoriaNova){
+      // Admin pode ler documento ausente. Transação recusa ID ocupado.
+      const refMaq=db.collection("chopeiras").doc(chopeiraId);
+      await db.runTransaction(async tx=>{
+        const s=await tx.get(refMaq);
+        if(!vigente()||s.exists)throw Object.assign(new Error("Identificador de novo equipamento já ocupado. Atualize a etiqueta."),{code:"invalid-argument"});
+        writes.forEach(([ref,dados])=>tx.set(ref,dados));
+      },true);
     }else{
-      // Provisória, fotos e ordem: todas criadas juntas, ou nenhuma.
-      // Não há unicidade global por etiqueta entre dispositivos.
+      // Cliente não pode ler documento ausente pelas regras atuais.
+      // O lote usa ID estável; set sobre existente vira update e é
+      // recusado pelas regras. Fotos, provisória e OS são atômicas.
       const lote=db.loteConfirmado();
       writes.forEach(([ref,dados])=>lote.set(ref,dados));
       await lote.commit();
@@ -520,7 +531,7 @@ async function enviarChamado(){
     if(recibo && ["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(err.code))
       retirarEnvioChamado(chave,recibo.id);
     if(vigente()){
-      toast((lerEnvioChamado(chave)?"Envio sem confirmação. Confira o recibo antes de repetir. ":"Não deu para enviar: ")+(err.message||err),"err");
+      toast((lerEnvioChamado(chave)?"Envio sem confirmação. Confira o recibo antes de repetir. ":"Não deu para enviar: ")+(err.message||err)+(provisoriaNova?" Confira a etiqueta e atualize o cadastro antes de tentar de novo; o formulário não foi apagado.":""),"err");
       controles.forEach(x=>x.disabled=false);
       if($("ch_envio"))$("ch_envio").innerHTML=avisoEnvioChamado();
     }
