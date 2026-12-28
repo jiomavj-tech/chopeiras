@@ -45,7 +45,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   const dl=await espera;const destino=path.join(tmp,'fixture-relatorio.pdf');await dl.saveAs(destino);
   const bytes=fs.readFileSync(destino),txt=bytes.toString('latin1');
   assert(bytes.slice(0,5).toString()==='%PDF-'&&txt.includes('%%EOF'));
-  const texto=Array.from(txt.matchAll(/\(([^()]*?)\) Tj/g),m=>m[1]).join(' ');
+  const texto=Array.from(txt.matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g),m=>m[1].replace(/\\([0-7]{3}|[\\()])/g,(_,x)=>x.length===3?String.fromCharCode(parseInt(x,8)):x)).join(' ');
   for(const v of ['OS-ENTREGUE','OS-CANCELADO','OS-ABERTO','OS-INDEFINIDA','LAU-ATUAL','LAU-ANTIGO','Entregue','Cancelado','Em manutenção','Motivo explicitado','Observação anterior','Observação da peça','Apenas observado','Histórico sem confirmação'])
     assert(texto.includes(v),'PDF perdeu: '+v);
   assert(!txt.includes('NAO-MOSTRAR-C2')&&!txt.includes('NAO-MOSTRAR-H2'));
