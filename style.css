@@ -122,3 +122,9 @@ ol.passos li{margin-bottom:7px}
 .galeria{display:grid;gap:8px;margin:10px 0;
   grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
 .galeria .foto{margin:0;width:100%;object-fit:cover;max-height:300px}
+
+/* Filtros da Semana mantêm foco e teclado; cédulas não mudam de grupo. */
+.semanaFiltros{padding:12px}
+.semanaLinha{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin-top:8px}
+.semanaLinha .btn{min-height:42px}
+.semanaFiltros input,.semanaFiltros select{min-height:42px}

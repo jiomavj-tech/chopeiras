@@ -59,7 +59,7 @@ const JPEG_2x2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc
       emailsAutorizados:['ze@bardoze.com.br']} };
     L.chopeiras = { h1:{codigo:'CH-014', clienteId:'c1', marca:'Beertec', modelo:'BT-2T',
       tipo:'Banco de gelo', torneiras:'2', compressorMarca:'Embraco', compressorModelo:'EMIS70HER',
-      compressorHp:'1/5 HP', compressorGas:'R134a', provisorio:false} };
+      compressorHp:'1/5 HP', compressorGas:'R134a', componentes:[{tipo:'Compressor',serie:'000987',modelo:'EMIS70HER'}], provisorio:false} };
     L.usuarios = { u2:{nome:'Zé', email:'ze@bardoze.com.br', papel:'cliente', ativo:true,
       clienteId:'c1', criadoEm:{__ts:t}} };
     L.fotos = { f1:{dataUrl:foto, clienteId:'c1', de:'ordem', criadoEm:{__ts:t}} };
@@ -117,6 +117,39 @@ const JPEG_2x2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgc
   // ── 4. o resumo conta o que está parado
   semana.includes('1 esperando peça') ? ok('resumo conta o que espera peça')
                                       : falha('resumo: ' + semana.slice(0,120));
+
+  await pg.setViewportSize({width:390,height:844});
+  (await pg.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+    ? ok('Semana sem rolagem horizontal em 390px') : falha('overflow mobile');
+  // Busca e filtro sem regravar ou fundir patrimônio/série
+  const busca = pg.locator('#buscaSemana'), filtro = pg.locator('#filtroSemana');
+  await busca.fill('bar do ze');
+  (await pg.locator('#listaSemana .reg').count()===3 && await busca.evaluate(e=>document.activeElement===e))
+    ? ok('busca por cliente ignora acento e conserva foco/teclado') : falha('busca por cliente e foco');
+  await busca.fill('000987');
+  (await pg.locator('#listaSemana .reg').count()===3 &&
+   (await pg.locator('#listaSemana').innerText()).includes('Série do componente Compressor: 000987') &&
+   (await pg.locator('#listaSemana').innerText()).includes('Etiqueta: CH-014'))
+    ? ok('série aparece separada da etiqueta sem mudar o cadastro') : falha('busca de série separada');
+  await filtro.selectOption('aguardando_peca');
+  (await pg.locator('#listaSemana .reg').count()===1 && (await pg.locator('#tela').innerText()).includes('3 em aberto'))
+    ? ok('combina busca e estado, mantém total global') : falha('filtro combinado');
+  await busca.fill('OS-260819-K7QP');
+  (await pg.locator('#listaSemana .reg').count()===0 && (await pg.locator('#listaSemana').innerText()).includes('0 de 3'))
+    ? ok('sem resultado não finge grupo vazio geral') : falha('resultado vazio');
+  await filtro.selectOption('');
+  (await pg.locator('#listaSemana .reg').count()===1) ? ok('localiza OS exata') : falha('busca de OS');
+  await pg.locator('button:has-text("Limpar")').click();
+  await filtro.selectOption('atrasados');
+  (await pg.locator('#listaSemana .reg').count()===1 && (await pg.locator('#listaSemana').innerText()).includes('Recolha agendada'))
+    ? ok('agenda atrasada exclui recolha antiga de OS concluída') : falha('filtro atrasado');
+  (await pg.evaluate(()=>dadosSemana({chopeiraId:'h1',clienteId:'outro'}).series.length===0))
+    ? ok('série do cadastro só vinculada pelo id e cliente correto') : falha('vínculo de cliente');
+  await pg.locator('button:has-text("Limpar")').click();
+  (await pg.locator('#listaSemana .reg').count()===3)
+    ? ok('limpar restaura os três grupos') : falha('limpar filtros');
+
+  await pg.setViewportSize({width:412,height:900});
 
   // ── 5. abrir da semana leva à ficha do chamado
   await pg.locator('.reg').first().locator('button:has-text("Abrir")').click();
