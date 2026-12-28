@@ -264,7 +264,7 @@ eq('provisório só é verdade quando o texto diz',
    Uma chopeira passou a poder ter várias fotos, e a lista pode trazer só
    as fotos para um equipamento já cadastrado — é o caso de quem já
    cadastrou tudo à mão e só quer juntar as imagens do documento. */
-const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+const FOTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==';
 
 const soFotos = ler({equipamentos:[{codigo:'0069', fotos:[FOTO, FOTO]}]}, ['0069']);
 eq('lista só com fotos, de equipamento já cadastrado, vira acréscimo',
@@ -320,6 +320,14 @@ certo('foto que não é imagem embutida é recusada',
 certo('miniatura inválida também é recusada',
       /miniatura/.test(
         ler({equipamentos:[{codigo:'1', thumb:'nada disto'}]}).problemas.join(' ')));
+
+const problemasFoto=f=>ler({equipamentos:[{codigo:'1',fotos:[f]}]}).problemas.join(" ");
+certo("base64 malformado recusado",problemasFoto('data:image/jpeg;base64,@@@=').includes('base64 inválido'));
+certo("conteúdo incompatível com MIME recusado",problemasFoto(FOTO.replace("image/png","image/jpeg")).includes('tipo declarado'));
+certo("foto acima do limite atual do documento bloqueada",problemasFoto('data:image/jpeg;base64,'+'A'.repeat(800000)).includes('800'));
+certo("miniatura acima de 20 mil bloqueada",ler({equipamentos:[{codigo:'1',thumb:'data:image/jpeg;base64,'+'A'.repeat(20000)}]}).problemas.join(" ").includes('20'));
+certo("fotos deve ser lista",ler({equipamentos:[{codigo:'1',fotos:FOTO}]}).problemas.join(" ").includes("fotos deve ser uma lista"));
+eq("PNG sintético correto aceito",ler({equipamentos:[{codigo:'1',fotos:[FOTO],thumb:FOTO}]}).problemas,[]);
 
 /* ── chamados na lista de importação ──────────────────────────
    Serviço feito em campo, sem chamado aberto antes. É a porta pela qual
