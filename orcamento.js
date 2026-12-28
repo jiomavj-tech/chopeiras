@@ -147,7 +147,8 @@ async function importarPecasCompressores(){
   catalogoImportando=true;
   let confirmados=0;
   try{
-    const r=await fetch("./pecas-compressores.json");if(!r.ok)throw new Error("Catálogo não encontrado.");
+    const v=document.querySelector('meta[name="giba-release"]')?.content;
+    const r=await fetch("./pecas-compressores.json"+(v?"?v="+encodeURIComponent(v):""));if(!r.ok)throw new Error("Catálogo não encontrado.");
     const itens=await prepararCatalogo((await r.json()).pecas);
     const fonte=await hashImportacao(JSON.stringify(itens.map(p=>[p.id,p.prova])));
     if(!vigente())return;

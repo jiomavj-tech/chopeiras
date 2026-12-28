@@ -207,14 +207,17 @@ const raiz = caminho.join(__dirname, '..');
 const html = fs.readFileSync(caminho.join(raiz, 'index.html'), 'utf8');
 const sw   = fs.readFileSync(caminho.join(raiz, 'sw.js'), 'utf8');
 
-const pedidos = [...html.matchAll(/(?:src|href)="\.\/([^"]+)"/g)].map(m => m[1]);
-const guardados = [...sw.matchAll(/'\.\/([^']+)'/g)].map(m => m[1]);
+const manifesto=JSON.parse(fs.readFileSync(caminho.join(raiz,'release-manifest.json'),'utf8'));
+const pedidos=[...html.matchAll(/(?:src|href)="\.\/([^"?]+)(?:\?v=\d+)?"/g)].map(m=>m[1]);
+const guardados=Object.keys(manifesto.assets);
 
 eq('tudo o que o index.html pede está guardado para o offline',
    pedidos.filter(f => !guardados.includes(f)), []);
 eq('nada é guardado sem existir no disco',
    guardados.filter(f => f && !fs.existsSync(caminho.join(raiz, f))), []);
-certo('há ficheiros guardados', guardados.length > 5);
+certo('há ficheiros guardados', guardados.length>5);
+const crypto=require('node:crypto');
+certo('hashes de todos os ficheiros coincidem',guardados.every(p=>crypto.createHash('sha256').update(fs.readFileSync(caminho.join(raiz,p))).digest('hex')===manifesto.assets[p]));
 
 /* ── o número da versão bate nos dois lugares? ────────────────
    O rodapé mostra o número lido da cache do service worker, mas antes

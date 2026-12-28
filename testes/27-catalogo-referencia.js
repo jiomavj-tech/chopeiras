@@ -10,7 +10,7 @@ const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
   let fonte=[item('A','Duplicada'),item('A','Outra')];
   await pg.addInitScript(fs.readFileSync(__dirname+'/firestore-de-mentira.js','utf8'));
   await pg.route(/gstatic\.com|googleapis\.com|accounts\.google\.com|\/sw\.js(\?|$)/,r=>r.abort());
-  await pg.route('**/pecas-compressores.json',r=>r.fulfill({json:{pecas:fonte}}));
+  await pg.route(/\/pecas-compressores\.json(?:\?|$)/,r=>r.fulfill({json:{pecas:fonte}}));
   await pg.goto(process.env.URL_TESTE);await pg.waitForSelector('#nav button');
   await pg.evaluate(()=>{__LOJA.pecas={existente:{codigo:'EX',descricao:'Existente',unidade:'un',precoVenda:42,aplicacao:'Fixture',observacoes:'Preservar'}};__salvarLoja();});
   await pg.reload();await pg.waitForSelector('#nav button');await pg.evaluate(()=>irPara('pecas'));

@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Manifesto reproducível da release
+        run: node ferramentas/gerar-release.mjs --check
       - name: Testes de datas em três fusos
         run: |
           TZ=America/Sao_Paulo node testes/unidade.js

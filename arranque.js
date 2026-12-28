@@ -88,7 +88,7 @@ let db = null;
 let EU = { uid:null, email:"", nome:"", foto:"", papel:"cliente", clienteId:null, admin:false };
 
 function agMostrar(id){
-  ["agLoading","agLogin","agPendente","agFalha","agSetup"].forEach(k=>{
+  ["agLoading","agLogin","agPendente","agFalha","agSetup","agSDK"].forEach(k=>{
     const e = document.getElementById(k);
     if(e) e.style.display = (k === id ? "" : "none");
   });
@@ -265,46 +265,57 @@ window.addEventListener("offline", pintarRede);
    a dizer 5 enquanto o service worker já ia no 6. Quem olha o rodapé
    precisa de saber qual versão o aparelho tem de facto.              */
 
-async function mostrarVersao(){
-  const el = document.getElementById("versaoApp");
-  if(!el || !window.caches) return;
-  try{
-    const ks = await caches.keys();
-    const n = ks.map(k => (k.match(/^chopeiras-v(\d+)$/) || [])[1])
-                .filter(Boolean).map(Number).sort((a,b) => b - a)[0];
-    if(n) el.textContent = "versão " + n;
-  }catch(e){ /* fica o que está escrito */ }
+function mostrarVersao(){
+  // O rodapé descreve o HTML que realmente está aberto, e não o maior
+  // número de cache (uma versão nova ainda pode estar aguardando).
 }
-
-/* Um aparelho pode ficar com a versão antiga guardada — e aí um botão
-   novo simplesmente não existe, sem erro nenhum a explicar porquê.
-   Isto vai buscar a versão nova e recarrega. */
+async function aguardarInstalacaoApp(reg){
+  if(!reg?.installing)return;
+  const worker=reg.installing;
+  await new Promise((resolve,reject)=>{
+    const t=setTimeout(()=>{limpar();reject(new Error("Instalação ainda não confirmada."));},15000);
+    const limpar=()=>{clearTimeout(t);worker.removeEventListener("statechange",mudou);};
+    const mudou=()=>{if(worker.state==="installed"||worker.state==="activated"){limpar();resolve();}
+      else if(worker.state==="redundant"){limpar();reject(new Error("Nova versão não ficou completa."));}};
+    worker.addEventListener("statechange",mudou);mudou();
+  });
+}
+async function ativarAppAguardando(worker){
+  const anterior=navigator.serviceWorker.controller;
+  return new Promise((resolve,reject)=>{
+    const canal=new MessageChannel();
+    let t;
+    const limpar=()=>{clearTimeout(t);navigator.serviceWorker.removeEventListener("controllerchange",mudou);canal.port1.close();};
+    const mudou=()=>{if(navigator.serviceWorker.controller&&navigator.serviceWorker.controller!==anterior){limpar();resolve(true);}};
+    canal.port1.onmessage=e=>{if(e.data?.ok===false){limpar();resolve(false);}};
+    navigator.serviceWorker.addEventListener("controllerchange",mudou);
+    t=setTimeout(()=>{limpar();reject(new Error("Ativação não confirmada."));},15000);
+    try{worker.postMessage({tipo:"ATIVAR_VERSAO"},[canal.port2]);}
+    catch(err){limpar();reject(err);}
+  });
+}
 async function procurarAtualizacao(){
-  /* Sem rede não há o que procurar — e o pedido seria respondido pela
-     própria cache, dando a impressão falsa de que atualizou. */
-  if(!navigator.onLine){
-    return toast("Sem internet agora \u2014 o aplicativo continua a funcionar.", "err");
-  }
+  if(!navigator.onLine)return toast("Sem internet agora. A versão disponível foi mantida.","err");
   const conta=typeof chaveCarga==="function"?chaveCarga():null;
   const vigente=()=>conta===null||chaveCarga()===conta;
-  const recarregarApp=()=>{
-    if(!vigente())return;
-    if(typeof autorizarSaidaRascunho==="function"&&!autorizarSaidaRascunho("Atualizar o aplicativo")){toast("Atualização adiada. Rascunho preservado.","ok");return;}
-    if(typeof limparRascunhoTela==="function")limparRascunhoTela();
-    location.reload();
-  };
-  if(!("serviceWorker" in navigator)){ recarregarApp(); return; }
-  toast("Procurando atualiza\u00e7\u00e3o\u2026", "");
+  const autorizar=()=>vigente()&&(!(typeof autorizarSaidaRascunho==="function")||autorizarSaidaRascunho("Atualizar o aplicativo"));
+  const recarregarApp=()=>{if(vigente()){if(typeof limparRascunhoTela==="function")limparRascunhoTela();location.reload();}};
+  if(!("serviceWorker" in navigator)){if(autorizar())recarregarApp();else toast("Atualização adiada. Rascunho preservado.","ok");return;}
+  toast("Procurando atualização…","");
   try{
-    const reg = await navigator.serviceWorker.getRegistration(new URL("./", location.href));
-    if(reg) await reg.update();   /* somente nosso app */
-    const resposta = await fetch("./index.html?verificar=" + Date.now(), {cache:"no-store"});
-    if(!resposta.ok) throw new Error("Não foi possível consultar a versão");
-    toast("Versão consultada. Conferindo formulário…", "ok");
-    setTimeout(recarregarApp,800);
-  }catch(e){
-    toast("Sem internet agora \u2014 o aplicativo continua a funcionar.", "err");
-  }
+    const reg=await navigator.serviceWorker.getRegistration(new URL("./",location.href));
+    if(reg){await reg.update();await aguardarInstalacaoApp(reg);}
+    const resposta=await fetch("./index.html?verificar="+Date.now(),{cache:"no-store"});
+    if(!resposta.ok)throw new Error("Não foi possível consultar a versão.");
+    if(!vigente())return;
+    if(!autorizar()){toast("Atualização adiada. Rascunho preservado.","ok");return;}
+    if(reg?.waiting){
+      if(!await ativarAppAguardando(reg.waiting)){if(vigente())toast("Feche outras abas deste aplicativo e tente novamente. Rascunho preservado.","err");return;}
+      recarregarApp();
+    }else{
+      toast("Nenhuma nova versão completa aguardando. Reabrindo a disponível.","ok");recarregarApp();
+    }
+  }catch(e){if(vigente())toast("Atualização não confirmada. A versão anterior e o rascunho foram mantidos.","err");}
 }
 
 let PORTAO_SEQ=0;
@@ -320,7 +331,10 @@ if(!CONFIGURADO || QUER_DEMO){
     try{ ligarDemo(); }
     catch(e){ agMostrar("agSetup"); }
   });
+} else if(typeof firebase==="undefined"||typeof firebase.initializeApp!=="function"||typeof firebase.firestore!=="function"||typeof firebase.auth!=="function"){
+  agMostrar("agSDK");
 } else {
+  try{
   firebase.initializeApp(CFG);
   const fs = firebase.firestore();
   fs.enablePersistence({synchronizeTabs:true}).then(()=>{PERSISTENCIA="ok";pintarRede();},()=>{PERSISTENCIA="indisponivel";pintarRede();});
@@ -337,6 +351,7 @@ if(!CONFIGURADO || QUER_DEMO){
     agMostrar("agLoading");
     portao(user,seq);
   });
+  }catch(_){agMostrar("agFalha");}
 }
 
 /* O portão decide identidade e acesso. Permissão de acesso nunca é
