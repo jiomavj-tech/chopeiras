@@ -88,7 +88,7 @@ function telaChamados(){
   const abertos=todas.filter(ehAberto).length,fechados=todas.filter(ehEncerrado).length,conferir=todas.filter(situacaoAConferir).length;
   const botao=(valor,rot)=>'<button class="btn sm'+(filtro===valor?' pri':'')+'" aria-pressed="'+(filtro===valor)+'" onclick="modoChamados(\''+valor+'\')">'+esc(rot)+'</button>';
   $("tela").innerHTML =
-    (EU.admin?'<div id="reciboFicha">'+avisoEnvioFicha()+'</div>':'') +
+    '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
     (lerEnvioChamado()?'<div class="alert yel">Há um envio de chamado por conferir nesta aba. <button class="btn sm" onclick="novoChamado()">Conferir envio</button></div>':'') +
     '<div class="btns" style="margin:0 0 12px">' +
       (EU.admin

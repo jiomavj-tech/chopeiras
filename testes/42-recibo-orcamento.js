@@ -1,0 +1,61 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require(process.env.PLAYWRIGHT||'playwright');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
+ try{
+  const pg=await b.newPage({viewport:{width:390,height:844}});
+  let aceitar=false;pg.on('dialog',d=>aceitar?d.accept():d.dismiss());
+  await pg.addInitScript(fs.readFileSync(__dirname+'/firestore-de-mentira.js','utf8'));
+  await pg.route(/gstatic\.com|googleapis\.com|accounts\.google\.com|\/sw\.js(\?|$)|wa\.me/,r=>r.abort());
+  await pg.goto(process.env.URL_TESTE);await pg.waitForSelector('#nav button');
+  await pg.evaluate(()=>{
+    __LOJA.clientes={c1:{nomeFantasia:'Fictício'},c2:{nomeFantasia:'Outro fictício'}};
+    __LOJA.chopeiras={h1:{codigo:'FIC',clienteId:'c1'},h2:{codigo:'FIC2',clienteId:'c2'}};
+    __LOJA.usuarios={...__LOJA.usuarios,cliente:{email:'cliente@fixture.invalid',papel:'cliente',ativo:true,clienteId:'c1'},outro:{email:'outro@fixture.invalid',papel:'cliente',ativo:true,clienteId:'c2'}};
+    const o={numero:'OS-FIC',clienteId:'c1',chopeiraId:'h1',chopeiraCodigo:'FIC',status:'em_manutencao',historico:[],agenda:{},fotos:[]};
+    __LOJA.ordens={o1:o,o2:{...o,numero:'OS-2'},fora:{...o,numero:'OS-FORA',clienteId:'c2',chopeiraId:'h2'}};__salvarLoja();
+  });
+  await pg.reload();await pg.waitForSelector('#nav button');
+  async function abrir(id){await pg.evaluate(async id=>{editando=null;limparRascunhoTela();irPara('chamados');await abrirOrdem(id);},id);}
+  await abrir('o1');await pg.click('button:has-text("Montar o orçamento")');
+  await pg.evaluate(()=>{editando.orc.itens=[{tipo:'peca',descricao:'PECA-FICTICIA',qtd:1,valorUnit:'12,34'}];verOrdem();});
+  await pg.evaluate(()=>__modoLote='rejeitar');await pg.click('#btEnviarOrc');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('falha sintética'));
+  assert.equal(await pg.evaluate(()=>lerEnvioFicha()),null);assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.orcamento),undefined);
+  await pg.evaluate(()=>__modoLote='resposta-perdida');await pg.click('#btEnviarOrc');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('sem confirmação'));
+  assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.orcamento.total),12.34);
+  assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.historico.length),1);
+  const reciboAdmin=await pg.evaluate(()=>lerEnvioFicha());assert.equal(reciboAdmin.origem,'orcamento-admin');assert.equal(reciboAdmin.id,'o1');
+  assert.equal(reciboAdmin.antes.length,64);assert.equal(reciboAdmin.depois.length,64);assert(!JSON.stringify(reciboAdmin).includes('PECA-FICTICIA'));
+  await pg.click('#btEnviarOrc');assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.historico.length),1);
+  await pg.reload();await pg.waitForSelector('#nav button');await abrir('o1');
+  await pg.click('button:has-text("Conferir edição anterior")');
+  await pg.waitForFunction(()=>lerEnvioFicha()===null);await pg.waitForSelector('button:has-text("Editar orçamento")');
+  assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.historico.length),1);
+  const fonte=await pg.evaluate(()=>JSON.stringify(__LOJA.ordens.o1.orcamento));
+  await pg.evaluate(()=>{__trocarUsuario({uid:'cliente',email:'cliente@fixture.invalid',displayName:'Cliente fictício',photoURL:''});});
+  await pg.reload();await pg.waitForSelector('#nav button');await abrir('o1');
+  aceitar=true;await pg.evaluate(()=>__modoLote='resposta-perdida');await pg.click('button:has-text("Aprovar o serviço")');
+  await pg.waitForFunction(()=>document.querySelector('#toast').textContent.includes('sem confirmação'));
+  assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.status),'orcamento_aprovado');
+  assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.historico.length),2);
+  const r=await pg.evaluate(()=>lerEnvioFicha());assert.equal(r.origem,'orcamento-cliente');assert.equal(r.clienteId,'c1');
+  assert(!JSON.stringify(r).includes('12.34'));
+  await pg.evaluate(()=>responderOrcamento('aprovado'));assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.historico.length),2);
+  await pg.evaluate(()=>__trocarUsuario({uid:'outro',email:'outro@fixture.invalid',displayName:'Outro',photoURL:''}));
+  await pg.reload();await pg.waitForSelector('#nav button');assert.equal(await pg.evaluate(()=>lerEnvioFicha()),null);
+  await pg.evaluate(r=>{guardarEnvioFicha(chaveEnvioFicha(),r);},r);
+  await pg.evaluate(()=>{telaChamados();});
+  assert.equal(await pg.locator('button:has-text("Conferir edição anterior")').count(),0);
+  await pg.evaluate(()=>conferirEnvioFicha());assert.equal(await pg.evaluate(()=>lerEnvioFicha()?.id),'o1');
+  await pg.evaluate(()=>__trocarUsuario({uid:'cliente',email:'cliente@fixture.invalid',displayName:'Cliente fictício',photoURL:''}));
+  await pg.reload();await pg.waitForSelector('#nav button');await abrir('o1');
+  await pg.click('button:has-text("Conferir edição anterior")');await pg.waitForFunction(()=>lerEnvioFicha()===null);
+  assert.equal(await pg.evaluate(()=>JSON.stringify(__LOJA.ordens.o1.orcamento)),fonte);
+  assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.historico.length),2);
+  assert.equal(await pg.evaluate(()=>__LOJA.ordens.o1.decisaoCliente.porUid),'cliente');
+  assert.equal(await pg.evaluate(()=>__LOJA.ordens.fora.orcamento),undefined);
+  console.log('Recibo orçamento: falha definitiva, ACK perdido admin/cliente, não repetição, recuperação por servidor, conta/empresa isolada, valores e histórico preservados.');
+ }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

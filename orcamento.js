@@ -371,21 +371,49 @@ async function gravarPecaConferida(d){
 function valorOrcTexto(v){
   return typeof v==="number" && Number.isFinite(v) && v>=0?reais(v):"Não informado";
 }
-function assinaturaOrc(o){
-  const canon=v=>v && typeof v==="object"?Array.isArray(v)?v.map(canon):
-    Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;
-  return JSON.stringify(canon([o.status,o.orcamento||null,o.decisaoCliente||null]));
-}
-async function atualizarOrcamentoConferido(ref,verificar,mudanca){
-  const validar=snap=>{
-    if(!snap.exists || (snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites)))
-      throw new Error("Não foi possível confirmar o orçamento no servidor.");
-    verificar(snap.data());
+const CAMPOS_RECIBO_ORC=["clienteId","chopeiraId","status","orcamento","decisaoCliente","historico"];
+function assinaturaOrc(o){return JSON.stringify(CAMPOS_RECIBO_ORC.map(k=>[k,Object.prototype.hasOwnProperty.call(o,k),canonImportacao(o[k])]));}
+function erroOrc(msg){return Object.assign(new Error(msg),{code:"invalid-argument"});}
+async function gravarOrcamentoComRecibo(o,vigente,validar,preparar,origem){
+  const chave=chaveEnvioFicha(),ref=db.collection("ordens").doc(o.id);
+  if(lerEnvioFicha(chave))throw erroOrc("Confira a edição anterior antes de repetir.");
+  if(!navigator.onLine&&!window.__demoLoja)throw erroOrc("Sem internet. Nenhuma gravação iniciada.");
+  if(typeof db.runTransaction!=="function")throw erroOrc("Transação de orçamento indisponível.");
+  const base=await provaImportacao(o,CAMPOS_RECIBO_ORC);
+  let recibo=null;
+  const confirmar=async snap=>{
+    if(!vigente()||!snap.exists||snap.metadata&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))
+      throw erroOrc("Não foi possível confirmar o orçamento no servidor.");
+    const atual=snap.data();
+    if(!ordemVisivel(atual)||await provaImportacao(atual,CAMPOS_RECIBO_ORC)!==base)
+      throw erroOrc("O orçamento ou situação mudou. Atualize e confira.");
+    validar(atual);return atual;
   };
-  if(typeof db.runTransaction==="function")
-    return db.runTransaction(async tx=>{validar(await tx.get(ref));tx.update(ref,mudanca);});
-  if(window.__demoLoja){validar(await ref.get());return ref.update(mudanca);}
-  throw new Error("Conexão não permite confirmar o orçamento de forma segura.");
+  try{
+    const atual=await confirmar(await ref.get({source:"server"}));
+    const mudanca=preparar(atual);
+    const depois=await provaImportacao({...atual,...mudanca},CAMPOS_RECIBO_ORC);
+    if(!vigente()||lerEnvioFicha(chave))throw erroOrc("Conta ou outra operação mudou. Confira.");
+    recibo={colecao:"ordens",id:ref.id,clienteId:o.clienteId,origem,campos:CAMPOS_RECIBO_ORC.slice(),antes:base,depois};
+    if(!guardarEnvioFicha(chave,recibo)){recibo=null;throw erroOrc("Não foi possível guardar o recibo. Nenhuma gravação iniciada.");}
+    await db.runTransaction(async tx=>{
+      await confirmar(await tx.get(ref));
+      if(!vigente())throw erroOrc("Conta ou tela mudou.");
+      tx.update(ref,mudanca);
+    },true);
+    retirarEnvioFicha(chave,recibo.id);
+    return mudanca;
+  }catch(e){
+    if(recibo&&["permission-denied","invalid-argument","firestore/permission-denied","firestore/invalid-argument"].includes(e.code))retirarEnvioFicha(chave,recibo.id);
+    throw e;
+  }
+}
+function historicoOrc(atual,registro){
+  if(atual.historico!=null&&!Array.isArray(atual.historico))throw erroOrc("Histórico legado precisa de conferência; não será substituído.");
+  return (atual.historico||[]).concat([registro]);
+}
+function aplicarMudancaOrc(o,mudanca){
+  const {atualizadoEm,...dados}=mudanca;Object.assign(o,dados);
 }
 /* O que os dois lados veem, depois de o orçamento estar na mesa. */
 function blocoOrcamento(o){
@@ -426,7 +454,7 @@ function blocoOrcamento(o){
       o.status==="orcamento_aprovado"||orcamentoProtegido(o)?'<div class="alert yel">Aprovação consta na situação/histórico; decisão do cliente não registrada. Orçamento preservado.</div>':'') +
 
     (!conferido ? '<div class="alert yel">Valores precisam de conferência. Registro original preservado.</div>' : '') +
-    (conferido && !EU.admin && estado==="aguardando"
+    (conferido && !EU.admin && estado==="aguardando"&&!lerEnvioFicha()
       ? botoesDecisao() : '') +
     (EU.admin && estado==="aguardando"
       ? '<div class="esc">Esperando a resposta do cliente. Se ele responder por telefone, ' +
@@ -442,50 +470,42 @@ function botoesDecisao(){
 }
 
 async function responderOrcamento(valor){
-  const o=editando?.dados;
-  if(EU.admin||!ordemVisivel(o)||!["aprovado","reprovado"].includes(valor)||!orcamentoConferido(o.orcamento)||estadoRespostaOrcamento(o)!=="aguardando")return toast("Confira o orçamento e a validade antes de responder.","err");
-  let motivo = "";
-  if(valor === "reprovado"){
+  const tela=editando,o=tela?.dados,conta=chaveCarga(),chave=chaveEnvioFicha();
+  if(EU.admin||tela?.respondendoOrcamento||conferindoEnvioFicha||lerEnvioFicha(chave)||!ordemVisivel(o)||!["aprovado","reprovado"].includes(valor)||!orcamentoConferido(o.orcamento)||estadoRespostaOrcamento(o)!=="aguardando")return toast("Confira o orçamento, a validade e a edição anterior antes de responder.","err");
+  let motivo="";
+  if(valor==="reprovado"){
     const resposta=prompt("Se quiser, diga por que não aprovou (ajuda o Giba a rever):");
-    if(resposta===null)return;
-    motivo=resposta;
-  } else if(!confirm("Aprovar o serviço no valor de " + reais(o.orcamento.total) + "?")){
-    return;
-  }
-  const agora = new Date().toISOString();
-  const novo = valor === "aprovado" ? "orcamento_aprovado" : "orcamento_reprovado";
-  const decisao = {valor:valor, motivo:motivo.trim(), quando:agora,
-                   por: EU.nome || EU.email, porUid: EU.uid};
-  const registro = {status:novo, quando:agora, quem: EU.nome || EU.email, nota:motivo.trim()};
+    if(resposta===null)return;motivo=resposta;
+  }else if(!confirm("Aprovar o serviço no valor de "+reais(o.orcamento.total)+"?"))return;
+  const agora=new Date().toISOString(),novo=valor==="aprovado"?"orcamento_aprovado":"orcamento_reprovado";
+  const decisao={valor,motivo:motivo.trim(),quando:agora,por:EU.nome||EU.email,porUid:EU.uid};
+  const registro={status:novo,quando:agora,quem:EU.nome||EU.email,nota:motivo.trim()};
+  const vigente=()=>editando===tela&&chaveCarga()===conta;
+  tela.respondendoOrcamento=true;
+  const controles=[...$("tela").querySelectorAll("button")].map(el=>({el,disabled:el.disabled}));controles.forEach(x=>x.el.disabled=true);
   try{
-    const assinatura=assinaturaOrc(o),tela=editando,conta=chaveCarga();
-    await atualizarOrcamentoConferido(db.collection("ordens").doc(o.id),atual=>{
-      if(editando!==tela || chaveCarga()!==conta || assinaturaOrc(atual)!==assinatura || !ordemVisivel(atual)||!orcamentoConferido(atual.orcamento)||estadoRespostaOrcamento(atual)!=="aguardando")
-        throw new Error("O orçamento mudou. Atualize e confira antes de responder.");
-    },{
-      status: novo,
-      decisaoCliente: decisao,
-      historico: firebase.firestore.FieldValue.arrayUnion(registro),
-      naoLidoAdmin: true,
-      naoLidoCliente: false,
-      atualizadoEm: firebase.firestore.FieldValue.serverTimestamp()
-    });
-    if(editando!==tela || chaveCarga()!==conta) return;
-    o.status = novo; o.decisaoCliente = decisao;
-    o.historico = (o.historico || []).concat([registro]);
-    o.naoLidoAdmin = true;
-    verOrdem();
-    toast(valor === "aprovado" ? "Aprovado. O Giba já foi avisado." : "Resposta registrada.", "ok");
+    const mudanca=await gravarOrcamentoComRecibo(o,vigente,atual=>{
+      if(EU.admin||!orcamentoConferido(atual.orcamento)||estadoRespostaOrcamento(atual)!=="aguardando")
+        throw erroOrc("O orçamento mudou. Atualize e confira antes de responder.");
+    },atual=>({status:novo,decisaoCliente:decisao,historico:historicoOrc(atual,registro),
+      naoLidoAdmin:true,naoLidoCliente:false,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()}),"orcamento-cliente");
+    if(!vigente())return;
+    aplicarMudancaOrc(o,mudanca);verOrdem();
+    toast(valor==="aprovado"?"Aprovado e confirmado no servidor.":"Resposta confirmada no servidor.","ok");
   }catch(e){
-    toast("Não deu para registrar: " + (e.message || e), "err");
-  }
+    if(vigente()){
+      toast((lerEnvioFicha(chave)?"Resposta sem confirmação. Confira o recibo antes de tentar novamente. ":"Não deu para registrar: ")+(e.message||e),"err");
+      controles.forEach(x=>x.el.disabled=x.disabled);
+      if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();
+    }
+  }finally{tela.respondendoOrcamento=false;}
 }
 
 /* ── o editor, só do lado do Giba ─────────────────────────────────── */
 function montarOrcamento(){
   const o = editando.dados;
   const orc = o.orcamento;
-  if(!EU.admin||!ordemVisivel(o)||!orcamentoPodeEditar(o))return toast(orcamentoProtegido(o)?"Orçamento aprovado fica preservado. Abra outra OS para nova proposta.":"Confira a situação da OS antes de montar uma proposta.","err");
+  if(!EU.admin||lerEnvioFicha()||conferindoEnvioFicha||!ordemVisivel(o)||!orcamentoPodeEditar(o))return toast(orcamentoProtegido(o)?"Orçamento aprovado fica preservado. Abra outra OS para nova proposta.":"Confira a situação da OS antes de montar uma proposta.","err");
   editando.orc = {
     itens: orc ? JSON.parse(JSON.stringify(orc.itens || [])) : [],
     validadeDias: orc ? (orc.validadeDias??"") : 15,
@@ -599,38 +619,32 @@ function tirarItem(idx){
 }
 
 async function salvarOrcamento(enviar){
-  const tela=editando,e=tela.orc,o=tela.dados,conta=chaveCarga();
-  if(!EU.admin||!e||e.gravando||!ordemVisivel(o)||!orcamentoPodeEditar(o))return toast("Confira a situação da OS antes de gravar o orçamento.","err");
-  if(!enviar && o.orcamento?.enviadoEm)
-    return toast("Este orçamento já foi enviado. Para revisar, envie a proposta atualizada; não altere em silêncio.","err");
+  const tela=editando,e=tela?.orc,o=tela?.dados,conta=chaveCarga(),chave=chaveEnvioFicha();
+  if(!EU.admin||!e||e.gravando||conferindoEnvioFicha||lerEnvioFicha(chave)||!ordemVisivel(o)||!orcamentoPodeEditar(o))return toast("Confira a situação da OS e a edição anterior antes de gravar o orçamento.","err");
+  if(!enviar&&o.orcamento?.enviadoEm)return toast("Este orçamento já foi enviado. Para revisar, envie a proposta atualizada; não altere em silêncio.","err");
   const soma=calcularOrcamento(e.itens);
-  if(!soma.valido) return toast(soma.erros[0],"err");
+  if(!soma.valido)return toast(soma.erros[0],"err");
   const validade=inteiroPrazo(e.validadeDias),prazo=inteiroPrazo(e.prazoDias,0);
   if(validade===null||validade<=0||prazo===null||!somaDias(hojeISO(),validade)||!somaDias(hojeISO(),prazo))return toast("Informe validade positiva e prazo em dias inteiros, com datas representáveis.","err");
   const orc={itens:soma.itens,totalPecas:soma.totalPecas,totalServico:soma.totalServico,total:soma.total,
     validadeDias:validade,prazoDias:prazo,enviadoEm:enviar?new Date().toISOString():null};
+  const registro={status:"orcamento_enviado",quando:orc.enviadoEm,quem:EU.nome||"Giba",nota:"Orçamento de "+reais(orc.total)+"."};
   e.gravando=true;
-  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")];
-  controles.forEach(x=>x.disabled=true);
-  const vigente=()=>editando===tela && chaveCarga()===conta;
+  const controles=[...$("tela").querySelectorAll("input,textarea,select,button")].map(el=>({el,disabled:el.disabled}));controles.forEach(x=>x.el.disabled=true);
+  const vigente=()=>editando===tela&&chaveCarga()===conta;
   try{
-    const ref=db.collection("ordens").doc(o.id),assinatura=assinaturaOrc(o);
-    const mudanca={orcamento:orc,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
-    const registro={status:"orcamento_enviado",quando:orc.enviadoEm,quem:EU.nome||"Giba",nota:"Orçamento de "+reais(orc.total)+"."};
-    if(enviar){
-      mudanca.status="orcamento_enviado";mudanca.decisaoCliente=null;
-      mudanca.historico=firebase.firestore.FieldValue.arrayUnion(registro);mudanca.naoLidoCliente=true;
-    }
-    await atualizarOrcamentoConferido(ref,atual=>{
-      if(!vigente()||!ordemVisivel(atual)||!orcamentoPodeEditar(atual)||assinaturaOrc(atual)!==assinatura)
-        throw new Error("O orçamento ou situação mudou. Atualize e confira antes de gravar.");
-    },mudanca);
-    if(!vigente()) return;
-    if(enviar){o.status="orcamento_enviado";o.decisaoCliente=null;o.naoLidoCliente=true;
-      o.historico=(o.historico||[]).concat([registro]);}
-    o.orcamento=orc;editando.modo=null;verOrdem();desenharSino();
-    toast(enviar?"Orçamento enviado. Avise no WhatsApp.":"Orçamento guardado.","ok");
+    const mudanca=await gravarOrcamentoComRecibo(o,vigente,atual=>{
+      if(!EU.admin||!orcamentoPodeEditar(atual)||!enviar&&atual.orcamento?.enviadoEm)throw erroOrc("O orçamento ou situação mudou. Atualize e confira antes de gravar.");
+    },atual=>({orcamento:orc,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp(),
+      ...(enviar?{status:"orcamento_enviado",decisaoCliente:null,historico:historicoOrc(atual,registro),naoLidoCliente:true}:{})}),"orcamento-admin");
+    if(!vigente())return;
+    aplicarMudancaOrc(o,mudanca);editando.modo=null;verOrdem();desenharSino();
+    toast(enviar?"Orçamento confirmado no servidor. Avise no WhatsApp.":"Orçamento guardado e confirmado.","ok");
   }catch(err){
-    if(vigente()){toast("Não deu para salvar: "+(err.message||err),"err");controles.forEach(x=>x.disabled=false);}
+    if(vigente()){
+      toast((lerEnvioFicha(chave)?"Orçamento sem confirmação. Confira o recibo antes de repetir. ":"Não deu para salvar: ")+(err.message||err),"err");
+      controles.forEach(x=>x.el.disabled=x.disabled);
+      if($("reciboFicha"))$("reciboFicha").innerHTML=avisoEnvioFicha();
+    }
   }finally{e.gravando=false;}
 }

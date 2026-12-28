@@ -266,7 +266,7 @@ function verOrdem(){
         '<span class="pill ' + s.pill + '">' + esc(s.rot) + '</span>' +
       '</div>' +
 
-      (EU.admin?'<div id="reciboFicha">'+avisoEnvioFicha()+'</div>':'') +
+      '<div id="reciboFicha">'+avisoEnvioFicha()+'</div>' +
       (situacaoAConferir(o)?'<div class="alert yel">Situação a conferir. Status original: '+esc(statusOriginalTexto(o.status))+'. Nenhum encerramento ou reabertura foi inferido.</div>':'') +
       (cho && cho.provisorio ? '<div class="alert yel" style="margin-top:12px">' +
         '<b>Cadastro provisório.</b> Esta chopeira foi lançada pelo cliente ao abrir o chamado. ' +
