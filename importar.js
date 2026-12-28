@@ -1129,7 +1129,7 @@ async function gravarLista(){
     const snap=await db.collection(colecao).get({source:"server"});
     conferirVigencia();
     if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))throw new Error("Não foi possível confirmar o cadastro no servidor.");
-    return snap.docs.map(x=>({id:x.id,...x.data()}));
+    return snap.docs.map(x=>({...x.data(),id:x.id}));
   }
   async function conferirPrecosNoServidor(pecas=listaConfirmada.pecas,esperado=previa.precos){
     if(!pecas.length)return;

@@ -10,15 +10,18 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 /* ═══════════════════ ACESSOS (admin) ═══════════════════ */
+let ACESSOS_SEQ=0;
 async function telaAcessos(){
   if(!EU.admin) return;
-  const chave=chaveCarga(), seq=CARGA_SEQ;
-  const vigente=()=>EU.admin && chave===chaveCarga() && seq===CARGA_SEQ && VISTA==="acessos";
+  const chave=chaveCarga(), seq=CARGA_SEQ, consulta=++ACESSOS_SEQ;
+  const vigente=()=>EU.admin && chave===chaveCarga() && seq===CARGA_SEQ && consulta===ACESSOS_SEQ && VISTA==="acessos";
+  let local=false;
   $("tela").innerHTML = '<div class="vazio">Carregando…</div>';
   try{
     const s = await db.collection("usuarios").orderBy("criadoEm","desc").get();
     if(!vigente()) return;
-    USUARIOS = s.docs.map(d=>({uid:d.id, ...d.data()}));
+    USUARIOS = s.docs.map(d=>({...d.data(),uid:d.id}));
+    local=!!(s.metadata?.fromCache||s.metadata?.hasPendingWrites);
   }catch(e){
     if(!vigente()) return;
     $("tela").innerHTML = '<div class="alert red">Não deu para carregar: '+esc(e.message||e)+'</div>';
@@ -29,19 +32,20 @@ async function telaAcessos(){
 
   $("tela").innerHTML =
     '<div class="btns" style="margin:0 0 12px"><button class="btn" onclick="telaAcessos()">Atualizar</button></div>' +
+    (local?'<div class="alert yel">Dados locais; fila e vínculos não confirmados. Atualize online antes de alterar acessos.</div>':'') +
     (pend.length
-      ? '<h3>Esperando aprovação ('+pend.length+')</h3>' + pend.map(u=>cartaoUsuario(u,true)).join("")
-      : '<div class="alert grn">Ninguém na fila.</div>') +
+      ? '<h3>Esperando aprovação ('+pend.length+')</h3>' + pend.map(u=>cartaoUsuario(u,true,local)).join("")
+      : (local?'<div class="esc">Nenhuma pendência disponível no cache.</div>':'<div class="alert grn">Ninguém na fila.</div>')) +
     '<h3>Com acesso liberado ('+lib.length+')</h3>' +
-    (lib.length ? lib.map(u=>cartaoUsuario(u,false)).join("") : '<div class="vazio">Ninguém ainda.</div>') +
+    (lib.length ? lib.map(u=>cartaoUsuario(u,false,local)).join("") : '<div class="vazio">Ninguém ainda.</div>') +
     cartaoAgenda();
 }
 
 function ehAdminEmail(e){ return !!(e && e.toLowerCase() === ADMIN_EMAIL.toLowerCase()); }
 
-function cartaoUsuario(u, pendente){
+function cartaoUsuario(u, pendente,local=false){
   const admin = ehAdminEmail(u.email);
-  const sel = '<select id="vinc_'+esc(u.uid)+'" data-id="'+esc(u.uid)+'" onchange="vincular(this.dataset.id)">' +
+  const sel = '<select id="vinc_'+esc(u.uid)+'" data-id="'+esc(u.uid)+'" onchange="vincular(this.dataset.id)"'+(local?' disabled':'')+'>' +
     '<option value="">— sem empresa —</option>' +
     CLIENTES.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===u.clienteId?" selected":"")+'>'+
       esc(c.nomeFantasia || c.razaoSocial)+'</option>').join("") + '</select>';
@@ -60,8 +64,8 @@ function cartaoUsuario(u, pendente){
       '<label>Empresa</label>' + sel +
       '<div class="btns">' +
         (u.ativo
-          ? '<button class="btn dg sm" data-id="'+esc(u.uid)+'" onclick="liberar(this.dataset.id,false)">Bloquear</button>'
-          : '<button class="btn pri sm" data-id="'+esc(u.uid)+'" onclick="liberar(this.dataset.id,true)">Aprovar</button>') +
+          ? '<button class="btn dg sm" data-id="'+esc(u.uid)+'" onclick="liberar(this.dataset.id,false)"'+(local?' disabled':'')+'>Bloquear</button>'
+          : '<button class="btn pri sm" data-id="'+esc(u.uid)+'" onclick="liberar(this.dataset.id,true)"'+(local?' disabled':'')+'>Aprovar</button>') +
       '</div>' +
       (!u.clienteId ? '<div class="esc" style="color:var(--warn)">Sem empresa ligada, esta pessoa ' +
         'entra e não vê chopeira nenhuma.</div>' : '')) +

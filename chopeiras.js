@@ -667,7 +667,7 @@ async function salvarChopeira(){
     if(!vigente())return;
     if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))
       throw erro("Não foi possível confirmar o cadastro no servidor.");
-    const lista=snap.docs.map(x=>({id:x.id,...x.data()}));
+    const lista=snap.docs.map(x=>({...x.data(),id:x.id}));
     if(lista.some(c=>c.id!==ficha.id && chaveEtiqueta(c.codigo)===chaveEtiqueta(d.codigo)))
       throw erro("Já existe outra chopeira com esta etiqueta no servidor.");
     if((!ficha.id || chaveEtiqueta(ficha.dados.codigo)!==chaveEtiqueta(d.codigo)) &&

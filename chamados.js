@@ -449,7 +449,7 @@ async function enviarChamado(){
     if(!vigente()) return;
     if(snap.metadata && (snap.metadata.fromCache || snap.metadata.hasPendingWrites))
       throw new Error("Não foi possível confirmar a etiqueta no servidor.");
-    const lista=snap.docs.map(d=>({id:d.id,...d.data()}));
+    const lista=snap.docs.map(d=>({...d.data(),id:d.id}));
     const resolvida=resolverEtiqueta(lista,clienteId,codigo,admin);
     if(!["existente","nova"].includes(resolvida.tipo)) throw new Error(avisoEtiqueta(resolvida.tipo));
     if(local.tipo==="existente" && (resolvida.tipo!=="existente" || resolvida.id!==local.id))
