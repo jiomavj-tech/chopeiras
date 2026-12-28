@@ -245,6 +245,7 @@ function verOrdem(){
     return '<div class="passo' + (i===0 ? " agora" : "") + '">' +
       '<div class="bola"><i class="p-' + (hs.pill||"neutro") + '"></i></div>' +
       '<div class="txt"><div class="pt">' + esc(hs.rot) + '</div>' +
+        (situacaoAConferir(h)?'<div class="esc">Status original: '+esc(statusOriginalTexto(h.status))+'</div>':'') +
         '<div class="pd">' + esc(quando(h.quando)) + (h.quem ? ' · ' + esc(h.quem) : '') + '</div>' +
         (h.nota ? '<div class="pn">' + esc(h.nota) + '</div>' : '') +
       '</div></div>';
@@ -266,6 +267,7 @@ function verOrdem(){
       '</div>' +
 
       (EU.admin?'<div id="reciboFicha">'+avisoEnvioFicha()+'</div>':'') +
+      (situacaoAConferir(o)?'<div class="alert yel">Situação a conferir. Status original: '+esc(statusOriginalTexto(o.status))+'. Nenhum encerramento ou reabertura foi inferido.</div>':'') +
       (cho && cho.provisorio ? '<div class="alert yel" style="margin-top:12px">' +
         '<b>Cadastro provisório.</b> Esta chopeira foi lançada pelo cliente ao abrir o chamado. ' +
         (EU.admin ? 'Complete a ficha na aba Chopeiras.' : 'O Giba completa a ficha na recolha.') +
@@ -332,6 +334,7 @@ function painelAdmin(o){
     '<h3>Mover o chamado</h3>' +
     '<label>Novo status</label>' +
     '<select id="os_status">' +
+      (situacaoAConferir(o)?'<option value="">— conferir antes de escolher —</option>':'') +
       (proximoSugerido ?
         '<option value="' + proximoSugerido + '" style="font-weight:bold;background:#6ba3ff">' +
           esc(status(proximoSugerido).rot) + ' (sugerido)' + '</option>' +
@@ -358,9 +361,9 @@ function painelAdmin(o){
       '</div>' : '') +
     '<div class="btns">' +
       '<button class="btn pri" id="btMover" onclick="moverOrdem()">Registrar mudança</button>' +
-      botaoWhats(o) +
+      (situacaoAConferir(o)?'<span class="esc">Integrações pausadas até confirmar a situação.</span>':botaoWhats(o)) +
     '</div>' +
-    botoesAgendaManual(o) +
+    (situacaoAConferir(o)?"":botoesAgendaManual(o)) +
     '<div class="esc">Registrar confirma o status no aplicativo. Agenda e WhatsApp só são acionados pelos botões, após a confirmação.</div>';
 }
 
@@ -371,7 +374,9 @@ function ordemParaIntegracao(id){
     !CARGA.temDados || !["servidor","carregado"].includes(CARGA.estado)){
     toast("Confirme a alteração e atualize o cadastro antes de usar a integração.","err");return null;
   }
-  return ordensDaConta().find(x=>x.id===id)||null;
+  const o=ordensDaConta().find(x=>x.id===id)||null;
+  if(o&&situacaoAConferir(o)){toast("Confira a situação registrada antes de usar a integração.","err");return null;}
+  return o;
 }
 function botoesAgendaManual(o){
   const cs=compromissosDaOrdem(o);
@@ -423,6 +428,7 @@ async function moverOrdem(){
   if(!navigator.onLine && !window.__demoLoja)return toast("Sem internet. Preserve o formulário até voltar a conexão.","err");
   const novo=$("os_status").value,nota=$("os_nota").value.trim();
   if(!STATUS.some(x=>x.id===novo))return toast("Escolha um status válido.","err");
+  if(situacaoAConferir(o)&&!confirm("A situação original não foi reconhecida. Confirmar explicitamente o novo status "+status(novo).rot+"? O valor anterior será preservado no histórico."))return;
   if(novo==="orcamento_enviado" && !(o.orcamento?.itens||[]).length)
     return toast("Monte o orçamento antes de mandar para o cliente.","err");
   if(["orcamento_enviado","orcamento_aprovado"].includes(novo)&&!orcamentoConferido(o.orcamento))
@@ -431,7 +437,8 @@ async function moverOrdem(){
     return toast("O orçamento aprovado fica preservado.","err");
   if(o.historico!=null && !Array.isArray(o.historico))return toast("Histórico antigo precisa de conferência manual.","err");
   const agenda={recolhaPrevista:$("os_recolha").value||"",entregaPrevista:$("os_entrega").value||""};
-  const registro={status:novo,quando:new Date().toISOString(),quem:EU.nome||"Giba",nota};
+  const registro={status:novo,quando:new Date().toISOString(),quem:EU.nome||"Giba",nota,
+    ...(situacaoAConferir(o)?(o.status===undefined?{statusAnteriorAusente:true}:{statusAnterior:o.status}):{})};
   const mudanca={status:novo,agenda,historico:(o.historico||[]).concat([registro]),
     naoLidoCliente:true,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
   if(ETAPAS.naEntrega.includes(novo)){

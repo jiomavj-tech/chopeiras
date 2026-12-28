@@ -190,9 +190,14 @@ const ABERTOS = ["aberto","recolha_agendada","recebido","em_teste","em_manutenca
                  "aguardando_peca","orcamento_enviado","orcamento_aprovado",
                  "orcamento_reprovado","concluido","entrega_agendada","saiu_pra_entrega"];
 
-function status(id){ return STATUS.find(s => s.id === id) || {id:id, rot:id, pill:"", cli:""}; }
-
-function ehAberto(o){ return ABERTOS.includes(o.status); }
+function status(id){return STATUS.find(s=>s.id===id)||{id,rot:"Situação a conferir",pill:"pend",cli:"A situação deste chamado ainda precisa de conferência."};}
+function ehAberto(o){return ABERTOS.includes(o?.status);}
+function ehEncerrado(o){return o?.status==="entregue"||o?.status==="cancelado";}
+function situacaoAConferir(o){return !ehAberto(o)&&!ehEncerrado(o);}
+function statusOriginalTexto(v){
+  return v===undefined||v===null||v===""?"Não informado":
+    typeof v==="string"?v:typeof v==="number"||typeof v==="boolean"?String(v):"Valor não textual";
+}
 
 const FLUXO_PADRAO = {
   "aberto": "recolha_agendada",
@@ -212,7 +217,7 @@ const FLUXO_PADRAO = {
 };
 
 function proximoStatusSugerido(statusAtual){
-  return FLUXO_PADRAO[statusAtual] || null;
+  return STATUS.some(s=>s.id===statusAtual)?FLUXO_PADRAO[statusAtual]||null:null;
 }
 
 function numeroLaudo(){
@@ -528,8 +533,8 @@ function celulaCsv(v){
 }
 
 function csvSemana(linhas){
-  const cab=["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista"];
-  return "\uFEFF"+[cab,...linhas.map(x=>[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data])]
+  const cab=["OS","Etiqueta","Cliente","Situação","Etapa","Data prevista","Status original"];
+  return "\uFEFF"+[cab,...linhas.map(x=>[x.numero,x.etiqueta,x.cliente,x.situacao,x.etapa,x.data,x.statusOriginal])]
     .map(l=>l.map(celulaCsv).join(";")).join("\r\n")+"\r\n";
 }
 
@@ -555,7 +560,7 @@ if(typeof module !== "undefined" && module.exports){
     STATUS,
     ABERTOS,
     status,
-    ehAberto,
+    ehAberto,ehEncerrado,situacaoAConferir,statusOriginalTexto,
     FLUXO_PADRAO,
     proximoStatusSugerido,
     numeroLaudo,

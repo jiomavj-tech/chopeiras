@@ -1178,7 +1178,7 @@ function dadosRelatorioHistorico(cho,ordens,cliente,estadoCarga){
     if(o.laudosAnteriores!=null&&!Array.isArray(o.laudosAnteriores))laudosIndisponiveis++;
     return {dia,data:formatoDataRelatorio(dia),numeroOS:o.numero||"",numeroLaudo,anteriores,laudosLegados,laudosIndisponiveis,
       problema:String(o.problemaRelatado||"").trim(),trocas,outros,
-      situacao:st?"Situação registrada: "+st.rot:"Situação registrada não confirmada"+(o.status?" ("+String(o.status)+")":"")};
+      situacao:st?"Situação registrada: "+st.rot:"Situação registrada não confirmada — situação a conferir (status original: "+statusOriginalTexto(o.status)+")"};
   }).sort((a,b)=>(a.dia||"9999-99-99").localeCompare(b.dia||"9999-99-99")||String(a.numeroOS).localeCompare(String(b.numeroOS)));
   const datas=visitas.map(x=>x.data).filter((_,i)=>!!visitas[i].dia);
   const periodo=datas.length?(datas[0]===datas[datas.length-1]?datas[0]:datas[0]+" a "+datas[datas.length-1]):"";
@@ -1752,9 +1752,11 @@ function dadosSemana(o){
 function combinaSemana(o){
   const {c,cliente,series} = dadosSemana(o);
   const campos = [o.numero,o.chopeiraCodigo,c.codigo,c.marca,c.modelo,c.local,
-    cliente.nomeFantasia,cliente.razaoSocial,status(o.status).rot,
+    cliente.nomeFantasia,cliente.razaoSocial,status(o.status).rot,situacaoAConferir(o)?statusOriginalTexto(o.status):"",
     ...series.flatMap(x => [x.serie,x.tipo,x.modelo])].map(normalSemana);
   if(!normalSemana(buscaSemana).split(/\s+/).filter(Boolean).every(t=>campos.some(x=>x.includes(t)))) return false;
+  if(situacaoAConferir(o))return filtroSemana===""||filtroSemana==="conferir";
+  if(filtroSemana==="conferir")return false;
   const d = diasAte(dataAgendaPendente(o));
   switch(filtroSemana){
     case "atrasados": return d !== null && d < 0;
@@ -1781,7 +1783,7 @@ function limparSemana(){
 
 function telaSemana(){
   if(editando && editando.tipo === "verOrdem") return verOrdem();
-  const abertas = ORDENS.filter(ehAberto);
+  const todas=ordensDaConta(),abertas=todas.filter(ehAberto),conferir=todas.filter(situacaoAConferir);
   const parados = abertas.filter(o => o.status === "aguardando_peca").length;
   const esperando = abertas.filter(o => o.status === "orcamento_enviado").length;
   const vencidos = abertas.filter(orcamentoVencido).length;
@@ -1797,6 +1799,7 @@ function telaSemana(){
     '<div class="card" style="padding:13px">' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<span class="pill cold">' + abertas.length + ' em aberto</span>' +
+        (conferir.length?'<span class="pill pend">'+conferir.length+' com situação a conferir</span>':'') +
         (atrasados ? '<span class="pill dg">' + atrasados + ' com data atrasada</span>' : '') +
         (vencidos ? '<span class="pill dg">' + vencidos + ' orçamento' +
           (vencidos===1?"":"s") + ' vencido' + (vencidos===1?"":"s") + '</span>' : '') +
@@ -1805,21 +1808,21 @@ function telaSemana(){
       '</div>' +
     '</div>' +
     '<div class="card semanaFiltros">' +
-      '<label for="buscaSemana">Buscar chamados abertos</label>' +
+      '<label for="buscaSemana">Buscar chamados abertos ou a conferir</label>' +
       '<input id="buscaSemana" type="search" placeholder="Cliente, patrimônio/etiqueta, OS ou série de componente" value="' + esc(buscaSemana) + '" oninput="filtrarSemana()">' +
       '<div class="semanaLinha"><div><label for="filtroSemana">Filtrar por situação</label>' +
       '<select id="filtroSemana" onchange="filtrarSemana()">' +
-      [["","Todos"],["atrasados","Agenda atrasada"],["hoje","Agenda de hoje"],["semData","Buscar/entregar sem data"],["vencidos","Orçamento vencido"],
+      [["","Todos (abertos e a conferir)"],["conferir","Situação a conferir"],["atrasados","Agenda atrasada"],["hoje","Agenda de hoje"],["semData","Buscar/entregar sem data"],["vencidos","Orçamento vencido"],
         ...STATUS.filter(st => ABERTOS.includes(st.id)).map(st=>[st.id,st.rot])]
         .map(([id,rot])=>'<option value="'+esc(id)+'"'+(filtroSemana===id?' selected':'')+'>'+esc(rot)+'</option>').join("") +
       '</select></div><button class="btn" onclick="limparSemana()">Limpar</button></div>' +
-    (EU.admin ? '<div class="esc">CSV baixa somente os chamados abertos que os filtros mostram. Arquivo local com nomes de clientes; guarde em segurança.</div>' : '') +
+    (EU.admin ? '<div class="esc">CSV baixa somente chamados abertos ou a conferir exibidos pelos filtros, com situação e status original distintos. Arquivo local com nomes de clientes; guarde em segurança.</div>' : '') +
     '</div><div id="listaSemana">' + corpoSemana() + '</div>';
 }
 
 function corpoSemana(){
-  const abertas = ORDENS.filter(ehAberto);
-  const itensVisiveis = abertas.filter(combinaSemana);
+  const todas=ordensDaConta().filter(o=>ehAberto(o)||situacaoAConferir(o));
+  const itensVisiveis=todas.filter(combinaSemana);
   const filtrando = !!(buscaSemana.trim() || filtroSemana);
   const grupo = g => {
     const itens = itensVisiveis.filter(o => g.status.includes(o.status))
@@ -1836,17 +1839,21 @@ function corpoSemana(){
         '<div class="esc">' + esc(filtrando ? "Nenhum chamado neste grupo com os filtros." : g.vazio) + '</div>');
   };
 
-  return (filtrando ? '<div class="esc" role="status">'+itensVisiveis.length+' de '+abertas.length+' chamados abertos</div>' : '') +
-    GRUPOS.map(grupo).join("");
+  const pendentes=itensVisiveis.filter(situacaoAConferir);
+  return (filtrando?'<div class="esc" role="status">'+itensVisiveis.length+' de '+todas.length+' chamados abertos ou a conferir</div>':'')+
+    GRUPOS.map(grupo).join("")+
+    (pendentes.length||filtroSemana==="conferir"?'<h3>Situação a conferir ('+pendentes.length+')</h3>'+
+      '<div class="esc">Não classificados como abertos nem encerrados. Confira o registro original; nenhuma mudança automática.</div>'+
+      pendentes.map(o=>cartaoSemana(o,{id:"conferir",data:null})).join(""):"");
 
 }
 
 function baixarSemanaCsv(){
   if(!EU.admin) return;
-  const linhas=ORDENS.filter(ehAberto).filter(combinaSemana).map(o=>{
+  const linhas=ordensDaConta().filter(o=>ehAberto(o)||situacaoAConferir(o)).filter(combinaSemana).map(o=>{
     const grupo=GRUPOS.find(g=>g.status.includes(o.status));
     return {numero:o.numero,etiqueta:o.chopeiraCodigo,cliente:nomeCliente(o.clienteId),
-      situacao:status(o.status).rot,etapa:grupo ? grupo.rot : "",data:dataAgendaPendente(o)};
+      situacao:status(o.status).rot,etapa:grupo?grupo.rot:"A conferir",data:situacaoAConferir(o)?"":dataAgendaPendente(o),statusOriginal:statusOriginalTexto(o.status)};
   });
   if(!linhas.length) return toast("Nenhum chamado com estes filtros.", "err");
   const blob=new Blob([csvSemana(linhas)],{type:"text/csv;charset=utf-8"});
@@ -1880,7 +1887,7 @@ function cartaoSemana(o, g){
     selo += '<span class="pill ' + (espera > 7 ? "dg" : "orc") + '">sem resposta há ' +
             espera + ' dia' + (espera === 1 ? "" : "s") + '</span>';
   }
-  if(orcamentoVencido(o)){
+  if(!situacaoAConferir(o)&&orcamentoVencido(o)){
     selo += '<span class="pill dg">orçamento vencido</span>';
   }
   if(o.status === "aguardando_peca"){
@@ -1889,8 +1896,8 @@ function cartaoSemana(o, g){
             (parado ? " há " + parado + " dia" + (parado === 1 ? "" : "s") : "") + '</span>';
   }
 
-  const urgente = (d !== null && d <= 0) || orcamentoVencido(o) ||
-                  (diasEsperandoResposta(o) || 0) > 7;
+  const urgente = !situacaoAConferir(o)&&((d !== null && d <= 0) || orcamentoVencido(o) ||
+                  (diasEsperandoResposta(o) || 0) > 7);
   const procura = normalSemana(buscaSemana).split(/\s+/).filter(Boolean);
   const series = procura.length ? dadosSemana(o).series.filter(x=>procura.some(t=>normalSemana(x.serie).includes(t))) : [];
   return '<div class="reg' + (urgente ? " pend" : "") + '"><div class="top">' +
@@ -1904,7 +1911,7 @@ function cartaoSemana(o, g){
     '<button class="btn sm" onclick="abrirDaSemana(\'' + o.id + '\')">Abrir</button>' +
   '</div>' +
   '<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
-    '<span class="pill ' + s.pill + '">' + esc(s.rot) + '</span>' + selo +
+    '<span class="pill ' + s.pill + '">' + esc(s.rot) + '</span>' + (situacaoAConferir(o)?'<span class="esc">Status original: '+esc(statusOriginalTexto(o.status))+'</span>':'') + selo +
   '</div></div>';
 }
 
